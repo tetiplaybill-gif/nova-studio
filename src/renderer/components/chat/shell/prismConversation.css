@@ -23,7 +23,7 @@
   background:
     radial-gradient(
       ellipse 800px 350px at 50% 0%,
-      color-mix(in srgb, var(--prism-chat-accent) 5%, transparent),
+      color-mix(in srgb, var(--prism-chat-accent) calc(5% * var(--prism-glow, 1)), transparent),
       transparent 86%
     ),
     var(--prism-canvas, var(--background));
@@ -114,6 +114,7 @@
   left: 50%;
   transform: translate(-50%, -37%);
   background: radial-gradient(ellipse, color-mix(in srgb, #20a7d5 14%, transparent), transparent 68%);
+  opacity: var(--prism-glow, 1);
 }
 .prism-greeting-identity {
   display: flex;

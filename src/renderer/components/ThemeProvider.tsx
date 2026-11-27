@@ -31,10 +31,17 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
 
   const [tone] = usePreference('workstation.prism_tone')
   const [reduceMotion] = usePreference('workstation.reduce_motion')
+  const [accent] = usePreference('workstation.prism_accent')
+  const [radius] = usePreference('workstation.prism_radius')
+  const [glow] = usePreference('workstation.prism_glow')
   useLayoutEffect(() => {
-    document.documentElement.dataset.prismTone = tone === 'warm' ? 'warm' : 'cool'
-    document.documentElement.dataset.prismMotion = reduceMotion ? 'reduced' : 'full'
-  }, [tone, reduceMotion])
+    const { dataset } = document.documentElement
+    dataset.prismTone = tone === 'warm' ? 'warm' : 'cool'
+    dataset.prismMotion = reduceMotion ? 'reduced' : 'full'
+    dataset.prismAccent = accent ?? 'palette'
+    dataset.prismRadius = radius ?? 'standard'
+    dataset.prismGlow = glow ?? 'full'
+  }, [tone, reduceMotion, accent, radius, glow])
 
   // Derive the first frame from the saved theme — the entry points await the preference
   // preload before rendering, so waiting for the sync-up effect below would commit one

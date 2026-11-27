@@ -94,3 +94,29 @@ describe('ThemeProvider first frame', () => {
     expect(ipcMocks.request).toHaveBeenCalledWith('system.get_native_theme')
   })
 })
+
+describe('ThemeProvider Prism appearance attributes', () => {
+  beforeEach(() => {
+    MockUsePreferenceUtils.resetMocks()
+    MockUsePreferenceUtils.setPreferenceValue('ui.theme_user.color_primary', '#00b96b')
+    MockUsePreferenceUtils.setPreferenceValue('ui.theme_mode', ThemeMode.dark)
+    ipcMocks.request.mockReset()
+    ipcMocks.request.mockResolvedValue(ThemeMode.dark)
+    stubMatchMedia(false)
+  })
+
+  it('mirrors palette, accent, radius and glow onto the root element', () => {
+    MockUsePreferenceUtils.setPreferenceValue('workstation.prism_tone', 'warm')
+    MockUsePreferenceUtils.setPreferenceValue('workstation.prism_accent', 'iris')
+    MockUsePreferenceUtils.setPreferenceValue('workstation.prism_radius', 'compact')
+    MockUsePreferenceUtils.setPreferenceValue('workstation.prism_glow', 'off')
+
+    render(<ThemeProvider />)
+
+    const { dataset } = document.documentElement
+    expect(dataset.prismTone).toBe('warm')
+    expect(dataset.prismAccent).toBe('iris')
+    expect(dataset.prismRadius).toBe('compact')
+    expect(dataset.prismGlow).toBe('off')
+  })
+})

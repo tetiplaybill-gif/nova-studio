@@ -35,6 +35,40 @@
   --prism-facet: light-dark(#a28970, #a08a73);
 }
 
+/* Accent tones override the palette's own accent; radius and glow scale every surface. */
+:root[data-prism-accent='cobalt'] {
+  --prism-accent: light-dark(#2f5bd3, #8fb0ff);
+}
+:root[data-prism-accent='iris'] {
+  --prism-accent: light-dark(#6a4fd6, #b6a4ff);
+}
+:root[data-prism-accent='amber'] {
+  --prism-accent: light-dark(#9a5a08, #f0b45a);
+}
+:root[data-prism-accent='mono'] {
+  --prism-accent: light-dark(#3b404b, #d4d8e0);
+}
+:root {
+  --prism-radius-scale: 1;
+  --prism-glow: 1;
+}
+:root[data-prism-radius='compact'] {
+  --prism-radius-scale: 0.55;
+}
+:root[data-prism-radius='round'] {
+  --prism-radius-scale: 1.45;
+}
+:root[data-prism-glow='soft'] {
+  --prism-glow: 0.45;
+}
+:root[data-prism-glow='off'] {
+  --prism-glow: 0;
+}
+:root[data-prism-radius],
+body:is(.light, .dark) {
+  --radius: calc(var(--cs-radius-lg) * var(--prism-radius-scale));
+}
+
 /* Body also carries .dark in Electron. Map the tokens at both scopes so nested
    controls, context menus and the shared file-preview package resolve the same surfaces. */
 :root,
@@ -73,7 +107,7 @@ body:is(.light, .dark) {
 }
 [data-ui='app.content'] {
   border: 1px solid var(--prism-line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
   background: var(--prism-canvas);
   box-shadow: 0 1px 0 var(--prism-glint) inset;
 }
@@ -123,7 +157,7 @@ kbd {
   min-height: 36px;
   padding: 4px 10px;
   border: 1px solid var(--prism-line);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
   color: var(--prism-muted);
 }
 .prism-tones button[aria-pressed='true'] {
@@ -155,7 +189,7 @@ kbd {
   padding: 7px 10px;
   text-align: start;
   border: 1px solid var(--prism-line);
-  border-radius: 9px;
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
   color: var(--prism-ink);
   background: linear-gradient(148deg, var(--prism-raised), var(--prism-panel));
   box-shadow: 0 1px var(--prism-glint) inset;
@@ -169,7 +203,7 @@ kbd {
 .prism-browser-viewport {
   background: var(--prism-well);
   border: 1px solid var(--prism-line);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
 }
 .prism-browser-viewport {
   margin: 0 5px 5px;
@@ -193,7 +227,7 @@ kbd {
 }
 [data-ui='releases.view'] [data-slot='accordion-item'] {
   border: 1px solid var(--prism-line);
-  border-radius: 9px;
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
   margin-bottom: 8px;
   padding: 0 15px;
   background: var(--prism-panel);
@@ -210,13 +244,13 @@ kbd {
 [data-ui='upgrade.view'] > section {
   margin: 0 12px 8px;
   border: 1px solid var(--prism-line);
-  border-radius: 11px;
+  border-radius: calc(11px * var(--prism-radius-scale, 1));
   background: var(--prism-panel);
   padding-top: 20px;
 }
 [data-ui='relocation.view'] main > div {
   padding: 14px;
   border: 1px solid var(--prism-line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
   background: var(--prism-panel);
 }

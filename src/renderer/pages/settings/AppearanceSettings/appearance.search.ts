@@ -24,6 +24,24 @@ export const entries: SettingsSearchEntry[] = [
     aliases: ['warm', 'cool', 'obsidian', 'crystal', 'alabaster', '冷晶', '暖白', '黑曜', '暖炭']
   },
   {
+    anchorId: 'prism-accent',
+    titleKey: 'settings.workstation.prismAccent',
+    groupKey: 'settings.theme.title',
+    aliases: ['accent', 'cobalt', 'iris', 'amber', 'mono', '强调色', '钴蓝', '鸢尾', '琥珀']
+  },
+  {
+    anchorId: 'prism-radius',
+    titleKey: 'settings.workstation.prismRadius',
+    groupKey: 'settings.theme.title',
+    aliases: ['radius', 'corners', 'rounded', '圆角']
+  },
+  {
+    anchorId: 'prism-glow',
+    titleKey: 'settings.workstation.prismGlow',
+    groupKey: 'settings.theme.title',
+    aliases: ['glow', 'ambient', 'aura', '光晕', '环境光']
+  },
+  {
     anchorId: 'theme-color-primary',
     titleKey: 'settings.theme.color_primary',
     groupKey: 'settings.theme.title'

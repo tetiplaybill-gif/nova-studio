@@ -726,6 +726,9 @@ export interface PreferenceSchemas {
     'ui.window_style': PreferenceTypes.WindowStyle
     'workstation.lod_percent': number
     'workstation.model_defaults': Record<string, string>
+    'workstation.prism_accent': 'palette' | 'cobalt' | 'iris' | 'amber' | 'mono'
+    'workstation.prism_glow': 'off' | 'soft' | 'full'
+    'workstation.prism_radius': 'compact' | 'standard' | 'round'
     'workstation.prism_tone': 'cool' | 'warm'
     'workstation.reduce_motion': boolean
     'workstation.render_workers': number
@@ -1081,6 +1084,9 @@ export const DefaultPreferences: PreferenceSchemas = {
     'ui.window_style': 'transparent',
     'workstation.lod_percent': 30,
     'workstation.model_defaults': {},
+    'workstation.prism_accent': 'palette',
+    'workstation.prism_glow': 'full',
+    'workstation.prism_radius': 'standard',
     'workstation.prism_tone': 'cool',
     'workstation.reduce_motion': false,
     'workstation.render_workers': 2

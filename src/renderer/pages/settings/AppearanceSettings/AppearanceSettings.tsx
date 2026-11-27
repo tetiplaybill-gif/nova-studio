@@ -109,6 +109,26 @@ export async function confirmMenuPresentationModeChange({
   )
 }
 
+const PRISM_ACCENTS = [
+  { value: 'palette', labelKey: 'settings.workstation.prismAccentPalette', swatch: 'var(--prism-facet)' },
+  { value: 'cobalt', labelKey: 'settings.workstation.prismAccentCobalt', swatch: 'light-dark(#2f5bd3, #8fb0ff)' },
+  { value: 'iris', labelKey: 'settings.workstation.prismAccentIris', swatch: 'light-dark(#6a4fd6, #b6a4ff)' },
+  { value: 'amber', labelKey: 'settings.workstation.prismAccentAmber', swatch: 'light-dark(#9a5a08, #f0b45a)' },
+  { value: 'mono', labelKey: 'settings.workstation.prismAccentMono', swatch: 'light-dark(#3b404b, #d4d8e0)' }
+] as const
+
+const PRISM_RADII = [
+  { value: 'compact', labelKey: 'settings.workstation.prismRadiusCompact' },
+  { value: 'standard', labelKey: 'settings.workstation.prismRadiusStandard' },
+  { value: 'round', labelKey: 'settings.workstation.prismRadiusRound' }
+] as const
+
+const PRISM_GLOWS = [
+  { value: 'off', labelKey: 'settings.workstation.prismGlowOff' },
+  { value: 'soft', labelKey: 'settings.workstation.prismGlowSoft' },
+  { value: 'full', labelKey: 'settings.workstation.prismGlowFull' }
+] as const
+
 const AppearanceSettings: FC = () => {
   const { t } = useTranslation()
   const { theme, settedTheme, setTheme } = useTheme()
@@ -116,6 +136,10 @@ const AppearanceSettings: FC = () => {
   const { userTheme, setUserTheme } = useUserTheme()
 
   const [tone, setTone] = usePreference('workstation.prism_tone')
+  const [accent, setAccent] = usePreference('workstation.prism_accent')
+  const [radius, setRadius] = usePreference('workstation.prism_radius')
+  const [glow, setGlow] = usePreference('workstation.prism_glow')
+  const savePrism = (save: Promise<void>) => void save.catch(() => toast.error(t('settings.workstation.saveError')))
   const [reduceMotion, setReduceMotion] = usePreference('workstation.reduce_motion')
   const [windowStyle, setWindowStyle] = usePreference('ui.window_style')
   const [menuPresentationMode, setMenuPresentationMode] = usePreference('menu.presentation_mode')
@@ -359,6 +383,55 @@ const AppearanceSettings: FC = () => {
                 onClick={() => void setTone(choice).catch(() => toast.error(t('settings.workstation.saveError')))}>
                 <i aria-hidden="true" />
                 {t(choice === 'cool' ? 'settings.workstation.prismCool' : 'settings.workstation.prismWarm')}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-prism-accent"
+          label={<SettingRowTitle>{t('settings.workstation.prismAccent')}</SettingRowTitle>}>
+          <div className="prism-tones" role="group" aria-label={t('settings.workstation.prismAccent')}>
+            {PRISM_ACCENTS.map(({ value, labelKey, swatch }) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={value === (accent ?? 'palette')}
+                onClick={() => savePrism(setAccent(value))}>
+                <i aria-hidden="true" style={{ background: swatch }} />
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-prism-radius"
+          label={<SettingRowTitle>{t('settings.workstation.prismRadius')}</SettingRowTitle>}>
+          <div className="prism-tones" role="group" aria-label={t('settings.workstation.prismRadius')}>
+            {PRISM_RADII.map(({ value, labelKey }) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={value === (radius ?? 'standard')}
+                onClick={() => savePrism(setRadius(value))}>
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-prism-glow"
+          label={<SettingRowTitle>{t('settings.workstation.prismGlow')}</SettingRowTitle>}>
+          <div className="prism-tones" role="group" aria-label={t('settings.workstation.prismGlow')}>
+            {PRISM_GLOWS.map(({ value, labelKey }) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={value === (glow ?? 'full')}
+                onClick={() => savePrism(setGlow(value))}>
+                {t(labelKey)}
               </button>
             ))}
           </div>
