@@ -121,6 +121,7 @@ import {
   writeAgentDraftCache
 } from './agent/agentDraftCache'
 import { buildAgentFilePartsForAttachments, toAccessiblePaths } from './agent/agentFileParts'
+import { PlanProceedBar } from './agent/PlanProceedBar'
 import { useAgentPromptSuggestion } from './agent/useAgentPromptSuggestion'
 import { createAttachmentFromPath, useAgentResourceMentionSource } from './agent/useAgentResourceMentionSource'
 import {
@@ -660,6 +661,21 @@ const AgentComposerInner = ({
   const workspaceWarning = resolvedWorkspaceWarning ?? undefined
   const compaction = useAgentSessionCompaction(sessionId)
   const quickPanel = useOptionalQuickPanel()
+  // Pi's Planning mode has no exit tool: a finished planning reply is approved here, as in Antigravity.
+  const planReviewReady =
+    agent?.type === 'pi' &&
+    agent.configuration?.permission_mode === 'plan' &&
+    !isStreaming &&
+    messages?.at(-1)?.role === 'assistant'
+  const proceedWithPlan = useCallback(async () => {
+    if (!agent) return
+    const updated = await updateAgent(
+      { id: agent.id, configuration: { permission_mode: 'default' } },
+      { showSuccessToast: false }
+    )
+    if (!updated) return
+    await chatSendMessage({ text: t('nova_ui.prism.plan.proceed_message') })
+  }, [agent, chatSendMessage, t, updateAgent])
   const togglePlanMode = useCallback(() => {
     const launcher = getLaunchers('root-panel').find((entry) => entry.id === 'plan-mode')
     if (launcher && quickPanel) dispatchLauncher(launcher, { quickPanel, source: 'root-panel' })
@@ -1710,6 +1726,7 @@ const AgentComposerInner = ({
           queueContent={
             <>
               {quotaExhaustion ? <CherryCloudQuotaNotice exhaustion={quotaExhaustion} /> : null}
+              {planReviewReady && <PlanProceedBar onProceed={proceedWithPlan} />}
               {compaction.status === 'failed' && (
                 <Alert
                   type="warning"

@@ -254,3 +254,52 @@
 .obs-code-session-more[aria-expanded='true'] {
   opacity: 1;
 }
+.obs-code-session {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.obs-code-session span {
+  flex: 1;
+  min-width: 0;
+}
+.obs-code-session-pin {
+  flex: none;
+  color: var(--prism-muted);
+}
+.obs-code-attention {
+  flex: none;
+  color: #e0a14a;
+}
+.obs-code-pinned {
+  margin-left: 0;
+}
+/* `.obs-document-tree li button` stretches every row button; folder rows lay their own out. */
+.obs-document-tree .obs-code-folder-head > .obs-code-folder-link {
+  width: auto;
+  font-size: 13px;
+}
+.obs-document-tree .obs-code-folder-head > .obs-code-folder-action,
+.obs-document-tree .obs-code-folder-head > button[aria-haspopup] {
+  width: 22px;
+}
+.obs-document-tree .obs-code-session-row > .obs-code-session {
+  width: auto;
+  font-size: 12.5px;
+}
+.obs-document-tree .obs-code-session-row > .obs-code-session-more {
+  width: 22px;
+}
+.obs-document-tree .obs-code-empty {
+  font-size: 12px;
+}
+.obs-document-tree .obs-code-sessions {
+  margin: 1px 0 4px 18px;
+}
+.obs-document-tree .obs-code-pinned {
+  margin-left: 0;
+}
+.obs-document-tree .obs-code-session[aria-current] {
+  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
+  box-shadow: none;
+}

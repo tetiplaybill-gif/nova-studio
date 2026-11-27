@@ -2,6 +2,15 @@
 
 Updated 2026-11-26 by Codex
 
+## 2026-11-27 · Antigravity-style coding workflow (Claude, local, not pushed)
+
+- **Planning mode for Pi (NOVA Code).** `agentRuntimeCapabilities` now offers `plan` to `pi` (not `pi-durable`). The shared behavior gate already keeps plan mode read-only; `src/main/ai/runtime/pi/planningExtension.ts` adds a `planning_mode` system-prompt section while the agent's mode is `plan` (removed again otherwise) telling the model to research and reply with an implementation plan. `PlanProceedBar` above the composer appears after a finished planning reply; Proceed switches the agent to `default` and sends "Proceed with the plan." Feedback typed instead keeps planning. Shift+Tab toggles the mode as before. `PLAN_BLOCK` no longer names a non-existent `exit_plan_mode` tool.
+- **Conversation Overview.** Coding conversations in a user folder get an Overview button in the top bar (Review changes, Project files, Terminal, MCP servers). It activates that folder as the window project and opens the Code project view; `/app/code` accepts `terminal=open`.
+- **Code sidebar.** Pinned conversations section (pins entity type `session`), running and needs-approval indicators on conversation rows, pin/unpin in the row menu. Fixed folder rows inheriting `width: 100%` from `.obs-document-tree li button` (name was invisible, sidebar scrolled sideways).
+- **Code page.** A NOVA Code intro (add folder, new conversation) sits above the external CLI launchers.
+- **Guards.** New conversation checks the agent model's provider first; a signed-out NOVA account shows a toast and opens Settings → Account instead of failing later with HTTP 400. Without an open project it reuses the folder of the latest user-folder conversation, and asks for a folder only when there is none. NOVA Code instructions now ask for a todo list on multi-step work and a closing Walkthrough.
+- Checks: scoped ESLint, typecheck:node/web, i18n:check, 234 Vitest files (agent pages, composer, layout, pi runtime, behavior approval) passed; build, package, strict codesign. A live run was not possible: the preview profile has no NOVA account (provider `nova` disabled), which is what produced the earlier HTTP 400.
+
 ## 2026-11-27 · Code mode, project folders and thought translation (Claude, local, not pushed)
 
 - Code mode now codes in-app. New conversation (rail) and the per-folder + create a session for **NOVA Code**, a Pi-runtime agent (`type: 'pi'`, runs in-process through the internal gateway, nothing to download) created on first use with the default chat model and `permission_mode: 'default'` (asks before edits and commands). See `src/renderer/services/novaCode/novaCodeAgent.ts`; the agent is found by `configuration.nova_role === 'code'`.

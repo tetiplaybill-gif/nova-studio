@@ -71,9 +71,10 @@ const PI_BUILTIN_COMMANDS = [
 const PI_CAPABILITIES = {
   labelKey: 'library.config.agent.field.runtime.option.pi',
   labelFallback: 'Pi',
-  // Pi has no plan mode. Its `auto` is Cherry's own rule-based gate in the pi approval extension,
-  // not Claude's model-side classifier — same user-facing promise, different mechanism.
-  permissionModes: ALL_PERMISSION_MODES.filter((mode) => mode !== 'plan'),
+  // Pi's plan mode is the shared behavior gate (read-only) plus the Planning brief from
+  // `planningExtension`; the user leaves it with Proceed. Its `auto` is Cherry's own rule-based gate
+  // in the pi approval extension, not Claude's model-side classifier.
+  permissionModes: ALL_PERMISSION_MODES,
   modelTiers: false,
   heartbeat: true,
   knowledgeBases: true,
@@ -134,6 +135,8 @@ export const AGENT_RUNTIME_CAPABILITIES = {
     ...PI_CAPABILITIES,
     labelKey: 'library.config.agent.field.runtime.option.pi_durable',
     labelFallback: 'Pi Durable',
+    // The Planning brief is wired into the Pi connection only.
+    permissionModes: ALL_PERMISSION_MODES.filter((mode) => mode !== 'plan'),
     builtinTools: (platform?: string) =>
       PI_CAPABILITIES.builtinTools(platform).filter((tool) => tool.id !== PI_TOOL_RECALL_TOOL_NAME)
   }

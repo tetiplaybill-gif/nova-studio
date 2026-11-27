@@ -27,7 +27,7 @@ export const ASK_WITHDRAWN = 'The approval request was withdrawn because the tur
 export const REPEATED_CALL =
   'The same call has already been executed in this round and its result will not change; change approach or report the concrete blocker.'
 export const PLAN_BLOCK =
-  'Plan mode is read-only: this call would change something. Finish the plan, then call exit_plan_mode to ask the user to approve it.'
+  'Plan mode is read-only: this call would change something. Finish researching, present your implementation plan and wait for the user to approve it.'
 
 /** D35: the user's own words, set apart so the model never mistakes them for tool output. */
 export const deniedReason = (feedback?: string): string => {

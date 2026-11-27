@@ -207,3 +207,61 @@
   color: color-mix(in srgb, var(--prism-chat-ink, var(--foreground)) 78%, transparent);
   font-size: 13px;
 }
+
+/* Planning mode: the finished plan waits for Proceed (or feedback) above the composer. */
+.prism-plan-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--prism-accent, var(--ring)) 45%, transparent);
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
+  background: color-mix(in srgb, var(--prism-accent, var(--ring)) 10%, var(--prism-panel, var(--card)));
+  color: var(--prism-chat-ink, var(--foreground));
+  font-size: 12.5px;
+}
+.prism-plan-bar > svg {
+  flex: none;
+  color: var(--prism-accent, var(--ring));
+}
+.prism-plan-bar > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+.prism-plan-bar strong {
+  font-weight: 600;
+}
+.prism-plan-bar span {
+  color: var(--muted-foreground);
+}
+.prism-plan-bar button {
+  flex: none;
+  gap: 6px;
+}
+
+/* Coding conversation Overview (Review · Files · Terminal · MCP). */
+.prism-overview {
+  display: grid;
+  gap: 2px;
+  width: min(260px, calc(100vw - 38px));
+  padding: 8px;
+}
+.prism-overview-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prism-overview button {
+  justify-content: start;
+  gap: 8px;
+}

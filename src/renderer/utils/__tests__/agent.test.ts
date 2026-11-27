@@ -35,9 +35,12 @@ describe('agent utilities', () => {
 })
 
 describe('getPermissionModeCards', () => {
-  it('drops the unsupported plan mode for pi agents but keeps auto', () => {
+  it('offers Planning mode for pi agents alongside auto', () => {
     const modes = getPermissionModeCards('pi').map((card) => card.mode)
-    expect(modes).not.toContain('plan')
-    expect(modes).toEqual(expect.arrayContaining(['default', 'acceptEdits', 'auto', 'bypassPermissions']))
+    expect(modes).toEqual(expect.arrayContaining(['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions']))
+  })
+
+  it('keeps plan mode off durable pi agents', () => {
+    expect(getPermissionModeCards('pi-durable').map((card) => card.mode)).not.toContain('plan')
   })
 })

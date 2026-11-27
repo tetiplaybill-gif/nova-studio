@@ -8,7 +8,13 @@ vi.mock('@data/DataApiService', () => ({
 }))
 vi.mock('@renderer/ipc', () => ({ ipcApi: { request: (...a: unknown[]) => request(...a) } }))
 
-import { createNovaCodeSession, ensureNovaCodeAgent, NovaCodeModelMissingError } from '../novaCodeAgent'
+import {
+  createNovaCodeSession,
+  ensureNovaCodeAgent,
+  findRecentProjectFolder,
+  NovaCodeModelMissingError,
+  NovaCodeProviderOffError
+} from '../novaCodeAgent'
 
 const helper = { id: 'helper', type: 'claude-code', model: 'nova::deepseek/deepseek-v4-flash', configuration: {} }
 const code = { id: 'code', type: 'pi', model: 'nova::x', configuration: { nova_role: 'code' } }
@@ -56,5 +62,30 @@ describe('NOVA Code agent', () => {
     expect(post).toHaveBeenCalledWith('/agent-sessions', {
       body: { agentId: 'code', name: '', workspace: { type: 'user', workspaceId: 'ws1' } }
     })
+  })
+})
+
+describe('NOVA Code provider check', () => {
+  it('refuses to start when the model provider is switched off', async () => {
+    get.mockReset()
+    post.mockReset()
+    get.mockImplementation(async (path: string) =>
+      path === '/agents' ? { items: [code] } : { id: 'nova', isEnabled: false }
+    )
+    await expect(createNovaCodeSession('ws1', null)).rejects.toBeInstanceOf(NovaCodeProviderOffError)
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('recent project folder', () => {
+  it('reuses the folder of the latest conversation that ran in a user folder', async () => {
+    get.mockReset()
+    get.mockResolvedValue({
+      items: [
+        { id: 'a', workspaceId: 'sys', workspace: { type: 'system' } },
+        { id: 'b', workspaceId: 'ws-user', workspace: { type: 'user' } }
+      ]
+    })
+    await expect(findRecentProjectFolder()).resolves.toBe('ws-user')
   })
 })

@@ -5,7 +5,14 @@ import { useInvalidateCache } from '@data/hooks/useDataApi'
 import { usePreference } from '@data/hooks/usePreference'
 import { useTabs } from '@renderer/hooks/tab'
 import { ipcApi } from '@renderer/ipc'
-import { createNovaCodeSession, NovaCodeModelMissingError } from '@renderer/services/novaCode/novaCodeAgent'
+import { openSettingsTab } from '@renderer/services/mainWindowNavigation'
+import {
+  createNovaCodeSession,
+  findRecentProjectFolder,
+  NovaCodeModelMissingError,
+  prepareNovaCodeAgent,
+  NovaCodeProviderOffError
+} from '@renderer/services/novaCode/novaCodeAgent'
 import { toast } from '@renderer/services/toast'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import type { AgentWorkspaceEntity } from '@shared/data/api/schemas/agentWorkspaces'
@@ -37,6 +44,8 @@ export function useNovaCode() {
       if (busy) return
       setBusy(true)
       try {
+        // Fail fast (signed out, no model) before asking for a folder.
+        await prepareNovaCodeAgent(defaultModelId)
         let target = workspaceId
         if (!target) {
           const current = await ipcApi.request('workstation.current')
@@ -48,7 +57,7 @@ export function useNovaCode() {
               })
             ).id
           } else {
-            target = (await addFolder())?.id
+            target = (await findRecentProjectFolder()) ?? (await addFolder())?.id
           }
         }
         if (!target) return
@@ -58,6 +67,11 @@ export function useNovaCode() {
           title: t('nova_ui.prism.code.untitled')
         })
       } catch (error) {
+        if (error instanceof NovaCodeProviderOffError) {
+          toast.error(t('nova_ui.prism.code.signed_out'))
+          openSettingsTab(error.providerId === 'nova' ? '/settings/profile' : '/settings/provider')
+          return
+        }
         toast.error(
           error instanceof NovaCodeModelMissingError
             ? t('nova_ui.prism.code.model_missing')

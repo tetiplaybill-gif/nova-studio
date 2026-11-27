@@ -1,4 +1,15 @@
-import { ChevronDown, Ellipsis, Folder, FolderOpen, LoaderCircle, Plus, SquareTerminal } from 'lucide-react'
+import {
+  ChevronDown,
+  Ellipsis,
+  Folder,
+  FolderOpen,
+  LoaderCircle,
+  Pin,
+  PinOff,
+  Plus,
+  ShieldAlert,
+  SquareTerminal
+} from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -14,8 +25,10 @@ import {
 } from '@cherrystudio/ui'
 import { useInvalidateCache, useMutation, useQuery } from '@data/hooks/useDataApi'
 import { useCloseConversationTabs, useTabs } from '@renderer/hooks/tab'
+import { useTopicStreamStatus } from '@renderer/hooks/useTopicStreamStatus'
 import { ipcApi } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
+import { buildAgentSessionTopicId } from '@renderer/utils/agentSession'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import type { AgentSessionEntity } from '@shared/data/api/schemas/agentSessions'
 import type { AgentWorkspaceEntity } from '@shared/data/api/schemas/agentWorkspaces'
@@ -30,6 +43,8 @@ export function CodeFolder({
   expanded,
   activeSessionId,
   busy,
+  pinnedIds,
+  onTogglePin,
   onToggle,
   onNewConversation,
   onShowProject
@@ -39,6 +54,8 @@ export function CodeFolder({
   expanded: boolean
   activeSessionId: string | null
   busy: boolean
+  pinnedIds: readonly string[]
+  onTogglePin: (sessionId: string) => void
   onToggle: () => void
   onNewConversation: () => void
   onShowProject: () => void
@@ -166,6 +183,8 @@ export function CodeFolder({
               key={session.id}
               session={session}
               active={session.id === activeSessionId}
+              pinned={pinnedIds.includes(session.id)}
+              onTogglePin={() => onTogglePin(session.id)}
               onOpen={() =>
                 openTab(conversationRouteUrl({ conversationType: 'agent', conversationId: session.id }), {
                   title: session.name || t('nova_ui.prism.code.untitled')
@@ -241,22 +260,28 @@ export function CodeFolder({
   )
 }
 
-function CodeSessionRow({
+export function CodeSessionRow({
   session,
   active,
+  pinned,
   onOpen,
+  onTogglePin,
   onRename,
   onDelete
 }: {
   session: AgentSessionEntity
   active: boolean
+  pinned: boolean
   onOpen: () => void
-  onRename: () => void
-  onDelete: () => void
+  onTogglePin: () => void
+  onRename?: () => void
+  onDelete?: () => void
 }) {
   const { t } = useTranslation()
   const [menuOpen, setMenuOpen] = useState(false)
   const title = session.name || t('nova_ui.prism.code.untitled')
+  const { isPending: running, awaitingApprovalAnchors } = useTopicStreamStatus(buildAgentSessionTopicId(session.id))
+  const awaiting = awaitingApprovalAnchors.length > 0
   return (
     <li className="obs-code-session-row">
       <button
@@ -269,7 +294,23 @@ function CodeSessionRow({
           event.preventDefault()
           setMenuOpen(true)
         }}>
+        {pinned && <Pin size={11} aria-hidden="true" className="obs-code-session-pin" />}
         <span>{title}</span>
+        {awaiting ? (
+          <ShieldAlert
+            size={12}
+            aria-label={t('selection.agent.capsule.needs_approval')}
+            className="obs-code-attention"
+          />
+        ) : (
+          running && (
+            <LoaderCircle
+              size={12}
+              aria-label={t('history.records.status.running')}
+              className="motion-safe:animate-spin"
+            />
+          )
+        )}
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -283,10 +324,16 @@ function CodeSessionRow({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start">
-          <DropdownMenuItem onSelect={onRename}>{t('common.rename')}</DropdownMenuItem>
-          <DropdownMenuItem className="text-destructive" onSelect={onDelete}>
-            {t('common.delete')}
+          <DropdownMenuItem onSelect={onTogglePin}>
+            {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+            {t(pinned ? 'chat.topics.unpin' : 'chat.topics.pin')}
           </DropdownMenuItem>
+          {onRename && <DropdownMenuItem onSelect={onRename}>{t('common.rename')}</DropdownMenuItem>}
+          {onDelete && (
+            <DropdownMenuItem className="text-destructive" onSelect={onDelete}>
+              {t('common.delete')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </li>

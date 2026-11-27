@@ -86,6 +86,7 @@ import { loadPiSdk } from './piSdk'
 import { buildPiLoginPathPrefix, mergePiShellExecutionEnv, resolvePiShellPath } from './piShell'
 import { withPiShellTimeout } from './piShellTimeout'
 import { PiTurnUsage } from './PiTurnUsage'
+import { createPiPlanningExtension } from './planningExtension'
 
 const logger = loggerService.withContext('PiRuntimeConnection')
 
@@ -350,6 +351,7 @@ export class PiRuntimeConnection implements AgentRuntimeConnection {
       },
       extensionFactories: [
         createPiIdentityExtension(agentDataPath),
+        createPiPlanningExtension(() => this.permissionMode),
         pi.createCodemodeExtension({ models: false }),
         pi.createToolSearchExtension(),
         createPiMcpExtension(pi, mcpServers, application.getPath('feature.agents.pi.root', 'mcp.log'))

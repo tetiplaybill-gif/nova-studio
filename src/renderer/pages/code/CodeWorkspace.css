@@ -77,3 +77,57 @@
   background: var(--prism-canvas);
   padding: 5px;
 }
+
+.nova-code-intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 16px 4px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--prism-accent, var(--ring)) 35%, var(--prism-line));
+  border-radius: calc(14px * var(--prism-radius-scale, 1));
+  background: color-mix(in srgb, var(--prism-accent, var(--ring)) 7%, var(--prism-panel));
+  color: var(--prism-ink);
+}
+.nova-code-intro > svg {
+  flex: none;
+  color: var(--prism-accent, var(--ring));
+}
+.nova-code-intro > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.nova-code-intro h2 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.nova-code-intro p {
+  margin: 0;
+  color: var(--prism-muted);
+  font-size: 12.5px;
+}
+.nova-code-intro-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.nova-code-intro-actions button {
+  gap: 6px;
+  white-space: nowrap;
+}
+@container (max-width: 620px) {
+  .nova-code-intro {
+    flex-wrap: wrap;
+  }
+}
+.optical-code-tools:has(> .nova-code-intro) {
+  flex-direction: column;
+}
+.optical-code-tools > .nova-code-intro {
+  flex: none;
+}
+.optical-code-tools:has(> .nova-code-intro) > :not(.nova-code-intro) {
+  flex: 1;
+  min-height: 0;
+}

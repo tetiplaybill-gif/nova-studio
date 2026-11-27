@@ -12,13 +12,29 @@ const INSTRUCTIONS = [
   'You are NOVA Code, a coding agent working inside the user’s project folder in NOVA Studio.',
   'Read the relevant files before changing them, keep edits small and focused, and match the existing style.',
   'Explain what you changed and why. Run the project’s own checks when they exist and report the results honestly.',
-  'Ask before destructive operations such as deleting files, rewriting history or installing global software.'
+  'Ask before destructive operations such as deleting files, rewriting history or installing global software.',
+  'For multi-step work, keep a task list with todo_write and update it as you go.',
+  'When you finish, end with a short Walkthrough: the files you changed and why, how you verified the result, and anything left to do.'
 ].join('\n')
 
 export class NovaCodeModelMissingError extends Error {
   constructor() {
     super('No default model is configured for NOVA Code')
   }
+}
+
+/** The model's provider is switched off, e.g. the NOVA account on this device is signed out. */
+export class NovaCodeProviderOffError extends Error {
+  constructor(readonly providerId: string) {
+    super(`Provider ${providerId} is not enabled`)
+  }
+}
+
+async function assertProviderEnabled(model: string | null): Promise<void> {
+  const providerId = model?.split('::')[0]
+  if (!providerId) return
+  const provider = await dataApiService.get(`/providers/${providerId}`).catch(() => null)
+  if (provider?.isEnabled === false) throw new NovaCodeProviderOffError(providerId)
 }
 
 function isNovaCodeAgent(agent: AgentEntity): boolean {
@@ -42,12 +58,25 @@ export async function ensureNovaCodeAgent(defaultModelId: string | null): Promis
   })
 }
 
+/** Resolves the coding agent and confirms its model can run, before any folder is asked for. */
+export async function prepareNovaCodeAgent(defaultModelId: string | null): Promise<AgentEntity> {
+  const agent = await ensureNovaCodeAgent(defaultModelId)
+  await assertProviderEnabled(agent.model)
+  return agent
+}
+
+/** The user project folder of the most recent conversation, so New conversation can skip the picker. */
+export async function findRecentProjectFolder(): Promise<string | undefined> {
+  const page = await dataApiService.get('/agent-sessions', { query: { limit: 20 } }).catch(() => null)
+  return page?.items.find((session) => session.workspace?.type === AGENT_WORKSPACE_TYPE.USER)?.workspaceId
+}
+
 /** Starts a new coding conversation in a registered project folder. */
 export async function createNovaCodeSession(
   workspaceId: string,
   defaultModelId: string | null
 ): Promise<AgentSessionEntity> {
-  const agent = await ensureNovaCodeAgent(defaultModelId)
+  const agent = await prepareNovaCodeAgent(defaultModelId)
   return dataApiService.post('/agent-sessions', {
     body: { agentId: agent.id, name: '', workspace: { type: AGENT_WORKSPACE_TYPE.USER, workspaceId } }
   })

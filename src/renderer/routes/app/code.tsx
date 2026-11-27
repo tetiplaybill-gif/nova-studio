@@ -8,6 +8,7 @@ import { Button, Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/u
 import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
 import CodeCliPage from '@renderer/pages/code/CodeCliPage'
+import { NovaCodeIntro } from '@renderer/pages/code/NovaCodeIntro'
 import { openSettingsTab } from '@renderer/services/mainWindowNavigation'
 import type { ProjectAnalysis } from '@shared/ipc/schemas/workstation'
 import { CodeCli } from '@shared/types/codeCli'
@@ -24,7 +25,9 @@ export const Route = createFileRoute('/app/code')({
       .object({
         tool: z.enum(CodeCli).optional(),
         view: z.literal('project').optional(),
-        panel: z.enum(panels).optional()
+        panel: z.enum(panels).optional(),
+        /** Opens the terminal dock on arrival, e.g. from a coding conversation's Overview. */
+        terminal: z.literal('open').optional()
       })
       .parse(search),
   component: CodeCliRoute
@@ -33,11 +36,16 @@ export const Route = createFileRoute('/app/code')({
 function CodeCliRoute() {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const { tool, view, panel } = Route.useSearch()
+  const { tool, view, panel, terminal } = Route.useSearch()
   const isProjectView = view === 'project'
   const navigate = Route.useNavigate()
   const [project, setProject] = useState<ProjectAnalysis | null>(null)
-  const [terminalOpen, setTerminalOpen] = useState(false)
+  const [terminalOpen, setTerminalOpen] = useState(terminal === 'open')
+  useEffect(() => {
+    if (terminal !== 'open') return
+    setTerminalOpen(true)
+    void navigate({ search: (previous) => ({ ...previous, terminal: undefined }), replace: true })
+  }, [navigate, terminal])
   const [overviewOpen, setOverviewOpen] = useState(false)
   const request = useRef(0)
   const terminalId = useId()
@@ -143,6 +151,7 @@ function CodeCliRoute() {
           </>
         }>
         <div hidden={isProjectView} className="optical-code-tools">
+          <NovaCodeIntro />
           <CodeCliPage initialTool={tool} onToolChange={handleToolChange} />
         </div>
         {isProjectView && (

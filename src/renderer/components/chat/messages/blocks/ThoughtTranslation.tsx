@@ -1,3 +1,4 @@
+import '@renderer/components/chat/shell/prismConversation.css'
 import { Languages, LoaderCircle, X } from 'lucide-react'
 import { memo, useMemo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'

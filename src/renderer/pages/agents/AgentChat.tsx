@@ -58,6 +58,7 @@ import {
   AgentTaskProgressCapsule,
   useAgentRightPaneActions
 } from './components/AgentRightPane'
+import { ProjectOverviewButton } from './components/ProjectOverviewButton'
 import { locateAgentMessageInList, scrollAgentMessageListToEnd } from './messages/agentMessageListAdapter'
 import type { CreateAgentSessionDefaults } from './types'
 import { type AgentChatRuntimeState, useAgentChatRuntimeState } from './useAgentChatRuntimeState'
@@ -499,6 +500,11 @@ const AgentChat = ({
               modelFilter={agentModelFilter}
               onAgentDialogCloseAutoFocus={handleRestoreComposerFocus}
             />
+          ) : undefined
+        }
+        tools={
+          sessionSnapshot.workspace?.type === 'user' ? (
+            <ProjectOverviewButton workspaceId={sessionSnapshot.workspaceId} name={sessionSnapshot.workspace.name} />
           ) : undefined
         }
         showSidebarControls={showResourceListControls}

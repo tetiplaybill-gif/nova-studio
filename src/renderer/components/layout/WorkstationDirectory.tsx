@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useQuery } from '@data/hooks/useDataApi'
 import { useTabs } from '@renderer/hooks/tab'
+import { usePins } from '@renderer/hooks/usePins'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
 import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
@@ -11,9 +12,9 @@ import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
 import { type AgentWorkspaceEntity, AGENT_WORKSPACE_TYPE } from '@shared/data/api/schemas/agentWorkspaces'
 import type { ProjectAnalysis } from '@shared/ipc/schemas/workstation'
-import { CONVERSATION_ROUTES } from '@shared/utils/conversationRoute'
+import { CONVERSATION_ROUTES, conversationRouteUrl } from '@shared/utils/conversationRoute'
 
-import { CodeFolder } from './CodeFolder'
+import { CodeFolder, CodeSessionRow } from './CodeFolder'
 import { useNovaCode } from './useNovaCode'
 
 function samePath(a: string | undefined, b: string) {
@@ -32,6 +33,14 @@ export function CodeDirectory() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const { addFolder, startConversation, busy } = useNovaCode()
   const { data: workspaces } = useQuery('/agent-workspaces')
+  const { pinnedIds, togglePin } = usePins('session')
+  const { data: pinnedPage } = useQuery('/agent-sessions', {
+    query: { ids: [...pinnedIds], limit: 50 },
+    enabled: pinnedIds.length > 0
+  })
+  const pinnedSessions = pinnedIds.length > 0 ? (pinnedPage?.items ?? []) : []
+  const pinSession = (sessionId: string) =>
+    void togglePin(sessionId).catch((err) => toast.error(formatErrorMessageWithPrefix(err, t('common.error'))))
   const activeRoute = activeTab ? parseAppRouteUrl(activeTab.url) : undefined
   const activeSessionId =
     activeRoute?.pathname === CONVERSATION_ROUTES.agent.path
@@ -126,6 +135,29 @@ export function CodeDirectory() {
         </button>
       </div>
       {error && <p role="alert">{t('common.error')}</p>}
+      {pinnedSessions.length > 0 && (
+        <>
+          <div className="obs-project-header">
+            <span>{t('nova_ui.prism.code.pinned')}</span>
+          </div>
+          <ul className="obs-code-sessions obs-code-pinned">
+            {pinnedSessions.map((session) => (
+              <CodeSessionRow
+                key={session.id}
+                session={session}
+                active={session.id === activeSessionId}
+                pinned
+                onTogglePin={() => pinSession(session.id)}
+                onOpen={() =>
+                  openTab(conversationRouteUrl({ conversationType: 'agent', conversationId: session.id }), {
+                    title: session.name || t('nova_ui.prism.code.untitled')
+                  })
+                }
+              />
+            ))}
+          </ul>
+        </>
+      )}
       {folders.length === 0 ? (
         <button className="obs-code-empty" type="button" disabled={loading} onClick={() => void addProject()}>
           <FolderPlus size={15} aria-hidden="true" />
@@ -141,6 +173,8 @@ export function CodeDirectory() {
               expanded={expanded.has(workspace.id)}
               activeSessionId={activeSessionId}
               busy={busy}
+              pinnedIds={pinnedIds}
+              onTogglePin={pinSession}
               onToggle={() => void activate(workspace)}
               onNewConversation={() => void startConversation(workspace.id)}
               onShowProject={() =>
