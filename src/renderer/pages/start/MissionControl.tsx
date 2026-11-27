@@ -1,19 +1,4 @@
-import {
-  Activity,
-  ArrowUp,
-  AudioLines,
-  Blocks,
-  BookOpen,
-  ChevronDown,
-  Clapperboard,
-  Code2,
-  MessageSquarePlus,
-  Mic,
-  Plus,
-  SlidersHorizontal,
-  Wallet,
-  X
-} from 'lucide-react'
+import { ArrowUp, BookOpen, ChevronDown, Plus, Wallet, X } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,31 +13,13 @@ import { useKnowledgeBases } from '@renderer/hooks/useKnowledgeBase'
 import { useDefaultModel } from '@renderer/hooks/useModel'
 import { formatUsd, useNovaSummary } from '@renderer/hooks/useNovaMedia'
 import { useTopicMutations } from '@renderer/hooks/useTopic'
-import { ipcApi } from '@renderer/ipc'
 import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
 import type { Model } from '@shared/data/types/model'
 import { conversationRouteUrl } from '@shared/utils/conversationRoute'
 import { isNonChatModel } from '@shared/utils/model'
 
-import { ProjectPanel } from './ProjectPanel'
-
 import './PrismHome.css'
-
-const platformNames: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
-const workflowRoutes = [
-  ['Storyboard', '分镜制作', '/app/create?tab=video'],
-  ['Prepare voiceover', '制作旁白', '/app/create?tab=speech'],
-  ['Knowledge library', '知识库', '/app/knowledge']
-] as const
-
-function gpuLabel(status: string, zh: boolean) {
-  if (status.includes('software')) return zh ? '软件渲染' : 'software rendering'
-  if (status.startsWith('enabled')) return zh ? '已启用' : 'enabled'
-  if (status.startsWith('disabled')) return zh ? '已禁用' : 'disabled'
-  if (status.startsWith('unavailable')) return zh ? '不可用' : 'unavailable'
-  return zh ? '状态未知' : 'unknown'
-}
 
 export default function MissionControl() {
   const { t, i18n } = useTranslation()
@@ -62,18 +29,15 @@ export default function MissionControl() {
   const reduce = systemReduce || reduceBrandMotion
   const { openTab } = useTabs()
   const { createTopic } = useTopicMutations()
-  const { summary, status, unavailable } = useNovaSummary()
+  const { summary, status } = useNovaSummary()
   const greetingName = summary?.name?.trim() ?? ''
   const accountLabel = summary?.keyActive
     ? t('nova_ui.settings.balance', { amount: formatUsd(summary.balanceUsd) })
     : status?.signedIn === false
       ? t('nova_ui.home.sign_in')
       : t('nova_ui.settings.connect')
-  const [health, setHealth] = useState<string>('…')
-  const [online, setOnline] = useState<string>('…')
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
   const isActive = useIsActiveTab()
   const [documentVisible, setVisible] = useState(!document.hidden)
   const visible = documentVisible && isActive
@@ -90,60 +54,11 @@ export default function MissionControl() {
   })
   const selectedKnowledge = bases.filter((base) => knowledgeIds.includes(base.id))
   const draftModel = selectedModel ?? defaultModel
-  const [pins, setPins] = useState<number[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('nova.studio.workflows') ?? '[0,1]')
-      return Array.isArray(saved)
-        ? saved.filter((i) => Number.isInteger(i) && i >= 0 && i < workflowRoutes.length)
-        : [0, 1]
-    } catch {
-      return [0, 1]
-    }
-  })
   useEffect(() => {
     const update = () => setVisible(!document.hidden)
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
-  useEffect(() => {
-    if (!visible) return
-    let live = true
-    async function refresh() {
-      const [system, api] = await Promise.allSettled([
-        ipcApi.request('workstation.health'),
-        ipcApi.request('nova.media.catalog_health')
-      ])
-      if (!live) return
-      setHealth(
-        system.status === 'fulfilled'
-          ? (platformNames[system.value.platform] ?? system.value.platform) +
-              ' · GPU ' +
-              gpuLabel(system.value.gpu, zh) +
-              (system.value.ffmpeg ? ' · FFmpeg' : '')
-          : zh
-            ? '系统未知'
-            : 'System unknown'
-      )
-      setOnline(
-        api.status === 'fulfilled'
-          ? {
-              online: zh ? 'API 在线' : 'API online',
-              cached: zh ? '离线目录缓存' : 'Cached catalog',
-              offline: zh ? 'API 离线' : 'API offline',
-              unconfigured: zh ? 'API 未配置' : 'API not configured'
-            }[api.value]
-          : zh
-            ? 'API 未验证'
-            : 'API unverified'
-      )
-    }
-    void refresh()
-    const tick = setInterval(refresh, 60000)
-    return () => {
-      live = false
-      clearInterval(tick)
-    }
-  }, [visible, zh])
   const [draft, setDraft] = useState('')
   const launching = useRef(false)
   async function launch(id: number, prompt?: string) {
@@ -168,11 +83,6 @@ export default function MissionControl() {
           setSelectedModel(undefined)
         }
         openTab(conversationRouteUrl({ conversationType: 'assistant', conversationId: topic.id }))
-      } else if (id === 1) {
-        const project = await ipcApi.request('workstation.open', {})
-        if (project) openTab('/app/code?view=project')
-      } else {
-        openTab(id === 2 ? '/app/create?tab=video' : '/app/audio')
       }
     } catch {
       setError(true)
@@ -315,95 +225,17 @@ export default function MissionControl() {
               </button>
             </div>
           </form>
-          <nav className="obs-quick" aria-label={zh ? '快速启动' : 'Quick launch'}>
-            <button type="button" disabled={busy} onClick={() => void launch(1)}>
-              <Code2 />
-              {zh ? '打开仓库' : 'Open repository'}
-            </button>
-            <button type="button" disabled={busy} onClick={() => void launch(0)}>
-              <MessageSquarePlus />
-              {zh ? '新建对话' : 'New chat'}
-            </button>
-            <button type="button" onClick={() => void launch(2)}>
-              <Clapperboard />
-              {zh ? '视频工作区' : 'Video studio'}
-            </button>
-            <button type="button" onClick={() => void launch(3)}>
-              <AudioLines />
-              {zh ? '语音工作区' : 'Voice studio'}
-            </button>
-            <button type="button" onClick={() => openRoute('/settings/provider', { id: NOVA_PROVIDER_ID })}>
-              <Wallet />
-              {accountLabel}
-            </button>
-          </nav>
+          {!summary?.keyActive && (
+            <nav className="obs-quick" aria-label={accountLabel}>
+              <button type="button" onClick={() => openRoute('/settings/provider', { id: NOVA_PROVIDER_ID })}>
+                <Wallet />
+                {accountLabel}
+              </button>
+            </nav>
+          )}
           {error && <p role="alert">{zh ? '打开失败，请重试。' : 'Unable to open the workspace. Try again.'}</p>}
         </section>
-        <details className="obs-project-tools" onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
-          <summary>
-            <ChevronDown size={14} aria-hidden="true" />
-            {t('nova_ui.prism.project_tools')}
-          </summary>
-          {toolsOpen && (
-            <section className="obs-project-dock">
-              <ProjectPanel active={visible} />
-              <aside className="obs-shortcuts">
-                <header>
-                  <h2>{zh ? '固定工作流' : 'Pinned workflows'}</h2>
-                </header>
-                <ul>
-                  {workflowRoutes.map(([en, cn, url], i) => {
-                    const Icon = [Clapperboard, Mic, BookOpen][i]
-                    return (
-                      pins.includes(i) && (
-                        <li key={url}>
-                          <button type="button" onClick={() => openTab(url)}>
-                            <Icon size={14} />
-                            {zh ? cn : en}
-                          </button>
-                        </li>
-                      )
-                    )
-                  })}
-                </ul>
-                <details>
-                  <summary>
-                    <SlidersHorizontal size={14} />
-                    {zh ? '编辑快捷方式' : 'Edit shortcuts'}
-                  </summary>
-                  {workflowRoutes.map(([en, cn], i) => (
-                    <label key={en}>
-                      <input
-                        type="checkbox"
-                        checked={pins.includes(i)}
-                        onChange={() => {
-                          const value = pins.includes(i) ? pins.filter((n) => n !== i) : [...pins, i]
-                          setPins(value)
-                          try {
-                            localStorage.setItem('nova.studio.workflows', JSON.stringify(value))
-                          } catch {
-                            /* Optional local preference. */
-                          }
-                        }}
-                      />
-                      {zh ? cn : en}
-                    </label>
-                  ))}
-                </details>
-                <button type="button" onClick={() => openTab('/app/launchpad')}>
-                  <Blocks size={14} />
-                  {zh ? '全部工具' : 'Browse all tools'}
-                </button>
-              </aside>
-            </section>
-          )}
-        </details>
       </div>
-      <footer className="obs-connection">
-        <Activity size={12} />
-        <span>{health}</span>
-        <span>{unavailable ? t('nova_ui.home.account_unavailable') : online}</span>
-      </footer>
     </main>
   )
 }

@@ -454,17 +454,19 @@ export function ChatDirectory({
             {t('common.retry')}
           </Button>
         )}
-        <details open>
-          <summary
-            {...dropzone('pin', (topic) => {
-              if (!pinned.has(topic.id) && !pinDisabled) void run(() => togglePin(topic.id))
-            })}>
-            <ChevronDown size={13} aria-hidden="true" />
-            {t('nova_ui.prism.pinned')}
-          </summary>
-          {!list.isLoading && !pins.length && <p>{t('nova_ui.prism.no_pinned')}</p>}
-          <ul>{pins.map((topic) => topicRow(topic, true))}</ul>
-        </details>
+        {(pins.length > 0 || dragged) && (
+          <details open>
+            <summary
+              {...dropzone('pin', (topic) => {
+                if (!pinned.has(topic.id) && !pinDisabled) void run(() => togglePin(topic.id))
+              })}>
+              <ChevronDown size={13} aria-hidden="true" />
+              {t('nova_ui.prism.pinned')}
+            </summary>
+            {!pins.length && <p>{t('nova_ui.prism.no_pinned')}</p>}
+            <ul>{pins.map((topic) => topicRow(topic, true))}</ul>
+          </details>
+        )}
         <details open>
           <summary {...dropzone('root', (topic) => moveOne(topic, null))}>
             <ChevronDown size={13} aria-hidden="true" />

@@ -303,3 +303,45 @@
   background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
   box-shadow: none;
 }
+
+/* All tools: a floating panel beside the rail footer instead of a full-height drawer. */
+.obs-tool-drawer {
+  inset-block: auto 10px;
+  inset-inline-start: calc(100% + 8px);
+  height: auto;
+  max-height: min(70vh, 520px);
+  width: min(260px, calc(100vw - 80px));
+  padding: 8px;
+  border-color: color-mix(in srgb, var(--prism-line) 80%, transparent);
+  border-radius: calc(14px * var(--prism-radius-scale, 1));
+  background: light-dark(rgb(255 255 255 / 92%), color-mix(in srgb, #1d1f24 88%, transparent));
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow:
+    inset 0 1px light-dark(#fff, rgb(255 255 255 / 6%)),
+    0 18px 50px rgb(0 0 0 / 35%);
+  z-index: 40;
+}
+.obs-tool-drawer .obs-command-list label {
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
+  color: var(--prism-muted);
+}
+.obs-tool-drawer .obs-command-list button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  color: var(--prism-ink);
+  font-size: 13px;
+}
+.obs-tool-drawer .obs-command-list button svg {
+  flex: none;
+  color: var(--prism-muted);
+}
+.obs-tool-drawer .obs-command-list button[aria-current] {
+  background: color-mix(in srgb, var(--prism-ink) 8%, transparent);
+}
+.obs-tool-drawer .obs-command-list button[aria-current] svg {
+  color: var(--prism-accent, var(--prism-ink));
+}

@@ -2,6 +2,13 @@
 
 Updated 2026-11-26 by Codex
 
+## 2026-11-27 · Decluttering pass (Claude, local, not pushed)
+
+- Rail: All tools is a floating panel with icons and nine essentials (Studio, Image, Video, Voice, Translate, Knowledge, Files, Extensions, NOVA Center). Removed from navigation: Work (agents, now Code mode), Notes, Analysis, Browser, Mini apps, Launchpad, Release notes, the duplicate Scheduled tasks (Automations is in the Code sidebar) and the legacy account sidebar inside the drawer. Routes still exist and open by URL or search.
+- The render queue shows only on Studio, Image, Video and Voice pages. The Code sidebar lost "Open documents" (it repeated the tab strip). Chat hides the empty Pinned section and shows it as a drop target while a conversation is dragged.
+- Home keeps the greeting and composer only; a sign-in link appears while the NOVA key is inactive. Removed the quick-launch row, "Projects and workflows" (ProjectPanel deleted) and the system/API status footer. `tests/e2e/smoke/novaWorkstation.test.ts` now opens its repository through Code → Add project folder (not run here).
+- Tab titles of fixed pages opened on a view (`/app/create?tab=video`, `/app/code?view=project`) follow the UI language (`hasRouteDefaultTitle`); entity queries such as `?topicId=` keep their own titles.
+
 ## 2026-11-27 · Antigravity-style coding workflow (Claude, local, not pushed)
 
 - **Planning mode for Pi (NOVA Code).** `agentRuntimeCapabilities` now offers `plan` to `pi` (not `pi-durable`). The shared behavior gate already keeps plan mode read-only; `src/main/ai/runtime/pi/planningExtension.ts` adds a `planning_mode` system-prompt section while the agent's mode is `plan` (removed again otherwise) telling the model to research and reply with an implementation plan. `PlanProceedBar` above the composer appears after a finished planning reply; Proceed switches the agent to `default` and sends "Proceed with the plan." Feedback typed instead keeps planning. Shift+Tab toggles the mode as before. `PLAN_BLOCK` no longer names a non-existent `exit_plan_mode` tool.

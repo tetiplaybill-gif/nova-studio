@@ -1,4 +1,4 @@
-import { ChevronDown, FileCode2, FolderPlus, Pin, Plus } from 'lucide-react'
+import { FolderPlus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -9,7 +9,6 @@ import { ipcApi, useIpcOn } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
 import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
-import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
 import { type AgentWorkspaceEntity, AGENT_WORKSPACE_TYPE } from '@shared/data/api/schemas/agentWorkspaces'
 import type { ProjectAnalysis } from '@shared/ipc/schemas/workstation'
 import { CONVERSATION_ROUTES, conversationRouteUrl } from '@shared/utils/conversationRoute'
@@ -24,8 +23,7 @@ function samePath(a: string | undefined, b: string) {
 }
 
 export function CodeDirectory() {
-  const { i18n, t } = useTranslation()
-  const zh = i18n.language.startsWith('zh')
+  const { t } = useTranslation()
   const { activeTab, tabs, setActiveTab, openTab, updateTab } = useTabs()
   const [project, setProject] = useState<ProjectAnalysis | null>(null)
   const [loading, setLoading] = useState(false)
@@ -118,9 +116,6 @@ export function CodeDirectory() {
     }
   }
 
-  const documents = tabs.filter(
-    (tab) => !tab.url.startsWith('/app/chat') && !tab.url.startsWith('/app/agents') && !tab.url.startsWith('/settings')
-  )
   return (
     <div className="obs-document-tree">
       <div className="obs-project-header">
@@ -187,32 +182,6 @@ export function CodeDirectory() {
           ))}
         </ul>
       )}
-      <details open>
-        <summary>
-          <ChevronDown size={13} aria-hidden="true" />
-          {t('nova_ui.prism.open_documents')}
-          <small>{documents.length}</small>
-        </summary>
-        <ul>
-          {documents.map((tab) => {
-            const title = tab.title || getDefaultRouteTitle(tab.url)
-            const Icon = tab.isPinned ? Pin : FileCode2
-            return (
-              <li key={tab.id}>
-                <button
-                  type="button"
-                  title={title}
-                  aria-label={(zh ? '切换到 ' : 'Switch to ') + title}
-                  aria-current={tab.id === activeTab?.id ? 'true' : undefined}
-                  onClick={() => setActiveTab(tab.id)}>
-                  <Icon size={13} aria-hidden="true" />
-                  <span>{title}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </details>
     </div>
   )
 }

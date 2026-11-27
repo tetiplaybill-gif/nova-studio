@@ -19,7 +19,12 @@ import {
 import { ipcApi, useIpcOn } from '@renderer/ipc'
 import { TabLruManager } from '@renderer/services/TabLruManager'
 import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
-import { getDefaultRouteTitle, isPageTitledRoute, isTopLevelRoute } from '@renderer/utils/routeTitle'
+import {
+  getDefaultRouteTitle,
+  hasRouteDefaultTitle,
+  isPageTitledRoute,
+  isTopLevelRoute
+} from '@renderer/utils/routeTitle'
 import type { Tab, TabSavedState } from '@shared/data/cache/cacheValueTypes'
 
 import { type PinnedTabFeedbackEpisode, pinnedTabFeedbackService } from './PinnedTabFeedbackService'
@@ -161,7 +166,7 @@ function withLocalizedRouteTitle(tab: Tab): Tab {
   // `updateTab` loop ("Maximum update depth exceeded"). On top-level / settings
   // routes the branch below still relocalizes the home tab, so language changes
   // are unaffected.
-  if (!isTopLevelRoute(tab.url) && !isSettingsRouteTab(tab)) return tab
+  if (!isTopLevelRoute(tab.url) && !hasRouteDefaultTitle(tab.url) && !isSettingsRouteTab(tab)) return tab
   return { ...tab, title: getDefaultRouteTitle(tab.url) }
 }
 

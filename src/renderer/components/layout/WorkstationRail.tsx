@@ -3,11 +3,15 @@ import {
   ArrowRight,
   AudioLines,
   Blocks,
+  BookOpen,
   CalendarClock,
   Clapperboard,
   Code2,
   Files,
+  Film,
   House,
+  Image as ImageIcon,
+  Languages,
   Menu,
   MessageSquare,
   PanelLeftClose,
@@ -36,7 +40,6 @@ import { useTabs } from '@renderer/hooks/tab'
 import { openSettingsTab } from '@renderer/services/mainWindowNavigation'
 import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
 
-import Sidebar from '../app/Sidebar'
 import GlobalSearchPopup from '../GlobalSearch/GlobalSearchPopup'
 import { ChatDirectory } from './ChatDirectory'
 import { useNovaCode } from './useNovaCode'
@@ -51,27 +54,20 @@ const modes = [
   [Code2, 'Code', '编程', '/app/code'],
   [MessageSquare, 'Chat', '对话', '/app/chat']
 ] as const
+// The essentials only, in one list. Code (agents) and Chat are modes; Automations sits in the
+// Code sidebar. Notes, analysis, browser, mini apps, launchpad and release notes stay reachable by
+// URL, global search and Settings → About.
 const tools = [
-  [Clapperboard, 'Studio', '创作工作室', '/app/create'],
-  [AudioLines, 'Voice', '语音', '/app/audio'],
-  [Files, 'Files', '文件', '/app/files'],
-  [Blocks, 'Extensions', '扩展', '/app/marketplace'],
-  [Wallet, 'NOVA Center', 'NOVA 中心', '/app/nova']
+  [Clapperboard, '/app/create'],
+  [ImageIcon, '/app/paintings'],
+  [Film, '/app/video'],
+  [AudioLines, '/app/audio'],
+  [Languages, '/app/translate'],
+  [BookOpen, '/app/knowledge'],
+  [Files, '/app/files'],
+  [Blocks, '/app/marketplace'],
+  [Wallet, '/app/nova']
 ] as const
-const otherTools = [
-  'agents',
-  'notes',
-  'analyze',
-  'browser',
-  'mini-app',
-  'paintings',
-  'video',
-  'translate',
-  'scheduled-tasks',
-  'knowledge',
-  'launchpad',
-  'release-notes'
-]
 
 const compactQuery = '(max-width: 760px)'
 function subscribeToCompactWidth(listener: () => void) {
@@ -81,7 +77,7 @@ function subscribeToCompactWidth(listener: () => void) {
 }
 const isCompactWidth = () => window.matchMedia(compactQuery).matches
 
-export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
+export function WorkstationRail(_props: { isFullscreen: boolean }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const { activeTab, tabs, setActiveTab, openTab } = useTabs()
@@ -102,13 +98,7 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
   const toolTrigger = useRef<HTMLButtonElement>(null)
   const drawer = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
-  const targets = [
-    ...tools.map(([, en, cn, url]) => ({ url, title: zh ? cn : en })),
-    ...otherTools.map((name) => {
-      const url = '/app/' + name
-      return { url, title: getDefaultRouteTitle(url) }
-    })
-  ]
+  const targets = tools.map(([icon, url]) => ({ url, icon, title: getDefaultRouteTitle(url) }))
   const matches = targets.filter(({ title }) => title.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
   useEffect(() => {
     if (!allTools) return
@@ -123,6 +113,10 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
   const current = activeTab?.url.split('?')[0]
   const mode =
     current === '/app/chat' ? 'chat' : current === '/app/code' || current === '/app/agents' ? 'code' : selectedMode
+  // The render queue only matters where renders are made.
+  const creativeRoute = ['/app/create', '/app/paintings', '/app/video', '/app/audio'].some(
+    (path) => current === path || current?.startsWith(path + '/')
+  )
   function go(url: string) {
     const found = tabs.reduce<(typeof tabs)[number] | undefined>((latest, tab) => {
       if (tab.url.split('?')[0] !== url) return latest
@@ -296,7 +290,7 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
             <CodeDirectory />
           </Activity>
           <footer className="obs-rail-foot">
-            <WorkstationJobs />
+            {creativeRoute && <WorkstationJobs />}
             <button
               type="button"
               aria-label={zh ? '所有工具' : 'All tools'}
@@ -376,25 +370,23 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
                 onChange={(e) => setFilter(e.target.value)}
               />
             </label>
-            {matches.map(({ url, title }) => (
+            {matches.map(({ url, title, icon: Icon }) => (
               <button
                 type="button"
                 key={url}
+                aria-current={current === url ? 'page' : undefined}
                 onClick={() => {
                   go(url)
                   showTools(false)
                   setFilter('')
                   toolTrigger.current?.focus()
                 }}>
-                {title}
+                <Icon size={15} aria-hidden="true" />
+                <span>{title}</span>
               </button>
             ))}
             {!matches.length && <p>{zh ? '没有匹配的工具' : 'No matching tools'}</p>}
           </div>
-          <details className="obs-account-tools">
-            <summary>{zh ? '账户与快捷方式' : 'Account and shortcuts'}</summary>
-            <Sidebar isFullscreen={isFullscreen} />
-          </details>
         </div>
       )}
     </aside>

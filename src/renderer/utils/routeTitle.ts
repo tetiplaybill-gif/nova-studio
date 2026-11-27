@@ -94,6 +94,16 @@ export function isTopLevelRoute(url: string): boolean {
   return !!parsedUrl && !parsedUrl.search && !parsedUrl.hash && routeTitleKeys[parsedUrl.pathname] !== undefined
 }
 
+/** Query keys that only pick a view inside a page; any other key names an entity with its own title. */
+const VIEW_ONLY_QUERY_KEYS = new Set(['tab', 'view', 'panel', 'tool', 'terminal'])
+
+/** A fixed workspace page opened on one of its views (`/app/create?tab=video`): its title follows the UI language. */
+export function hasRouteDefaultTitle(url: string): boolean {
+  const parsedUrl = parseAppRouteUrl(url)
+  if (!parsedUrl || parsedUrl.hash || routeTitleKeys[parsedUrl.pathname] === undefined) return false
+  return [...parsedUrl.searchParams.keys()].every((key) => VIEW_ONLY_QUERY_KEYS.has(key))
+}
+
 /** Routes whose tab title + icon are owned by the page (topic / session name + emoji). */
 const PAGE_TITLED_ROUTE_BASE_PATHS = new Set(['/app/chat', '/app/agents'])
 

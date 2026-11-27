@@ -47,13 +47,13 @@ test('switches pillars and refreshes real repository changes without an inferenc
   await electronApp.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   }, folder)
-  await page.getByText('Projects and workflows', { exact: true }).click()
-  await page.getByRole('button', { name: 'Open folder', exact: true }).click()
-  await expect(page.getByText('workstation-test · 1 changes')).toBeVisible()
-  await writeFile(path.join(folder, 'another.ts'), '// change')
-  await expect(page.getByText('workstation-test · 2 changes')).toBeVisible({ timeout: 9000 })
   await page.screenshot({ path: info.outputPath('mission-control.png') })
   const rail = page.getByRole('navigation', { name: 'Workspaces' })
+  await rail.getByRole('button', { name: 'Code', exact: true }).click()
+  await rail.getByRole('button', { name: 'Add project folder', exact: true }).first().click()
+  await expect(
+    page.locator('.nova-repository:visible').getByRole('heading', { name: path.basename(folder) })
+  ).toBeVisible()
   for (const [name, route] of [
     ['Chat', 'chat'],
     ['Code', 'code']
@@ -65,7 +65,8 @@ test('switches pillars and refreshes real repository changes without an inferenc
   }
   const expand = rail.getByRole('button', { name: 'Expand sidebar', exact: true })
   if (await expand.isVisible()) await expand.click()
-  await rail.getByRole('button', { name: path.basename(folder), exact: true }).click()
+  await rail.getByRole('button', { name: 'More · ' + path.basename(folder), exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Open Git & terminal' }).click()
   await expect(
     page.locator('.nova-repository:visible').getByRole('heading', { name: path.basename(folder) })
   ).toBeVisible()
