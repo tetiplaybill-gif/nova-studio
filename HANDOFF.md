@@ -2,6 +2,15 @@
 
 Updated 2026-11-26 by Codex
 
+## 2026-11-27 · Prism follow-up by Claude (local, not pushed)
+
+- Branch `nova/prism-codex-baseline`. `5d774bf047` commits Codex's previously uncommitted Prism work, with the lint fixes the repo hooks required (shared ToolWorkbench and Prism stylesheets moved out of page/window folders, barrel imports, `setActiveCredentialKey`, studio constants in `@shared/types/studioCanvas`, sorted preference keys).
+- `ad4820534d`: Alt/Option+Up/Down steps between conversation turns when focus is not in a text field; the turn outline has a question filter (Enter jumps to the first match) and shows the shortcut. Locale files are sorted again; 17 missing zh-TW strings added.
+- `f9ad913ff4`, `3767d2ce64`: Settings → Appearance adds Accent (palette/cobalt/iris/amber/mono), Corner radius (compact/standard/round) and Ambient glow (off/soft/full). `ThemeProvider` sets `data-prism-accent|radius|glow`; Prism stylesheets scale fixed radii by `--prism-radius-scale`.
+- Checks: scoped ESLint, `typecheck:web`, `typecheck:node`, MessageAnchorLine (27), ThemeProvider + AppearanceSettings (17) tests and `pnpm run build` passed. `pnpm i18n:check` still fails: about 145 keys Codex added exist only in en-US/zh-CN, so 14 locales lack ~2,000 entries (English fallback shows). `i18n:sync` placeholders were deliberately not committed.
+- Preview: `/Users/wang/NOVA-Studio-build/prism-claude-preview.1/desktop/mac-arm64/NOVA Studio.app` (ad-hoc signed, strict codesign verify passed). Open with `打开 NOVA Studio 预览.command` beside it; it uses `prism-claude-preview.1/profile`, not the real profile.
+- Packaging note: `npmmirror.com` (the `electronDownload.mirror` in electron-builder.yml) currently fails TLS from this Mac; `cdn.npmmirror.com` and GitHub work. Package with `-c.electronDownload.mirror=https://github.com/electron/electron/releases/download/`.
+
 ## 2026-11-26 · Single-device NOVA account support (local)
 
 - NOVA Studio marks its API key request as `client: nova-studio`. When the gateway returns `studio_session_inactive`, `NovaAccountService` clears the affected local Studio credential and session. Other provider keys, local projects and conversations remain available.
