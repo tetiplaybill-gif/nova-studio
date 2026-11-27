@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { type ComponentProps, createContext, use } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,33 @@ const LivePartsContext = createContext<Record<string, CherryMessagePart[]>>({})
 vi.mock('../../blocks/MessagePartsContext', () => ({
   useMessageParts: (messageId: string) => use(LivePartsContext)[messageId] ?? []
 }))
+
+/** Radix popovers need real layout; a minimal open/close stand-in keeps the
+ * outline's own behaviour under test. */
+vi.mock('@cherrystudio/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@cherrystudio/ui')>()
+  const { createContext: createCtx, use: useCtx } = await import('react')
+  const PopoverState = createCtx<{ open?: boolean; onOpenChange?: (open: boolean) => void }>({})
+  return {
+    ...actual,
+    Popover: ({
+      children,
+      open,
+      onOpenChange
+    }: {
+      children?: React.ReactNode
+      open?: boolean
+      onOpenChange?: (open: boolean) => void
+    }) => <PopoverState value={{ open, onOpenChange }}>{children}</PopoverState>,
+    PopoverTrigger: ({ children }: { children?: React.ReactNode }) => {
+      const state = useCtx(PopoverState)
+      return <span onClick={() => state.onOpenChange?.(!state.open)}>{children}</span>
+    },
+    PopoverContent: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
+      <div className={className}>{children}</div>
+    )
+  }
+})
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -537,5 +564,94 @@ describe('MessageAnchorLine', () => {
       // 6 prepended turns × 10px pitch.
       expect(strip.scrollTop).toBe(entryScrollTop + 60)
     })
+  })
+})
+
+describe('MessageAnchorLine turn shortcuts and outline filter', () => {
+  /** JSDOM reports no layout boxes; a mounted, shown rail has at least one. */
+  const showRail = () =>
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('steps to the neighbouring turn with Alt+Up and Alt+Down', () => {
+    showRail()
+    const scrollToMessageId = vi.fn()
+    renderRail({ messages, activeMessageId: 'assistant-3', scrollToMessageId })
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', altKey: true })
+    expect(scrollToMessageId).toHaveBeenLastCalledWith('user-4')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', altKey: true })
+    expect(scrollToMessageId).toHaveBeenLastCalledWith('user-2')
+  })
+
+  it('leaves Alt+Arrow to text fields and ignores other modifiers', () => {
+    showRail()
+    const scrollToMessageId = vi.fn()
+    renderRail({ messages, activeMessageId: 'assistant-3', scrollToMessageId })
+    const textarea = document.createElement('textarea')
+    document.body.append(textarea)
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown', altKey: true })
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', altKey: true, metaKey: true })
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+
+    expect(scrollToMessageId).not.toHaveBeenCalled()
+    textarea.remove()
+  })
+
+  it('does not move past the first or last turn', () => {
+    showRail()
+    const scrollToMessageId = vi.fn()
+    renderRail({ messages, activeMessageId: 'user-1', scrollToMessageId })
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', altKey: true })
+
+    expect(scrollToMessageId).not.toHaveBeenCalled()
+  })
+
+  it('ignores the shortcut while the conversation is not laid out', () => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([] as unknown as DOMRectList)
+    const scrollToMessageId = vi.fn()
+    renderRail({ messages, activeMessageId: 'assistant-3', scrollToMessageId })
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', altKey: true })
+
+    expect(scrollToMessageId).not.toHaveBeenCalled()
+  })
+
+  it('filters the outline by question text and jumps to the first match on Enter', async () => {
+    const user = userEvent.setup()
+    partsMap['user-1'] = [textPart('How do I deploy the gateway?')]
+    partsMap['user-2'] = [textPart('Write a poem about rain')]
+    partsMap['user-3'] = [textPart('Gateway logs show 502 errors')]
+    const scrollToMessageId = vi.fn()
+    const { getByRole, queryByText } = renderRail({ messages, scrollToMessageId })
+
+    await user.click(getByRole('button', { name: 'chat.navigation.anchor.label' }))
+    await user.type(getByRole('searchbox', { name: 'chat.navigation.anchor.filter' }), 'gateway')
+
+    const outline = within(document.querySelector<HTMLElement>('.prism-turn-inspector')!)
+    const matches = outline.getAllByRole('button', { name: /chat\.navigation\.anchor\.jump_to_turn/ })
+    expect(matches.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'chat.navigation.anchor.jump_to_turn 1',
+      'chat.navigation.anchor.jump_to_turn 3'
+    ])
+
+    await user.keyboard('{Enter}')
+    expect(scrollToMessageId).toHaveBeenCalledWith('user-1')
+    expect(queryByText('chat.navigation.anchor.no_match')).not.toBeInTheDocument()
+  })
+
+  it('says so when no turn matches the filter', async () => {
+    const user = userEvent.setup()
+    partsMap['user-1'] = [textPart('Alpha')]
+    const { getByRole, getByText } = renderRail({ messages })
+
+    await user.click(getByRole('button', { name: 'chat.navigation.anchor.label' }))
+    await user.type(getByRole('searchbox', { name: 'chat.navigation.anchor.filter' }), 'zzz')
+
+    expect(getByText('chat.navigation.anchor.no_match')).toBeInTheDocument()
   })
 })

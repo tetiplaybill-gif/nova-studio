@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
+import { isMac } from '@renderer/utils/platform'
 import { classNames } from '@renderer/utils/style'
 import type { CherryMessagePart } from '@shared/data/types/message'
 
@@ -74,6 +75,16 @@ const RAIL_TICK_PITCH_PX = 10
 /** Length of the fade applied to whichever end still has ticks scrolled past it. */
 const RAIL_FADE_PX = 44
 const EMPTY_MESSAGE_PARTS: CherryMessagePart[] = []
+const TURN_SHORTCUT_HINT = isMac ? '⌥↑ ⌥↓' : 'Alt+↑ Alt+↓'
+
+/** Typing targets keep Alt+Arrow for their own caret movement. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return (
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+  )
+}
 
 const tickTransitionClassName =
   'transition-[width,height,background-color] duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] [will-change:width]'
@@ -99,6 +110,7 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
   const [railHeight, setRailHeight] = useState(0)
   const [overviewOpen, setOverviewOpen] = useState(false)
   const [overviewPage, setOverviewPage] = useState(0)
+  const [overviewQuery, setOverviewQuery] = useState('')
   /** The rail's own scroll offset (only moves when the user wheels the rail itself). */
   const [scrollTop, setScrollTop] = useState(0)
   /** Cursor Y relative to the rail's top; null when not hovering. */
@@ -262,6 +274,37 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
     },
     []
   )
+
+  // Alt+Up / Alt+Down step between turns from anywhere in the conversation,
+  // except while typing, where the platform keeps word/paragraph movement.
+  useEffect(() => {
+    if (!visible || turns.length === 0 || !scrollToMessageId) return
+    const handleTurnShortcut = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      if (isEditableTarget(event.target)) return
+      // A conversation in a background tab stays mounted but has no layout box.
+      if (!wrapperRef.current || wrapperRef.current.getClientRects().length === 0) return
+      event.preventDefault()
+      const step = event.key === 'ArrowUp' ? -1 : 1
+      const next = Math.min(Math.max(activeTurnIndex + step, 0), turns.length - 1)
+      if (next !== activeTurnIndex) scrollToMessageId(turns[next].anchorId)
+    }
+    window.addEventListener('keydown', handleTurnShortcut)
+    return () => window.removeEventListener('keydown', handleTurnShortcut)
+  }, [activeTurnIndex, scrollToMessageId, turns, visible])
+
+  const normalizedQuery = overviewQuery.trim().toLocaleLowerCase()
+  const filteredTurns = useMemo(() => {
+    if (!normalizedQuery) return null
+    return turns
+      .map((turn, index) => ({ turn, number: index + 1 }))
+      .filter(({ turn }) =>
+        getTextPreview(historyPartsByMessageId[turn.userMessageId ?? turn.anchorId] ?? EMPTY_MESSAGE_PARTS)
+          .toLocaleLowerCase()
+          .includes(normalizedQuery)
+      )
+  }, [historyPartsByMessageId, normalizedQuery, turns])
 
   const hasRail = turns.length > 0
 
@@ -440,10 +483,17 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
           open={overviewOpen}
           onOpenChange={(open) => {
             setOverviewOpen(open)
-            if (open) setOverviewPage(0)
+            if (open) {
+              setOverviewPage(0)
+              setOverviewQuery('')
+            }
           }}>
           <PopoverTrigger asChild>
-            <button type="button" className="prism-turn-trigger" aria-label={t('chat.navigation.anchor.label')}>
+            <button
+              type="button"
+              className="prism-turn-trigger"
+              aria-label={t('chat.navigation.anchor.label')}
+              title={t('chat.navigation.anchor.keyboard_hint', { keys: TURN_SHORTCUT_HINT })}>
               <ListTree size={15} aria-hidden />
               <span>{turns.length}</span>
             </button>
@@ -452,7 +502,7 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
             <PopoverContent align="end" sideOffset={6} className="prism-turn-inspector">
               <header>
                 <h2>{t('chat.navigation.anchor.label')}</h2>
-                {pageCount > 1 && (
+                {!filteredTurns && pageCount > 1 && (
                   <div>
                     <button
                       type="button"
@@ -471,8 +521,30 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
                   </div>
                 )}
               </header>
+              <input
+                type="search"
+                className="prism-turn-filter"
+                value={overviewQuery}
+                placeholder={t('chat.navigation.anchor.filter')}
+                aria-label={t('chat.navigation.anchor.filter')}
+                autoFocus
+                onChange={(event) => setOverviewQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  const first = filteredTurns?.[0]
+                  if (event.key !== 'Enter' || !first) return
+                  event.preventDefault()
+                  setOverviewOpen(false)
+                  scrollToMessageId?.(first.turn.anchorId)
+                }}
+              />
+              {filteredTurns?.length === 0 && (
+                <p className="prism-turn-empty">{t('chat.navigation.anchor.no_match')}</p>
+              )}
               <ol>
-                {turns.slice(pageStart, pageEnd).map((turn, index) => (
+                {(
+                  filteredTurns ??
+                  turns.slice(pageStart, pageEnd).map((turn, index) => ({ turn, number: pageStart + index + 1 }))
+                ).map(({ turn, number }) => (
                   <li key={turn.anchorId}>
                     <button
                       type="button"
@@ -480,8 +552,8 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
                         setOverviewOpen(false)
                         scrollToMessageId?.(turn.anchorId)
                       }}
-                      aria-label={t('chat.navigation.anchor.jump_to_turn', { number: pageStart + index + 1 })}>
-                      <span>{pageStart + index + 1}</span>
+                      aria-label={t('chat.navigation.anchor.jump_to_turn', { number })}>
+                      <span>{number}</span>
                       <AnchorPreviewLine
                         messageId={turn.userMessageId ?? turn.anchorId}
                         historyPartsByMessageId={historyPartsByMessageId}
@@ -492,6 +564,9 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
                   </li>
                 ))}
               </ol>
+              <footer className="prism-turn-hint">
+                {t('chat.navigation.anchor.keyboard_hint', { keys: TURN_SHORTCUT_HINT })}
+              </footer>
             </PopoverContent>
           )}
         </Popover>

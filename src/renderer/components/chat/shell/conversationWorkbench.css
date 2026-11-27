@@ -99,3 +99,28 @@
     0.75rem ui-monospace,
     monospace;
 }
+
+.prism-turn-filter {
+  width: calc(100% - 8px);
+  margin: 6px 4px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: 5px;
+  background: var(--prism-well, var(--background));
+  color: inherit;
+  font-size: 0.8rem;
+  outline: none;
+}
+.prism-turn-filter:focus-visible {
+  border-color: var(--prism-accent, var(--ring));
+}
+.prism-turn-empty,
+.prism-turn-hint {
+  padding: 6px 8px;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.prism-turn-hint {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
