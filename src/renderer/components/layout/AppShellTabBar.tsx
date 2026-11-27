@@ -832,7 +832,7 @@ export const AppShellTabBar = ({
   // ─── Action handlers ────────────────────────────────────────────────────────
 
   const handleOpenLaunchpad = () => {
-    openTab('/app/launchpad', { title: t('title.launchpad'), forceNew: true, position: 'end' })
+    openTab('/app/home', { title: t('nova_ui.nav.home'), forceNew: true, position: 'end' })
   }
 
   // ─── Close-in-place freeze/thaw ─────────────────────────────────────────────
@@ -1178,12 +1178,12 @@ export const AppShellTabBar = ({
 
           {/* Launchpad button — sticky so it hugs the last tab but never scrolls away */}
           {!isFocusedTab && (
-            <Tooltip placement="bottom" content={t('title.launchpad')} delay={800}>
+            <Tooltip placement="bottom" content={t('nova_ui.nav.home')} delay={800}>
               <button
                 ref={rightInsetRef}
                 type="button"
                 data-launchpad-button
-                aria-label={t('title.launchpad')}
+                aria-label={t('nova_ui.nav.home')}
                 onClick={handleOpenLaunchpad}
                 className={cn(
                   'sticky right-0 ml-0.5 flex h-7 w-7 shrink-0 appearance-none items-center justify-center rounded-[10px] border-0 bg-transparent p-0 text-muted-foreground shadow-none transition-colors [-webkit-app-region:no-drag] hover:text-sidebar-foreground',

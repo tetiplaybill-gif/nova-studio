@@ -1,5 +1,8 @@
 import { createUniqueModelId } from '@shared/data/types/model'
 
+/** The bundled NOVA edition exposes only the NOVA model provider. Both processes use this policy. */
+export const novaOnlyProviders = { enabled: true }
+
 /** NOVA Studio's only provider: the cdkai.cc API. */
 export const NOVA_PROVIDER_ID = 'nova' as const
 

@@ -46,7 +46,7 @@ vi.mock('@renderer/routeTree.gen', async () => {
     )
   }
   const root = createRootRoute()
-  const routes = ['/a', '/b', '/app/chat', '/app/agents', '/app/mini-app/$appId'].map((path) =>
+  const routes = ['/a', '/b', '/app/browser', '/app/chat', '/app/agents', '/app/mini-app/$appId'].map((path) =>
     createRoute({
       getParentRoute: () => root,
       path,
@@ -294,6 +294,17 @@ describe('TabRouter', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/chat?topicId=entry-topic')
+    )
+  })
+
+  it('opens a restored web document in the browser workspace', async () => {
+    const url = 'https://example.org/docs?view=a#part'
+    render(<TabRouter tab={tab('web-tab', url, { type: 'webview' })} isActive onUrlChange={vi.fn()} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('router-provider')).toHaveAttribute(
+        'data-router-url',
+        '/app/browser?url=' + encodeURIComponent(url)
+      )
     )
   })
 

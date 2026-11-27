@@ -25,6 +25,7 @@ import { cn } from '@renderer/utils/style'
 import type { UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
 import type { McpServer, McpServerType } from '@shared/data/types/mcpServer'
 import type { McpPrompt, McpResource, McpResourceTemplate } from '@shared/types/mcp'
+import { NATIVE_EXTENSION_PREFIX } from '@shared/types/novaExtension'
 import { isInMemoryBuiltinMcpServer } from '@shared/utils/mcp'
 
 import McpInstructions from './McpInstructions'
@@ -46,6 +47,8 @@ import {
   useMcpRegistryState
 } from './McpServerFields'
 import McpToolsSection from './McpTool'
+import { NativeExtensionDetails } from './NativeExtensionDetails'
+import StdioHostAccess from './StdioHostAccess'
 import { useMcpServerTrust } from './useMcpServerTrust'
 import { toUpdateMcpServerDto } from './utils'
 
@@ -324,10 +327,9 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
       return
     }
 
-    const isValid = await form.trigger()
-    if (!isValid) {
-      return
-    }
+    // A server must always be revocable, even with unsaved invalid endpoint fields.
+    // Declarative extensions are validated by the native host, not the external-server form.
+    if (active && !server.name.startsWith(NATIVE_EXTENSION_PREFIX) && !(await form.trigger())) return
 
     let serverForUpdate = server
     if (active) {
@@ -474,16 +476,38 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
       (server.installSource === 'builtin' || isInMemoryBuiltinMcpServer(server)) && Boolean(server.shouldConfig)
   }
 
+  const isNativeExtension = server.name.startsWith(NATIVE_EXTENSION_PREFIX)
   const tabs: McpTabItem[] = [
     {
       key: 'settings',
       label: t('settings.mcp.tabs.general'),
-      children: (
+      children: isNativeExtension ? (
+        <NativeExtensionDetails server={server} />
+      ) : (
         <Form {...form}>
           <form
             onChange={() => setIsFormChanged(true)}
             className="flex w-full min-w-0 flex-col gap-4 pb-6 [&_[data-slot=select-trigger]]:bg-background [&_input[data-slot=form-control]]:bg-background [&_textarea[data-slot=form-control]]:bg-background"
             id="mcp-settings-form">
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+              <strong>{t('settings.mcp.executionAccess')}</strong>
+              {server.command && !server.baseUrl && !isInMemoryBuiltinMcpServer(server) ? (
+                <StdioHostAccess server={server} />
+              ) : (
+                <p>
+                  {t(
+                    'settings.mcp.scope.' +
+                      (server.name.startsWith(NATIVE_EXTENSION_PREFIX)
+                        ? 'declarative'
+                        : server.type === 'inMemory'
+                          ? 'builtin'
+                          : server.baseUrl
+                            ? 'remote'
+                            : 'process')
+                  )}
+                </p>
+              )}
+            </div>
             <McpFormSection>
               <McpIdentityFields {...fieldsProps} />
             </McpFormSection>
@@ -574,7 +598,7 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
   tabs.push({
     key: 'logs',
     label: t('settings.mcp.logs', 'Logs'),
-    children: activeTab === 'logs' ? <McpLogsTab serverId={server.id} /> : null
+    children: activeTab === 'logs' ? <McpLogsTab key={server.id} serverId={server.id} /> : null
   })
 
   const activeTabValue = tabs.some((tab) => tab.key === activeTab) ? activeTab : 'settings'
@@ -692,15 +716,17 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
                   <DeleteIcon size={14} className="lucide-custom" />
                   {t('common.delete')}
                 </Button>
-                <Button
-                  size="sm"
-                  variant="default"
-                  onClick={onSave}
-                  disabled={loading || !isFormChanged}
-                  className="rounded-full">
-                  <SaveIcon size={14} />
-                  {t('common.save')}
-                </Button>
+                {!isNativeExtension && (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    onClick={onSave}
+                    disabled={loading || !isFormChanged}
+                    className="rounded-full">
+                    <SaveIcon size={14} />
+                    {t('common.save')}
+                  </Button>
+                )}
               </div>
             </div>
           )}

@@ -1,0 +1,146 @@
+/* Opaque text surfaces and a focus-responsive spectral seam keep long conversations quiet. */
+[data-ui='chat.view'],
+[data-ui='agent.view'] {
+  --prism-chat-line: var(--prism-line, var(--border));
+  --prism-chat-accent: var(--prism-accent, var(--ring));
+  --prism-chat-paper: var(--prism-panel, var(--card));
+  --prism-chat-ink: var(--prism-ink, var(--foreground));
+  color: var(--prism-chat-ink);
+  background-color: var(--prism-canvas, var(--background));
+}
+.prism-session-route [data-composer-stage] .narrow-mode.active {
+  max-width: 768px;
+}
+.prism-session-route [data-composer-toolbar] {
+  container-type: inline-size;
+  column-gap: 4px;
+}
+.prism-session-route [data-composer-toolbar] [data-prism-model-selector] {
+  max-width: min(216px, 40cqw);
+  overflow: hidden;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-ui='part:conversation-main'] {
+  background:
+    radial-gradient(
+      ellipse 800px 350px at 50% 0%,
+      color-mix(in srgb, var(--prism-chat-accent) 5%, transparent),
+      transparent 86%
+    ),
+    var(--prism-canvas, var(--background));
+  min-width: 0;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view'])
+  :is([data-ui='part:conversation-navigation'], [data-ui='part:conversation-inspector']) {
+  background-color: var(--prism-chat-paper);
+  border-color: var(--prism-chat-line);
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer] {
+  border-radius: 18px;
+  color: var(--prism-chat-ink);
+  background: var(--prism-chat-paper);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--prism-chat-ink) 5%, transparent),
+    0 6px 22px color-mix(in srgb, var(--prism-chat-ink) 6%, transparent);
+  transition:
+    box-shadow 200ms ease-out,
+    border-color 160ms ease-out;
+}
+.prism-session-route [data-composer-stage] [data-prism-composer] {
+  border-radius: 16px;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]:not(.border-dashed):not(.ring-2) {
+  border: 1px solid var(--prism-chat-line);
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]:not(.border-dashed):not(.ring-2):focus-within {
+  border-color: color-mix(in srgb, var(--prism-chat-accent) 62%, var(--prism-chat-line));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--prism-chat-accent) 12%, transparent),
+    0 7px 24px #0001;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -1px 16px auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 3%,
+    var(--prism-chat-accent) 32%,
+    #c4acfa 56%,
+    #e3bd9c 70%,
+    transparent 97%
+  );
+  opacity: 0.32;
+  transition: opacity 180ms ease-out;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]:focus-within::after {
+  opacity: 0.95;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-ui='part:composer-actions'] {
+  color: var(--prism-muted, var(--muted-foreground));
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) .message-assistant .message-header {
+  padding-top: 4px;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) .message.markdown,
+:is([data-ui='chat.view'], [data-ui='agent.view']) .message .markdown {
+  overflow-wrap: anywhere;
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) .message-user .prism-message-bubble {
+  border: 1px solid var(--prism-chat-line);
+  border-radius: 16px 16px 5px 16px;
+  background: color-mix(in srgb, var(--prism-chat-accent) 7%, var(--prism-chat-paper));
+}
+
+.prism-greeting {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0 20px 16px;
+  text-align: center;
+}
+.prism-greeting::before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  pointer-events: none;
+  width: min(68%, 660px);
+  height: clamp(180px, 36vh, 340px);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -37%);
+  background: radial-gradient(ellipse, color-mix(in srgb, #20a7d5 14%, transparent), transparent 68%);
+}
+.prism-greeting-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+  font-size: 0.76rem;
+  color: var(--prism-muted, var(--muted-foreground));
+}
+.prism-greeting-star {
+  font-size: 1.05rem;
+  color: #60b7ee;
+}
+.prism-greeting h2 {
+  font-size: clamp(1.2rem, 2.35vw, 1.75rem);
+  line-height: 1.3;
+  font-weight: 540;
+  color: var(--prism-ink, var(--foreground));
+  letter-spacing: -0.02em;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer],
+  :is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]::after {
+    transition: none;
+  }
+}
+:root[data-prism-motion='reduced'] [data-prism-composer],
+:root[data-prism-motion='reduced'] [data-prism-composer]::after {
+  transition: none;
+}

@@ -1,4 +1,11 @@
 export type McpServerLogEntry = {
+  /** Only main-process dispatch may attach this metadata. */
+  toolCall?: {
+    id: string
+    name: string
+    state: 'started' | 'completed' | 'awaiting_input' | 'failed' | 'cancelled'
+    durationMs?: number
+  }
   timestamp: number
   level: 'debug' | 'info' | 'warn' | 'error' | 'stderr' | 'stdout'
   message: string

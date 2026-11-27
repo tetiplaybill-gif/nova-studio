@@ -38,6 +38,7 @@ import {
 import type { CreateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
 import type { ProtocolMcpInstallRequest } from '@shared/data/types/mcpProtocolInstall'
 import type { McpServer } from '@shared/data/types/mcpServer'
+import { createNovaExtensionDto, NATIVE_EXTENSION_MAX_BYTES } from '@shared/types/novaExtension'
 import { isBrowserMcpServer } from '@shared/utils/mcp'
 
 import AddMcpServerModal from './AddMcpServerModal'
@@ -65,6 +66,7 @@ const McpServersList: FC = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const search = mcpServersRouteApi.useSearch<AppRouter>()
+  const nativePackage = useRef<HTMLInputElement>(null)
   const [isAddModalVisible, setIsAddModalVisible] = useState(false)
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -321,6 +323,28 @@ const McpServersList: FC = () => {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <EnvironmentDependencies mini />
+            <input
+              ref={nativePackage}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={async (event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (!file) return
+                try {
+                  if (file.size > NATIVE_EXTENSION_MAX_BYTES) throw new Error('Package too large')
+                  const dto = createNovaExtensionDto(await file.text())
+                  if (mcpServers.some((server) => server.name === dto.name)) {
+                    toast.error(t('settings.mcp.duplicateNativeExtension'))
+                    return
+                  }
+                  await handleQuickCreate(dto)
+                } catch {
+                  toast.error(t('settings.mcp.invalidNativeExtension'))
+                }
+              }}
+            />
             <DropdownMenu open={isAddMenuOpen} onOpenChange={setIsAddMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <Button variant="default" size="sm" className="shrink-0">
@@ -330,6 +354,9 @@ const McpServersList: FC = () => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-40">
+                <DropdownMenuItem onSelect={() => nativePackage.current?.click()}>
+                  {t('settings.mcp.importNativeExtension')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={handleManualAdd}>{t('settings.mcp.addServer.create')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => handleImport('json')}>
                   {t('settings.mcp.addServer.importFrom.json')}

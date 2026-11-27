@@ -1,0 +1,49 @@
+/* The scale comes from the selected model's context window and recorded usage. */
+.prism-context-vial {
+  display: inline-grid;
+  position: relative;
+  width: 1.1em;
+  height: 1.5em;
+  min-width: 11px;
+  min-height: 15px;
+  flex: none;
+  vertical-align: middle;
+  border-radius: 4px;
+  color: var(--context-usage-color);
+}
+.prism-context-vial::before {
+  content: '';
+  position: absolute;
+  inset: 0 19% auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--prism-muted, var(--muted-foreground));
+}
+.prism-context-glass {
+  position: absolute;
+  inset: 3px 1px 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--prism-ink, var(--foreground)) 55%, transparent);
+  border-radius: 2px 2px 5px 5px;
+  background:
+    linear-gradient(90deg, transparent 20%, #ffffff1c 22%, transparent 42%), var(--prism-canvas, var(--background));
+}
+.prism-context-liquid {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--context-usage-progress);
+  background: linear-gradient(to top, color-mix(in srgb, currentColor 70%, transparent), currentColor);
+  transition: height 180ms ease-out;
+}
+.prism-context-vial:focus-visible {
+  outline: 2px solid var(--prism-accent, var(--ring));
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prism-context-liquid {
+    transition: none;
+  }
+}
+:where([data-prism-motion='reduced']) .prism-context-liquid {
+  transition: none;
+}

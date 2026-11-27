@@ -1,6 +1,9 @@
+import { Clapperboard, Maximize } from 'lucide-react'
 import { type FC, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@cherrystudio/ui'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { novaErrorText, useNovaBalance, useNovaCatalog } from '@renderer/hooks/useNovaMedia'
 import { ipcApi } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
@@ -9,7 +12,7 @@ import type { NovaVideoJob } from '@shared/ipc/schemas/novaMedia'
 import VideoComposer from './components/VideoComposer'
 import VideoLibrary from './components/VideoLibrary'
 import VideoViewer, { type ViewerAction } from './components/VideoViewer'
-import { useVideoJobs } from './useVideoJobs'
+import { useClipUrl, useVideoJobs } from './useVideoJobs'
 import {
   draftEstimateUsd,
   EMPTY_DRAFT,
@@ -18,6 +21,8 @@ import {
   negativePromptKey,
   type VideoDraft
 } from './videoDraft'
+
+import '../create/CreativeMedia.css'
 
 const VideoPage: FC<{ initialPrompt?: string }> = ({ initialPrompt }) => {
   const { t } = useTranslation()
@@ -29,6 +34,7 @@ const VideoPage: FC<{ initialPrompt?: string }> = ({ initialPrompt }) => {
   const [submitting, setSubmitting] = useState(false)
   const [enhancing, setEnhancing] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
+  const [focusedJob, setFocusedJob] = useState<string>()
 
   // Pick a model once the catalog arrives.
   useEffect(() => {
@@ -41,6 +47,8 @@ const VideoPage: FC<{ initialPrompt?: string }> = ({ initialPrompt }) => {
   const clips = useMemo(() => jobs.filter((job) => job.status === 'completed' && job.remoteId), [jobs])
   const viewIndex = jobs.findIndex((job) => job.id === viewing)
   const viewed = viewIndex >= 0 ? jobs[viewIndex] : null
+  const previewJob = jobs.find((job) => job.id === focusedJob) ?? clips.find((job) => job.files.length) ?? jobs[0]
+  const previewUrl = useClipUrl(previewJob?.status === 'completed' ? previewJob.files[0] : undefined)
 
   const submit = async () => {
     if (!model) return
@@ -186,45 +194,96 @@ const VideoPage: FC<{ initialPrompt?: string }> = ({ initialPrompt }) => {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full">
-      <aside className="flex w-[360px] shrink-0 flex-col border-border-subtle border-r">
-        <VideoComposer
-          draft={draft}
-          onChange={setDraft}
-          models={models}
-          loadingModels={loading}
-          clips={clips}
-          balance={balance}
-          estimate={estimate}
-          sourceSeconds={sourceSeconds}
-          onSourceSeconds={setSourceSeconds}
-          submitting={submitting}
-          enhancing={enhancing}
-          onEnhance={() => void enhance()}
-          onSubmit={() => void submit()}
-        />
-      </aside>
-      <main className="min-w-0 flex-1">
-        <VideoLibrary
-          jobs={jobs}
-          onOpen={(job) => setViewing(job.id)}
+    <ToolWorkbench
+      title={t('nova_ui.create.video')}
+      icon={Clapperboard}
+      surface="video.view"
+      inspector={{
+        title: t('common.settings'),
+        content: (
+          <div className="optical-scroll">
+            <VideoComposer
+              draft={draft}
+              onChange={setDraft}
+              models={models}
+              loadingModels={loading}
+              clips={clips}
+              balance={balance}
+              estimate={estimate}
+              sourceSeconds={sourceSeconds}
+              onSourceSeconds={setSourceSeconds}
+              submitting={submitting}
+              enhancing={enhancing}
+              onEnhance={() => void enhance()}
+              onSubmit={() => void submit()}
+            />
+          </div>
+        )
+      }}
+      overlays={
+        <VideoViewer
+          job={viewed}
+          onClose={() => setViewing(null)}
+          onPrev={viewIndex > 0 ? () => setViewing(jobs[viewIndex - 1].id) : undefined}
+          onNext={viewIndex >= 0 && viewIndex < jobs.length - 1 ? () => setViewing(jobs[viewIndex + 1].id) : undefined}
+          onAction={(job, action) => void onAction(job, action)}
           onFavorite={(job) => void setFavorite(job.id, !job.favorite)}
-          onDelete={(ids) => void remove(ids)}
+          onDelete={(job) => {
+            void remove([job.id])
+            setViewing(null)
+          }}
         />
-      </main>
-      <VideoViewer
-        job={viewed}
-        onClose={() => setViewing(null)}
-        onPrev={viewIndex > 0 ? () => setViewing(jobs[viewIndex - 1].id) : undefined}
-        onNext={viewIndex >= 0 && viewIndex < jobs.length - 1 ? () => setViewing(jobs[viewIndex + 1].id) : undefined}
-        onAction={(job, action) => void onAction(job, action)}
-        onFavorite={(job) => void setFavorite(job.id, !job.favorite)}
-        onDelete={(job) => {
-          void remove([job.id])
-          setViewing(null)
-        }}
-      />
-    </div>
+      }>
+      <section className="creative-video-room" aria-label={t('nova_ui.create.video')}>
+        <div className="creative-video-stage" aria-label={t('common.preview')}>
+          <header className="creative-media-head">
+            <span>{t('common.preview')}</span>
+            {previewJob && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setViewing(previewJob.id)}>
+                <Maximize size={14} aria-hidden />
+                {t('common.open')}
+              </Button>
+            )}
+          </header>
+          <div className="creative-video-viewer">
+            {previewUrl ? (
+              <video
+                key={previewUrl}
+                src={previewUrl}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={previewJob?.request.prompt || t('common.preview')}
+              />
+            ) : (
+              <div className="creative-media-empty">
+                <Clapperboard size={25} strokeWidth={1.5} aria-hidden />
+                <strong>
+                  {previewJob ? t('nova_media.video.status.' + previewJob.status) : t('nova_media.video.empty_title')}
+                </strong>
+                {previewJob && <span>{previewJob.request.prompt || previewJob.request.modelName}</span>}
+              </div>
+            )}
+          </div>
+          {previewJob && (
+            <footer>
+              <span title={previewJob.request.prompt}>{previewJob.request.prompt || previewJob.request.modelName}</span>
+              {previewJob.request.duration ? <span>{previewJob.request.duration}s</span> : null}
+            </footer>
+          )}
+        </div>
+        <section className="creative-video-takes" aria-label={t('library.title')}>
+          <VideoLibrary
+            jobs={jobs}
+            activeId={previewJob?.id}
+            strip
+            onOpen={(job) => setFocusedJob(job.id)}
+            onFavorite={(job) => void setFavorite(job.id, !job.favorite)}
+            onDelete={(ids) => void remove(ids)}
+          />
+        </section>
+      </section>
+    </ToolWorkbench>
   )
 }
 

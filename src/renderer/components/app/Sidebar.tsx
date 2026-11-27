@@ -36,7 +36,6 @@ import {
 import { cherryServices } from '@shared/data/presets/nova'
 
 import { HelpMenu } from '../layout/HelpMenu'
-import { AppUpdateButton } from '../layout/ShellTabBarActions'
 import { useNotificationCenter } from '../NotificationCenter'
 import {
   getSidebarDisplayWidth,
@@ -378,7 +377,6 @@ export default function Sidebar({
           </Tooltip>
         )
       : undefined,
-    userAction: layout === 'full' ? <AppUpdateButton placement="top" /> : undefined,
     renderUserTrigger: renderSidebarUserTrigger,
     onEntriesReorder: handleReorder
   }

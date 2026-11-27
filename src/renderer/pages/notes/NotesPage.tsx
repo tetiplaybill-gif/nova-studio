@@ -1,6 +1,8 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { ListTree } from 'lucide-react'
+
+import '../libraryWorkbench.css'
 import type { FC } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button, type CodeEditorHandles, ConfirmDialog } from '@cherrystudio/ui'
@@ -1054,6 +1056,25 @@ const NotesPage: FC<NotesPageProps> = ({ notePath, onNoteOpened }) => {
     [activeFilePath, notesTree, requestFileTransition, setActiveFilePath]
   )
 
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const outlineId = useId()
+  const headings = useMemo(() => {
+    if (!outlineOpen || !activeFilePath) return []
+    const result: { line: number; text: string; source: string; depth: number }[] = []
+    let fence = ''
+    currentContent.split(/\r?\n/).forEach((line, index) => {
+      const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+      if (delimiter) {
+        if (!fence) fence = delimiter
+        else if (delimiter.startsWith(fence) && line.trim() === delimiter) fence = ''
+        return
+      }
+      if (fence) return
+      const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line)
+      if (heading) result.push({ line: index + 1, text: heading[2], source: line, depth: heading[1].length })
+    })
+    return result
+  }, [activeFilePath, currentContent, outlineOpen])
   return (
     <div
       data-ui="notes.view"
@@ -1065,44 +1086,50 @@ const NotesPage: FC<NotesPageProps> = ({ notePath, onNoteOpened }) => {
         setIsComposing(false)
       }}
       className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
-      <div id="content-container" className="flex h-full min-h-0 flex-1 flex-row overflow-hidden">
-        <AnimatePresence initial={false}>
-          {showWorkspace && (
-            <motion.div
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 250, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.3, ease: 'easeInOut' }}
-              style={{ height: '100%', overflow: 'hidden', flexShrink: 0 }}>
-              <NotesSidebar
-                notesTree={notesTree}
-                activeFilePath={activeFilePath}
-                sortType={sortType}
-                selectedFolderId={selectedFolderId}
-                onSelectNode={handleSelectNode}
-                onCreateFolder={handleCreateFolder}
-                onCreateNote={handleCreateNote}
-                onDeleteNode={handleDeleteNode}
-                onRenameNode={handleRenameNode}
-                onToggleExpanded={handleToggleExpanded}
-                onToggleStar={handleToggleStar}
-                onMoveNode={handleMoveNode}
-                onSortNodes={handleSortNodes}
-                onUploadFiles={handleUploadFiles}
-                onLocateNoteLine={handleLocateNoteLine}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+      <header className="prism-library-toolbar prism-notes-toolbar">
+        <HeaderNavbar
+          notesTree={notesTree}
+          activeFilePath={activeFilePath}
+          getCurrentNoteContent={getCurrentNoteContent}
+          onToggleStar={handleToggleStar}
+          onExpandPath={handleExpandPath}
+          onRenameNode={handleRenameNode}
+        />
+        {activeNode?.type === 'file' && (
+          <button
+            type="button"
+            className="prism-library-icon"
+            aria-controls={outlineId}
+            aria-expanded={outlineOpen}
+            aria-label={t('notes.settings.display.show_table_of_contents')}
+            onClick={() => setOutlineOpen((open) => !open)}>
+            <ListTree size={17} aria-hidden />
+          </button>
+        )}
+      </header>
+      <div id="content-container" className="prism-library-body">
+        {showWorkspace && (
+          <aside className="prism-note-navigator">
+            <NotesSidebar
+              notesTree={notesTree}
+              activeFilePath={activeFilePath}
+              sortType={sortType}
+              selectedFolderId={selectedFolderId}
+              onSelectNode={handleSelectNode}
+              onCreateFolder={handleCreateFolder}
+              onCreateNote={handleCreateNote}
+              onDeleteNode={handleDeleteNode}
+              onRenameNode={handleRenameNode}
+              onToggleExpanded={handleToggleExpanded}
+              onToggleStar={handleToggleStar}
+              onMoveNode={handleMoveNode}
+              onSortNodes={handleSortNodes}
+              onUploadFiles={handleUploadFiles}
+              onLocateNoteLine={handleLocateNoteLine}
+            />
+          </aside>
+        )}
         <div className="relative flex min-h-0 max-w-full min-w-0 flex-1 flex-col justify-between overflow-hidden">
-          <HeaderNavbar
-            notesTree={notesTree}
-            activeFilePath={activeFilePath}
-            getCurrentNoteContent={getCurrentNoteContent}
-            onToggleStar={handleToggleStar}
-            onExpandPath={handleExpandPath}
-            onRenameNode={handleRenameNode}
-          />
           {fileSession.saveError && (
             <div
               role="alert"
@@ -1151,6 +1178,32 @@ const NotesPage: FC<NotesPageProps> = ({ notePath, onNoteOpened }) => {
             />
           )}
         </div>
+        {activeNode?.type === 'file' && (
+          <aside
+            id={outlineId}
+            className="prism-note-outline"
+            hidden={!outlineOpen}
+            aria-label={t('notes.settings.display.show_table_of_contents')}>
+            <h2>{t('notes.settings.display.show_table_of_contents')}</h2>
+            <ol>
+              {headings.map((heading) => (
+                <li key={heading.line}>
+                  <button
+                    type="button"
+                    style={{ paddingInlineStart: 8 + (heading.depth - 1) * 8 }}
+                    onClick={() => {
+                      if (codeEditorRef.current?.scrollToLine)
+                        codeEditorRef.current.scrollToLine(heading.line, { highlight: true })
+                      else
+                        editorRef.current?.scrollToLine(heading.line, { highlight: true, lineContent: heading.source })
+                    }}>
+                    {heading.text}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </aside>
+        )}
       </div>
       <ConfirmDialog
         open={showConflict}

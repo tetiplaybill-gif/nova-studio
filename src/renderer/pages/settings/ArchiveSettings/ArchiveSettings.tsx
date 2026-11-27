@@ -366,28 +366,30 @@ const ArchiveSettings: FC = () => {
 
   return (
     <SettingsContentColumn>
-      <SettingGroup>
-        <SettingTitle className="flex-wrap gap-3">
-          <span>{t('settings.data.trash.title')}</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('common.more')}
-                title={t('common.more')}
-                className="text-muted-foreground">
-                <MoreHorizontal size={16} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem variant="destructive" onSelect={() => setEmptyArchiveOpen(true)}>
-                <Trash2 />
-                {t('settings.data.trash.empty_trash.button')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </SettingTitle>
+      <SettingGroup
+        heading={
+          <SettingTitle className="flex-wrap gap-3">
+            <span>{t('settings.data.trash.title')}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('common.more')}
+                  title={t('common.more')}
+                  className="text-muted-foreground">
+                  <MoreHorizontal size={16} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setEmptyArchiveOpen(true)}>
+                  <Trash2 />
+                  {t('settings.data.trash.empty_trash.button')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SettingTitle>
+        }>
         <Tabs
           className="mt-2"
           variant="underline"
@@ -426,8 +428,10 @@ const ArchiveSettings: FC = () => {
         </Tabs>
       </SettingGroup>
       <SettingGroup>
-        <SettingRow role="group" aria-label={t('settings.data.trash.retention.label')}>
-          <SettingRowTitle>{t('settings.data.trash.retention.label')}</SettingRowTitle>
+        <SettingRow
+          role="group"
+          aria-label={t('settings.data.trash.retention.label')}
+          label={<SettingRowTitle>{t('settings.data.trash.retention.label')}</SettingRowTitle>}>
           <SelectDropdown
             items={retentionOptions}
             selectedId={String(retentionDays)}

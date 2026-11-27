@@ -131,14 +131,15 @@ const ScreenshotSettings: FC = () => {
 
   return (
     <SettingsContentColumn theme={theme}>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.screenshot.title')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.screenshot.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow>
-          <SettingRowTitle>
-            {t('settings.screenshot.enable.title')}
-            <HelpTooltip content={t('settings.screenshot.enable.description')} />
-          </SettingRowTitle>
+        <SettingRow
+          label={
+            <SettingRowTitle>
+              {t('settings.screenshot.enable.title')}
+              <HelpTooltip content={t('settings.screenshot.enable.description')} />
+            </SettingRowTitle>
+          }>
           <Switch
             size="sm"
             aria-label={t('settings.screenshot.enable.title')}
@@ -169,11 +170,14 @@ const ScreenshotSettings: FC = () => {
         )}
 
         <SettingDivider />
-        <SettingRow className="gap-3">
-          <SettingRowTitle>
-            {t('settings.screenshot.shortcut.title')}
-            <HelpTooltip content={t('settings.screenshot.shortcut.description')} />
-          </SettingRowTitle>
+        <SettingRow
+          className="gap-3"
+          label={
+            <SettingRowTitle>
+              {t('settings.screenshot.shortcut.title')}
+              <HelpTooltip content={t('settings.screenshot.shortcut.description')} />
+            </SettingRowTitle>
+          }>
           <div className="flex shrink-0 items-center gap-2">
             {captureShortcut ? (
               <>
@@ -210,14 +214,15 @@ const ScreenshotSettings: FC = () => {
           </div>
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.screenshot.ocr.title')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.screenshot.ocr.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow>
-          <SettingRowTitle>
-            {t('settings.screenshot.ocr.auto.title')}
-            <HelpTooltip content={t('settings.screenshot.ocr.auto.description')} />
-          </SettingRowTitle>
+        <SettingRow
+          label={
+            <SettingRowTitle>
+              {t('settings.screenshot.ocr.auto.title')}
+              <HelpTooltip content={t('settings.screenshot.ocr.auto.description')} />
+            </SettingRowTitle>
+          }>
           <Switch
             size="sm"
             aria-label={t('settings.screenshot.ocr.auto.title')}

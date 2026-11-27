@@ -249,8 +249,10 @@ const AboutSettings: FC = () => {
         {!isPortable && (
           <>
             <Divider className="my-3" />
-            <SettingRow id="setting-about-auto-check-update" className="scroll-mt-6 gap-3">
-              <SettingRowTitle>{t('settings.general.auto_check_update.title')}</SettingRowTitle>
+            <SettingRow
+              id="setting-about-auto-check-update"
+              className="scroll-mt-6 gap-3"
+              label={<SettingRowTitle>{t('settings.general.auto_check_update.title')}</SettingRowTitle>}>
               <Switch checked={autoCheckUpdate} onCheckedChange={(v) => setAutoCheckUpdate(v)} />
             </SettingRow>
 
@@ -410,11 +412,15 @@ function AboutActionRow({
   title: string
 }) {
   return (
-    <SettingRow id={id} className={id ? 'scroll-mt-6 gap-3' : 'gap-3'}>
-      <SettingRowTitle className="gap-2.5">
-        {icon}
-        {title}
-      </SettingRowTitle>
+    <SettingRow
+      id={id}
+      className={id ? 'scroll-mt-6 gap-3' : 'gap-3'}
+      label={
+        <SettingRowTitle className="gap-2.5">
+          {icon}
+          {title}
+        </SettingRowTitle>
+      }>
       <Button size="sm" onClick={() => void onAction()} variant="outline">
         {actionLabel}
       </Button>

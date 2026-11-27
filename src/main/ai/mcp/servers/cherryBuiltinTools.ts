@@ -59,6 +59,7 @@ import {
 import { type AutonomyToolsContext, registerAutonomyTools } from './cherryAutonomyTools'
 import { registerCliTools } from './cherryCliTools'
 import { type KnowledgeToolsContext, registerKnowledgeTools } from './cherryKnowledgeTools'
+import { confirmAgentGit, registerGitTools } from './novaGitTools'
 
 export type CherryToolsOptions = AutonomyToolsContext & KnowledgeToolsContext & CherryDocumentContext
 
@@ -125,6 +126,7 @@ export function createCherryToolsServer(options: CherryToolsOptions): McpServer 
   registerBuiltinTools(server)
   registerKnowledgeTools(server, options)
   registerAutonomyTools(server, options)
+  if (options.workspaceSource.type === 'user') registerGitTools(server, options.workspacePath, confirmAgentGit)
   registerCliTools(server)
   registerDocumentTools(server, options)
   return server

@@ -1,0 +1,70 @@
+[role='dialog'].optical-policy {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: min(940px, calc(100vw - 24px));
+  height: min(85dvh, 760px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--prism-line);
+  background: var(--prism-canvas);
+}
+.optical-policy-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--prism-line);
+  background: var(--prism-rail);
+}
+.optical-policy-bar svg {
+  color: var(--prism-accent);
+}
+.optical-policy-workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 22%);
+  min-height: 0;
+}
+.optical-policy-document {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  background: var(--prism-canvas);
+}
+.optical-policy-decisions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 14px;
+  border-left: 1px solid var(--prism-line);
+  background: var(--prism-panel);
+}
+.optical-policy-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--prism-muted);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .optical-policy-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .optical-policy-decisions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-left: 0;
+    border-top: 1px solid var(--prism-line);
+  }
+}

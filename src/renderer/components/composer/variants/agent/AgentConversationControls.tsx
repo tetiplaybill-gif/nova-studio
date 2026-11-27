@@ -47,6 +47,7 @@ export interface AgentConversationControlsProps {
   shouldAutoSelectCreatedAgent: boolean
   side: 'top' | 'bottom'
   iconOnly?: boolean
+  showModel?: boolean
   agentTriggerMode: 'selector' | 'edit'
   canChangeModel: boolean
   onAgentChange: (agentId: string | null) => void | Promise<void>
@@ -149,7 +150,7 @@ function AgentControl({
   )
 }
 
-function ModelControl({
+export function AgentModelControl({
   model,
   selectModelLabel,
   canChangeModel,
@@ -168,7 +169,7 @@ function ModelControl({
   const providerName = model ? loadedProviderName || getProviderDisplayNameById(model.providerId) : undefined
   const modelLabel = model ? `${model.name} | ${providerName}` : selectModelLabel
   const trigger = (
-    <Button variant="ghost" size="sm" className={triggerClassName} disabled={!canChangeModel}>
+    <Button variant="ghost" size="sm" className={triggerClassName} disabled={!canChangeModel} data-prism-model-selector>
       {model ? (
         <ModelAvatar model={model} size={20} className="shrink-0" />
       ) : (
@@ -352,11 +353,11 @@ function WorkspaceControl({
   return <Tooltip content={workspaceWarning}>{selector}</Tooltip>
 }
 
-export function AgentConversationControls(props: AgentConversationControlsProps) {
+export function AgentConversationControls({ showModel = true, ...props }: AgentConversationControlsProps) {
   return (
     <>
       <AgentControl {...props} />
-      <ModelControl {...props} />
+      {showModel && <AgentModelControl {...props} />}
       <WorkspaceControl {...props} />
     </>
   )

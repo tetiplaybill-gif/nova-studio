@@ -66,7 +66,9 @@ export function MarketplaceCard({
   children?: ReactNode
 }) {
   return (
-    <div className="flex h-full min-w-0 items-center gap-2 rounded-2xl border border-border-subtle pr-3 transition-colors hover:bg-accent/50">
+    <div
+      data-prism-catalog-item=""
+      className="flex h-full min-w-0 items-center gap-2 rounded-2xl border border-border-subtle pr-3 transition-colors hover:bg-accent/50">
       <Button
         variant="ghost"
         className="h-auto min-h-20 min-w-0 flex-1 justify-start gap-3 rounded-2xl p-3 text-left hover:bg-transparent"

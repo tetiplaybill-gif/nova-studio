@@ -42,6 +42,7 @@ export const ComposerToolbarControls = ({
   unifiedPanelControl,
   toolMenuPlacement = 'afterContext',
   leading,
+  trailing,
   showToolMenu = true
 }: {
   inputAdapter?: QuickPanelInputAdapter
@@ -49,6 +50,7 @@ export const ComposerToolbarControls = ({
   unifiedPanelControl?: ComposerUnifiedPanelControl
   toolMenuPlacement?: 'beforeContext' | 'afterContext'
   leading?: ReactNode
+  trailing?: ReactNode
   showToolMenu?: boolean
 }) => {
   const { iconOnly, containerRef: toolbarRef } = useOverflowIconOnly()
@@ -58,12 +60,10 @@ export const ComposerToolbarControls = ({
     return (
       <div ref={toolbarRef} className={cn(COMPOSER_TOOLBAR_CLASS, 'w-full')}>
         {leading}
-        <ComposerToolMenuControls
-          inputAdapter={inputAdapter}
-          unifiedPanelControl={unifiedPanelControl}
-          showToolMenu={showToolMenu}
-        />
+        {showToolMenu && <ComposerToolMenu inputAdapter={inputAdapter} unifiedPanelControl={unifiedPanelControl} />}
         {contextControls}
+        <ComposerActiveToolControls inputAdapter={inputAdapter} />
+        {trailing}
       </div>
     )
   }
@@ -77,6 +77,7 @@ export const ComposerToolbarControls = ({
         unifiedPanelControl={unifiedPanelControl}
         showToolMenu={showToolMenu}
       />
+      {trailing}
     </div>
   )
 }

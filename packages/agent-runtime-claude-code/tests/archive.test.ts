@@ -9,9 +9,10 @@ import { afterEach, expect, it } from 'vitest'
 
 import { runtimeId } from '@cherrystudio/agent-runtime'
 
-import { createClaudeCodeRuntime } from '../src'
+import { claudeThread, createClaudeCodeRuntime } from '../src'
 import { ARCHIVE_CHUNK_BYTES, readArchive } from '../src/archive'
-import { confirmed } from './nativeFixture'
+import { confirmed, observe, textOf } from './nativeFixture'
+import { wireFixture } from './wireFixture'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -43,6 +44,40 @@ function message(sessionId: string, parentUuid: string | null, text: string) {
     message: { role: 'user', content: [{ type: 'text', text }] }
   }
 }
+
+it('reads observed child output before the native transcript is available', async () => {
+  const test = await wireFixture()
+  try {
+    const agentId = 'child'
+    test.send({
+      type: 'system',
+      subtype: 'task_started',
+      uuid: randomUUID(),
+      session_id: test.sessionId,
+      task_id: agentId,
+      task_type: 'local_agent',
+      description: 'Child',
+      spawn_depth: 1
+    })
+    await expect.poll(() => test.view.snapshot.subagents?.length).toBe(1)
+    const child = confirmed(await test.runtime.open(claudeThread(test.root.thread.backendId, test.sessionId, agentId)))
+    const view = await observe(child)
+    expect(confirmed(await child.claude.archive({ refresh: false })).content).toEqual([])
+
+    const reply = test.assistant('Observed child reply', { agent_id: agentId })
+    test.send(reply)
+    await expect.poll(() => textOf(view.snapshot)).toEqual(['Observed child reply'])
+    expect(confirmed(await child.claude.archive({ refresh: false })).content).toMatchObject([
+      { id: reply.uuid, parts: [{ text: 'Observed child reply' }] }
+    ])
+    expect(await child.claude.archive()).toMatchObject({
+      status: 'rejected',
+      error: { code: 'native-storage-missing' }
+    })
+  } finally {
+    await test.close()
+  }
+})
 
 it('reopens saved history after the original workspace directory moves', async () => {
   const { cwd, configDir, id, file } = await transcript()

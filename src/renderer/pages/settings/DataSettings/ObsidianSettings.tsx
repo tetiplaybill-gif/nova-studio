@@ -68,11 +68,12 @@ const ObsidianSettings: FC = () => {
   }
 
   return (
-    <SettingGroup>
-      <SettingTitle>{t('settings.data.obsidian.title')}</SettingTitle>
+    <SettingGroup heading={<SettingTitle>{t('settings.data.obsidian.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-obsidian-default-vault" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.obsidian.default_vault')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-obsidian-default-vault"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.obsidian.default_vault')}</SettingRowTitle>}>
         <RowFlex className="gap-1.25">
           {loading ? (
             <Spinner text={t('common.loading')} />

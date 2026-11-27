@@ -280,11 +280,12 @@ const BasicDataSettings: React.FC = () => {
 
   return (
     <>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.data.title')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-data-data-backup-restore" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-backup-restore"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>}>
           <RowFlex className="justify-between gap-1.25">
             <Button onClick={() => BackupPopup.show()} variant="outline">
               <SaveIcon size={14} />
@@ -297,19 +298,24 @@ const BasicDataSettings: React.FC = () => {
           </RowFlex>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-data-data-skip-file-data" className="scroll-mt-6">
-          <SettingRowTitle className="flex items-center gap-1.5">
-            {t('settings.data.backup.skip_file_data_title')}{' '}
-            <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-skip-file-data"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle className="flex items-center gap-1.5">
+              {t('settings.data.backup.skip_file_data_title')}{' '}
+              <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
+            </SettingRowTitle>
+          }>
           <Switch checked={skipBackupFile} onCheckedChange={(value) => void setSkipBackupFile(value)} />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.data.data.title')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.data.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-data-data-app-data" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.data.app_data.label')}</SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-app-data"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.data.app_data.label')}</SettingRowTitle>}>
           <PathRow>
             <PathText
               style={{ color: DATA_SETTINGS_SUBTLE_TEXT_COLOR }}
@@ -333,8 +339,10 @@ const BasicDataSettings: React.FC = () => {
           </PathRow>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-data-data-app-logs" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.data.app_logs.label')}</SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-app-logs"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.data.app_logs.label')}</SettingRowTitle>}>
           <PathRow>
             <PathText
               style={{ color: DATA_SETTINGS_SUBTLE_TEXT_COLOR }}
@@ -349,10 +357,14 @@ const BasicDataSettings: React.FC = () => {
           </PathRow>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-data-data-log-retention" className="scroll-mt-6">
-          <SettingRowTitle className="flex items-center gap-1.5">
-            {t('settings.data.log_retention.label')} <HelpTooltip content={t('settings.data.log_retention.help')} />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-log-retention"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle className="flex items-center gap-1.5">
+              {t('settings.data.log_retention.label')} <HelpTooltip content={t('settings.data.log_retention.help')} />
+            </SettingRowTitle>
+          }>
           <Select value={String(logRetentionDays)} onValueChange={(value) => void setLogRetentionDays(Number(value))}>
             <SelectTrigger className={settingsControlClasses.field} aria-label={t('settings.data.log_retention.label')}>
               <SelectValue />
@@ -367,25 +379,29 @@ const BasicDataSettings: React.FC = () => {
           </Select>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-data-data-clear-cache" className="scroll-mt-6">
-          <SettingRowTitle>
-            {t('settings.data.clear_cache.title')}
-            {cacheSize !== undefined && (
-              <CacheText>
-                (
-                {cacheSize === null || cacheSize.bytes === null
-                  ? t('settings.data.clear_cache.unavailable')
-                  : cacheSize.completeness === 'partial'
-                    ? t('settings.data.clear_cache.total_partial', {
-                        size: formatFileSize(cacheSize.bytes)
-                      })
-                    : t('settings.data.clear_cache.approximately', {
-                        size: formatFileSize(cacheSize.bytes)
-                      })}
-                )
-              </CacheText>
-            )}
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-clear-cache"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle>
+              {t('settings.data.clear_cache.title')}
+              {cacheSize !== undefined && (
+                <CacheText>
+                  (
+                  {cacheSize === null || cacheSize.bytes === null
+                    ? t('settings.data.clear_cache.unavailable')
+                    : cacheSize.completeness === 'partial'
+                      ? t('settings.data.clear_cache.total_partial', {
+                          size: formatFileSize(cacheSize.bytes)
+                        })
+                      : t('settings.data.clear_cache.approximately', {
+                          size: formatFileSize(cacheSize.bytes)
+                        })}
+                  )
+                </CacheText>
+              )}
+            </SettingRowTitle>
+          }>
           <RowFlex className="gap-1.25">
             <Button onClick={handleClearCache} variant="outline" loading={clearingCache}>
               {t('settings.data.clear_cache.button')}
@@ -393,8 +409,10 @@ const BasicDataSettings: React.FC = () => {
           </RowFlex>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-data-data-reset" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.data.data_reset.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-data-data-reset"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.data.data_reset.title')}</SettingRowTitle>}>
           <RowFlex className="gap-1.25">
             <Button onClick={handleDataReset} variant="destructive">
               {t('settings.data.data_reset.button')}
@@ -404,11 +422,12 @@ const BasicDataSettings: React.FC = () => {
       </SettingGroup>
       {/* NOVA Studio sends no error reports or usage data, so there is nothing to switch off. */}
       {cherryServices.enabled && (
-        <SettingGroup theme={theme}>
-          <SettingTitle>{t('settings.privacy.title')}</SettingTitle>
+        <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.privacy.title')}</SettingTitle>}>
           <SettingDivider />
-          <SettingRow id="setting-data-data-privacy-mode" className="scroll-mt-6">
-            <SettingRowTitle>{t('settings.privacy.enable_privacy_mode')}</SettingRowTitle>
+          <SettingRow
+            id="setting-data-data-privacy-mode"
+            className="scroll-mt-6"
+            label={<SettingRowTitle>{t('settings.privacy.enable_privacy_mode')}</SettingRowTitle>}>
             <Switch
               checked={enableDataCollection}
               onCheckedChange={(v) => {

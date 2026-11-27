@@ -36,6 +36,7 @@ interface AgentComposerSlotProps {
   messages?: readonly CherryUIMessage[]
   sendDisabled: boolean
   onAgentChange?: (agentId: string | null) => void | Promise<void>
+  onModelChange?: (model: Model | undefined) => void | Promise<void>
   agentChanging?: boolean
   onCreateEmptySession?: () => void | Promise<unknown>
   composerContext: ComposerContextValue
@@ -61,6 +62,7 @@ function AgentComposerSlot({
   messages,
   sendDisabled,
   onAgentChange,
+  onModelChange,
   agentChanging,
   onCreateEmptySession,
   composerContext,
@@ -107,6 +109,7 @@ function AgentComposerSlot({
         resolvedWorkspaceWarning={workspaceWarning ?? null}
         externalContextControls
         canChangeModel={!isEditing}
+        onModelChange={onModelChange}
         sendMessage={isEditing ? resendEditedMessage : sendMessage}
         stop={stop}
         isStreaming={!isEditing && isStreaming}

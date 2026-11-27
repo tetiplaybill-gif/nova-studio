@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Images } from 'lucide-react'
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCache } from '@data/hooks/useCache'
 import { QuickPanelProvider } from '@renderer/components/QuickPanel'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 
 import Artboard from './components/Artboard'
 import PaintingComposer from './components/PaintingComposer'
@@ -23,6 +24,8 @@ import { createDefaultPainting } from './model/paintingPipeline'
 import type { PaintingData } from './model/types/paintingData'
 import { cacheToPaintingGenerationState } from './model/utils/paintingGenerationParams'
 import { paintingClasses } from './paintingPrimitives'
+
+import '../create/CreativeMedia.css'
 
 const PaintingPage: FC = () => {
   const { t } = useTranslation()
@@ -133,114 +136,106 @@ const PaintingPage: FC = () => {
   }, [composerPainting.id, generating, hasGeneratedImages, showTemplateShowcase])
 
   return (
-    <div data-ui="paintings.view" className={paintingClasses.page}>
-      <div className={paintingClasses.content} inert={busy} aria-busy={busy}>
-        <div className="flex h-full flex-1 flex-col">
-          <div className={paintingClasses.frame}>
-            <div className={paintingClasses.surface}>
-              <PaintingStrip
-                selectedPaintingId={currentPainting.id}
-                runningPaintingId={generating ? currentPainting.id : undefined}
-                items={history.items}
-                hasMore={history.hasMore}
-                loadMore={history.loadMore}
-                onDeletePainting={list.remove}
-                onSelectPainting={list.select}
-                onAddPainting={list.add}
-                adding={busy}
-              />
-
-              <div className={paintingClasses.centerPane} data-composer-stage="">
-                <div className={paintingClasses.centerStage}>
-                  {!showTemplateShowcase && <Artboard painting={composerPainting} isLoading={generating} />}
-                </div>
-                {showTemplateShowcase && (
-                  <section
-                    data-testid="painting-template-stage"
-                    className="[container-type:size] absolute inset-0 z-0 mx-auto flex min-h-0 w-full max-w-5xl items-center justify-center overflow-hidden px-3 pt-3 pb-36">
-                    <div className="flex h-full max-h-80 min-h-0 w-full flex-col items-center">
-                      <h1 className="max-w-xl shrink-0 text-center [font-size:clamp(var(--font-size-heading-sm),4cqw,var(--font-size-heading-md))] [line-height:1.1] font-bold tracking-tight">
-                        {t('paintings.showcase.title')}
-                      </h1>
-
-                      <div className="mt-[clamp(8px,5cqh,30px)] flex min-h-0 w-full flex-1 flex-col items-center">
-                        {promptPresets.length > 0 ? (
-                          <PaintingTemplateShowcase
-                            paintingId={composerPainting.id}
-                            prompt={composerPainting.prompt}
-                            templates={promptPresets}
-                            onSelect={(prompt) => patchPainting({ prompt })}
-                          />
-                        ) : (
-                          <Artboard painting={composerPainting} isLoading={false} />
-                        )}
-
-                        <p className="mt-[clamp(4px,2cqh,10px)] max-w-lg shrink-0 px-4 pb-1 text-center text-xs leading-5 text-muted-foreground">
-                          {t('paintings.showcase.caption')}
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-                )}
-                {canCollapsePromptDock && promptDockCollapsed ? (
-                  <div className={paintingClasses.promptDockCollapsed} data-testid="painting-prompt-dock-collapsed">
+    <div className={paintingClasses.content} inert={busy} aria-busy={busy}>
+      <ToolWorkbench
+        surface="paintings.view"
+        title={t('paintings.title')}
+        icon={Images}
+        inspector={{
+          title: t('history.records.shortTitle'),
+          placement: 'start',
+          content: (
+            <PaintingStrip
+              selectedPaintingId={currentPainting.id}
+              runningPaintingId={generating ? currentPainting.id : undefined}
+              items={history.items}
+              hasMore={history.hasMore}
+              loadMore={history.loadMore}
+              onDeletePainting={list.remove}
+              onSelectPainting={list.select}
+              onAddPainting={list.add}
+              adding={busy}
+            />
+          )
+        }}>
+        <div className="creative-image-room" data-composer-stage="">
+          <section className="creative-image-stage" aria-label={t('common.preview')}>
+            <header className="creative-media-head">
+              <span>{t('common.preview')}</span>
+            </header>
+            <div className="creative-image-viewer">
+              {showTemplateShowcase && promptPresets.length > 0 ? (
+                <section data-testid="painting-template-stage" className="creative-image-templates">
+                  <PaintingTemplateShowcase
+                    paintingId={composerPainting.id}
+                    prompt={composerPainting.prompt}
+                    templates={promptPresets}
+                    onSelect={(prompt) => patchPainting({ prompt })}
+                  />
+                </section>
+              ) : (
+                <Artboard painting={composerPainting} isLoading={generating} />
+              )}
+            </div>
+          </section>
+          <aside className="creative-image-settings" aria-label={t('common.settings')}>
+            <header className="creative-media-head">
+              <span>{t('common.settings')}</span>
+            </header>
+            {canCollapsePromptDock && promptDockCollapsed ? (
+              <div className="creative-image-expand" data-testid="painting-prompt-dock-collapsed">
+                <button
+                  type="button"
+                  className={paintingClasses.promptDockToggle}
+                  aria-expanded={false}
+                  aria-label={t('paintings.prompt_dock.expand')}
+                  onClick={() => setPromptDockCollapsed(false)}>
+                  <ChevronUp className="size-3.5" aria-hidden />
+                  {t('paintings.prompt_dock.expand')}
+                </button>
+              </div>
+            ) : (
+              <div className="creative-image-composer" data-composer-dock-surface="" data-testid="painting-prompt-dock">
+                {canCollapsePromptDock && (
+                  <div className="mx-auto mb-1 flex w-full max-w-5xl justify-center">
                     <button
                       type="button"
                       className={paintingClasses.promptDockToggle}
-                      aria-expanded={false}
-                      aria-label={t('paintings.prompt_dock.expand')}
-                      onClick={() => setPromptDockCollapsed(false)}>
-                      <ChevronUp className="size-3.5" aria-hidden />
-                      {t('paintings.prompt_dock.expand')}
+                      aria-expanded={true}
+                      aria-label={t('paintings.prompt_dock.minimize')}
+                      onClick={() => setPromptDockCollapsed(true)}>
+                      <ChevronDown className="size-3.5" aria-hidden />
+                      {t('paintings.prompt_dock.minimize')}
                     </button>
                   </div>
-                ) : (
-                  <div
-                    className={paintingClasses.promptDock}
-                    data-composer-dock-surface=""
-                    data-testid="painting-prompt-dock">
-                    {canCollapsePromptDock && (
-                      <div className="mx-auto mb-1 flex w-full max-w-5xl justify-center">
-                        <button
-                          type="button"
-                          className={paintingClasses.promptDockToggle}
-                          aria-expanded={true}
-                          aria-label={t('paintings.prompt_dock.minimize')}
-                          onClick={() => setPromptDockCollapsed(true)}>
-                          <ChevronDown className="size-3.5" aria-hidden />
-                          {t('paintings.prompt_dock.minimize')}
-                        </button>
-                      </div>
-                    )}
-                    <div className="mx-auto w-full max-w-5xl">
-                      <QuickPanelProvider>
-                        <PaintingComposer
-                          painting={composerPainting}
-                          generating={generating}
-                          submitting={submitting}
-                          onPromptChange={(prompt) => patchPainting({ prompt })}
-                          onGenerate={submit}
-                          onCancel={onCancel}
-                          onModelSelect={switchModel}
-                          onConfigChange={patchPainting}
-                          onGenerateRandomSeed={(key) =>
-                            patchPainting({
-                              params: {
-                                ...currentPainting.params,
-                                [key]: String(Math.floor(Math.random() * 1_000_000))
-                              }
-                            })
-                          }
-                        />
-                      </QuickPanelProvider>
-                    </div>
-                  </div>
                 )}
+                <div className="mx-auto w-full max-w-5xl">
+                  <QuickPanelProvider>
+                    <PaintingComposer
+                      painting={composerPainting}
+                      generating={generating}
+                      submitting={submitting}
+                      onPromptChange={(prompt) => patchPainting({ prompt })}
+                      onGenerate={submit}
+                      onCancel={onCancel}
+                      onModelSelect={switchModel}
+                      onConfigChange={patchPainting}
+                      onGenerateRandomSeed={(key) =>
+                        patchPainting({
+                          params: {
+                            ...currentPainting.params,
+                            [key]: String(Math.floor(Math.random() * 1_000_000))
+                          }
+                        })
+                      }
+                    />
+                  </QuickPanelProvider>
+                </div>
               </div>
-            </div>
-          </div>
+            )}
+          </aside>
         </div>
-      </div>
+      </ToolWorkbench>
     </div>
   )
 }

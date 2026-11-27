@@ -7,6 +7,8 @@ import type { SettingsSearchEntry } from '../settingsSearch/types'
 export const route = '/settings/general'
 
 export const entries: SettingsSearchEntry[] = [
+  { anchorId: 'workstation-workers', titleKey: 'settings.workstation.workers' },
+  { anchorId: 'workstation-lod', titleKey: 'settings.workstation.lod' },
   {
     anchorId: 'display-language',
     titleKey: 'settings.general.interface_language',

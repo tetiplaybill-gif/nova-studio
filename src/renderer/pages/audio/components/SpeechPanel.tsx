@@ -1,5 +1,5 @@
 import { Copy, Download, FolderOpen, Loader2, Play, Sparkles, Star, Trash2 } from 'lucide-react'
-import { type FC, useEffect, useMemo, useState } from 'react'
+import { type FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -16,7 +16,7 @@ import {
   Textarea,
   Tooltip
 } from '@cherrystudio/ui'
-import { formatUsd, novaErrorText, useNovaCatalog } from '@renderer/hooks/useNovaMedia'
+import { novaErrorText, useNovaCatalog } from '@renderer/hooks/useNovaMedia'
 import { ipcApi } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
 import type { NovaSpeechItem, NovaVoiceSettings } from '@shared/ipc/schemas/novaMedia'
@@ -39,10 +39,15 @@ const SpeechPanel: FC<Props> = ({ settings, onSettings }) => {
   const [format, setFormat] = useState<'mp3' | 'wav'>('mp3')
   const [busy, setBusy] = useState(false)
   const [enhancing, setEnhancing] = useState(false)
+  const synthPending = useRef(false)
+  const enhancePending = useRef(false)
   const [playing, setPlaying] = useState<string | null>(null)
 
   useEffect(() => {
-    void ipcApi.request('nova.speech.list').then(setItems)
+    void ipcApi
+      .request('nova.speech.list')
+      .then(setItems)
+      .catch(() => undefined)
   }, [])
   useEffect(() => {
     if (modelId || models.length === 0) return
@@ -53,36 +58,47 @@ const SpeechPanel: FC<Props> = ({ settings, onSettings }) => {
 
   const model = models.find((m) => m.id === modelId)
   const voices = useMemo(() => model?.voices ?? [], [model])
-  // Speech is priced per input character.
-  const perMillion = model?.pricing.prompt ? model.pricing.prompt * 1_000_000 : null
-  const estimate = model?.pricing.prompt ? model.pricing.prompt * text.length : null
-
   const synthesize = async () => {
-    if (!model) return
+    if (!model || synthPending.current || !text.trim()) return
+    synthPending.current = true
     setBusy(true)
-    const result = await ipcApi.request('nova.speech.synthesize', {
-      model: model.id,
-      modelName: model.name,
-      voice,
-      text: text.trim(),
-      speed,
-      format
-    })
-    setBusy(false)
-    if (!result.ok) {
-      toast.error(novaErrorText(t, result))
-      return
+    try {
+      const result = await ipcApi.request('nova.speech.synthesize', {
+        model: model.id,
+        modelName: model.name,
+        voice,
+        text: text.trim(),
+        speed,
+        format
+      })
+      if (!result.ok) {
+        toast.error(novaErrorText(t, result))
+        return
+      }
+      setItems((current) => [result.data, ...current])
+      setPlaying(result.data.id)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('nova_media.error.unavailable'))
+    } finally {
+      synthPending.current = false
+      setBusy(false)
     }
-    setItems((current) => [result.data, ...current])
-    setPlaying(result.data.id)
   }
 
   const enhance = async () => {
+    if (enhancePending.current || !text.trim()) return
+    enhancePending.current = true
     setEnhancing(true)
-    const result = await ipcApi.request('nova.media.enhance_prompt', { prompt: text, kind: 'speech' })
-    setEnhancing(false)
-    if (result.ok) setText(result.data)
-    else toast.error(novaErrorText(t, result))
+    try {
+      const result = await ipcApi.request('nova.media.enhance_prompt', { prompt: text, kind: 'speech' })
+      if (result.ok) setText(result.data)
+      else toast.error(novaErrorText(t, result))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('nova_media.error.unavailable'))
+    } finally {
+      enhancePending.current = false
+      setEnhancing(false)
+    }
   }
 
   const isDefault = settings?.speechModel === modelId && settings?.speechVoice === voice
@@ -115,11 +131,7 @@ const SpeechPanel: FC<Props> = ({ settings, onSettings }) => {
               </SelectContent>
             </Select>
           )}
-          {perMillion !== null && (
-            <span className="text-muted-foreground text-xs">
-              {t('nova_media.audio.per_million_chars', { price: formatUsd(perMillion) })}
-            </span>
-          )}
+          {model && <span className="text-muted-foreground text-xs">{t('nova_media.voice.speechCost')}</span>}
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="font-medium text-xs">{t('nova_media.audio.voice')}</span>
@@ -173,12 +185,7 @@ const SpeechPanel: FC<Props> = ({ settings, onSettings }) => {
             className="min-h-32 text-sm"
           />
           <div className="flex items-center gap-2">
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {text.length}/5000
-              {estimate !== null && text.length > 0
-                ? ` · ${t('nova_media.video.estimate', { price: formatUsd(estimate) })}`
-                : ''}
-            </span>
+            <span className="text-muted-foreground text-xs tabular-nums">{text.length}/5000</span>
             <Button
               variant="ghost"
               size="sm"
@@ -229,7 +236,7 @@ const SpeechRow: FC<{ item: NovaSpeechItem; autoPlay: boolean; onDelete: () => v
   onDelete
 }) => {
   const { t } = useTranslation()
-  const url = useAudioUrl(item.path, item.format === 'mp3' ? 'audio/mpeg' : 'audio/wav')
+  const url = useAudioUrl(item.path)
   const name = `${item.text.slice(0, 30).replace(/\s+/g, '-')}.${item.format}`
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-card p-3">

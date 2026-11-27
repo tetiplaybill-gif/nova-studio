@@ -148,6 +148,18 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: 'settings.search.placeholder' })).toBeInTheDocument()
   })
 
+  it('filters destinations by control deck category, restores all and folds the directory', () => {
+    render(<SettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.menuGroups.routing' }))
+    expect(screen.queryByRole('button', { name: '通用' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'common.all' }))
+    expect(screen.getByRole('button', { name: '通用' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }))
+    expect(screen.queryByRole('button', { name: '通用' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'common.expand' }))
+    expect(screen.getByRole('button', { name: '通用' })).toBeInTheDocument()
+  })
+
   it('opens General and local model settings', () => {
     render(<SettingsPage />)
 

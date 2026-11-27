@@ -16,7 +16,7 @@ export const RouteErrorFallback = ({ error, reset }: ErrorComponentProps) => {
   const { t } = useTranslation()
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-4 p-4">
+    <div data-ui="app.route-error" className="flex h-full w-full flex-col items-center justify-center gap-4 p-4">
       <Alert
         type="error"
         message={t('error.boundary.default.message')}

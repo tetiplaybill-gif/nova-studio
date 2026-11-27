@@ -54,8 +54,8 @@ const Translate: FC<Props> = ({ text }) => {
   })
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-3 [-webkit-app-region:no-drag]">
-      <div className="mb-4 flex w-full flex-row items-center justify-center gap-5">
+    <section className="prism-quick-translate">
+      <header className="prism-quick-languages">
         <div className="flex h-9 min-w-25 flex-1 items-center rounded-md border border-input bg-muted px-3 text-foreground-disabled text-sm">
           <span className="truncate">{t('translate.any.language')}</span>
         </div>
@@ -69,17 +69,20 @@ const Translate: FC<Props> = ({ text }) => {
             return await setTargetLanguage(value)
           }}
         />
+      </header>
+      <div className="prism-translate-panes">
+        <blockquote dir="auto">{text}</blockquote>
+        <article aria-busy={isTranslating} className="prism-quick-output">
+          {isEmpty(result) ? (
+            <div className="text-foreground-tertiary italic">{t('translate.output.placeholder')}...</div>
+          ) : (
+            <ScrollArea contentProps={{ className: 'flex flex-col gap-2.5' }} className="flex-1">
+              <div className="w-full whitespace-pre-wrap break-words">{result}</div>
+            </ScrollArea>
+          )}
+        </article>
       </div>
-      <div className="flex w-full flex-1 overflow-hidden">
-        {isEmpty(result) ? (
-          <div className="text-foreground-tertiary italic">{t('translate.output.placeholder')}...</div>
-        ) : (
-          <ScrollArea contentProps={{ className: 'flex flex-col gap-2.5' }} className="flex-1">
-            <div className="w-full whitespace-pre-wrap break-words">{result}</div>
-          </ScrollArea>
-        )}
-      </div>
-    </div>
+    </section>
   )
 }
 

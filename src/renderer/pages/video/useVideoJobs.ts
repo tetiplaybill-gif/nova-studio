@@ -37,18 +37,8 @@ export function useVideoJobs() {
   return { jobs, reload, remove, setFavorite }
 }
 
-/** Object URLs for finished clips, read through the main process so frames can be captured. */
-const clipUrls = new Map<string, Promise<string | null>>()
-
 export function clipUrl(path: string): Promise<string | null> {
-  let url = clipUrls.get(path)
-  if (!url) {
-    url = ipcApi
-      .request('nova.media.read_file', { path })
-      .then((bytes) => (bytes ? URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'video/mp4' })) : null))
-    clipUrls.set(path, url)
-  }
-  return url
+  return ipcApi.request('nova.media.disk_url', { path }).catch(() => null)
 }
 
 export function useClipUrl(path: string | undefined): string | null {
@@ -78,6 +68,7 @@ export function captureLastFrame(url: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const video = document.createElement('video')
     video.muted = true
+    video.crossOrigin = 'anonymous'
     video.preload = 'auto'
     video.onloadedmetadata = () => {
       video.currentTime = Math.max(0, video.duration - 0.05)

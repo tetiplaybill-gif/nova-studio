@@ -763,10 +763,11 @@ export class ClaudeOwner {
 
   async archive(projection: ClaudeProjection, refresh = true): Promise<OperationResult<ClaudeArchive>> {
     try {
-      if (refresh || !this.archives.has(projection.thread.id)) await this.refresh(projection.thread.id.split('/')[0])
+      if (!refresh) return { status: 'confirmed', value: cloneHistoryData(projection.committed()) }
+      await this.refresh(projection.thread.id.split('/')[0])
       const archive = this.archives.get(projection.thread.id)
       return archive
-        ? { status: 'confirmed', value: cloneHistoryData(refresh ? archive : projection.committed(archive)) }
+        ? { status: 'confirmed', value: cloneHistoryData(archive) }
         : rejected('archive', 'native-storage-missing')
     } catch (error) {
       this.report(error)

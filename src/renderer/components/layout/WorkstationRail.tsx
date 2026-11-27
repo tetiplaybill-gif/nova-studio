@@ -1,0 +1,337 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  AudioLines,
+  Blocks,
+  CalendarClock,
+  Clapperboard,
+  Code2,
+  Files,
+  House,
+  Menu,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  Settings2,
+  SlidersHorizontal
+} from 'lucide-react'
+import {
+  Activity,
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { useSidebarResize } from '@renderer/components/Sidebar'
+import { useTabs } from '@renderer/hooks/tab'
+import { openSettingsTab } from '@renderer/services/mainWindowNavigation'
+import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
+
+import Sidebar from '../app/Sidebar'
+import GlobalSearchPopup from '../GlobalSearch/GlobalSearchPopup'
+import { ChatDirectory } from './ChatDirectory'
+import { useWorkspaceHistory } from './useWorkspaceHistory'
+import { CodeDirectory } from './WorkstationDirectory'
+import { WorkstationJobs } from './WorkstationJobs'
+
+import './Workstation.css'
+
+const modes = [
+  [Code2, 'Code', '编程', '/app/code'],
+  [MessageSquare, 'Chat', '对话', '/app/chat']
+] as const
+const tools = [
+  [Clapperboard, 'Studio', '创作工作室', '/app/create'],
+  [AudioLines, 'Voice', '语音', '/app/audio'],
+  [Files, 'Files', '文件', '/app/files'],
+  [Blocks, 'Extensions', '扩展', '/app/marketplace']
+] as const
+const otherTools = [
+  'agents',
+  'notes',
+  'analyze',
+  'browser',
+  'mini-app',
+  'paintings',
+  'video',
+  'translate',
+  'scheduled-tasks',
+  'knowledge',
+  'launchpad',
+  'release-notes'
+]
+
+const compactQuery = '(max-width: 1000px)'
+function subscribeToCompactWidth(listener: () => void) {
+  const media = window.matchMedia(compactQuery)
+  media.addEventListener('change', listener)
+  return () => media.removeEventListener('change', listener)
+}
+const isCompactWidth = () => window.matchMedia(compactQuery).matches
+
+export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
+  const { t, i18n } = useTranslation()
+  const zh = i18n.language.startsWith('zh')
+  const { activeTab, tabs, setActiveTab, openTab } = useTabs()
+  const compact = useSyncExternalStore(subscribeToCompactWidth, isCompactWidth)
+  const [foldedOverride, setFoldedOverride] = useState<boolean | null>(null)
+  const folded = foldedOverride ?? compact
+  const [directoryWidth, setDirectoryWidth] = useState(256)
+  const resizeDirectory = useCallback((width: number) => setDirectoryWidth(Math.min(280, Math.max(180, width))), [])
+  const { sidebarRef, startResizing } = useSidebarResize(directoryWidth, resizeDirectory)
+  const history = useWorkspaceHistory()
+  const navigationId = useId()
+  const [selectedMode, setSelectedMode] = useState<'code' | 'chat'>('code')
+  const [allTools, showTools] = useState(false)
+  const drawerId = useId()
+  const toolTrigger = useRef<HTMLButtonElement>(null)
+  const drawer = useRef<HTMLDivElement>(null)
+  const [filter, setFilter] = useState('')
+  const targets = [
+    ...tools.map(([, en, cn, url]) => ({ url, title: zh ? cn : en })),
+    ...otherTools.map((name) => {
+      const url = '/app/' + name
+      return { url, title: getDefaultRouteTitle(url) }
+    })
+  ]
+  const matches = targets.filter(({ title }) => title.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
+  useEffect(() => {
+    if (!allTools) return
+    drawer.current?.querySelector('input')?.focus()
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !drawer.current?.contains(e.target) && !toolTrigger.current?.contains(e.target))
+        showTools(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [allTools])
+  const current = activeTab?.url.split('?')[0]
+  const mode =
+    current === '/app/chat' ? 'chat' : current === '/app/code' || current === '/app/agents' ? 'code' : selectedMode
+  function go(url: string) {
+    const found = tabs.reduce<(typeof tabs)[number] | undefined>((latest, tab) => {
+      if (tab.url.split('?')[0] !== url) return latest
+      return !latest || (latest.lastAccessTime ?? 0) < (tab.lastAccessTime ?? 0) ? tab : latest
+    }, undefined)
+    if (found) setActiveTab(found.id)
+    else openTab(url)
+  }
+
+  function switchMode(next: 'code' | 'chat', url: string) {
+    setSelectedMode(next)
+    go(url)
+  }
+  return (
+    <aside
+      className="obs-directory"
+      data-folded={folded || undefined}
+      style={{ '--obs-directory-width': `${directoryWidth}px` } as CSSProperties}>
+      <div ref={sidebarRef} className="obs-directory-frame">
+        <nav id={navigationId} aria-label={zh ? '工作区' : 'Workspaces'} className="obs-directory-rail">
+          <header className="obs-rail-head">
+            <button
+              type="button"
+              title={t('nova_ui.nav.home')}
+              aria-label={t('nova_ui.nav.home')}
+              aria-current={current === '/app/home' ? 'page' : undefined}
+              onClick={() => go('/app/home')}>
+              <House size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title={folded ? (zh ? '展开侧栏' : 'Expand sidebar') : zh ? '折叠侧栏' : 'Collapse sidebar'}
+              aria-expanded={!folded}
+              aria-controls={navigationId}
+              onClick={() => setFoldedOverride(!folded)}>
+              {folded ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
+            <button
+              type="button"
+              title={t('nova_ui.prism.back')}
+              aria-label={t('nova_ui.prism.back')}
+              disabled={!history.back}
+              onClick={history.back}>
+              <ArrowLeft size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title={t('nova_ui.prism.forward')}
+              aria-label={t('nova_ui.prism.forward')}
+              disabled={!history.forward}
+              onClick={history.forward}>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="obs-search"
+              title={zh ? '搜索' : 'Search'}
+              aria-label={zh ? '搜索' : 'Search'}
+              onClick={() => void GlobalSearchPopup.show()}>
+              <Search size={15} />
+            </button>
+          </header>
+          <div className="obs-modes" data-mode={mode} role="group" aria-label={t('nova_ui.prism.mode')}>
+            <span className="obs-mode-indicator" aria-hidden="true" />
+            {modes.map(([Icon, en, cn, url], index) => {
+              const next = index === 0 ? 'code' : 'chat'
+              return (
+                <button
+                  key={url}
+                  type="button"
+                  title={zh ? cn : en}
+                  aria-label={zh ? cn : en}
+                  aria-pressed={mode === next}
+                  aria-current={current === url ? 'page' : undefined}
+                  onClick={() => switchMode(next, url)}>
+                  <Icon size={14} aria-hidden="true" />
+                  <span>{zh ? cn : en}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {(mode === 'code' || folded) && (
+            <div className="obs-library">
+              <button
+                type="button"
+                aria-label={t('chat.conversation.new')}
+                title={t('chat.conversation.new')}
+                onClick={() => go('/app/home')}>
+                <Plus size={16} aria-hidden="true" />
+                <span>{t('chat.conversation.new')}</span>
+              </button>
+              {mode === 'code' && (
+                <button
+                  type="button"
+                  aria-label={t('nova_ui.prism.automations')}
+                  title={t('nova_ui.prism.automations')}
+                  aria-current={current === '/app/scheduled-tasks' ? 'page' : undefined}
+                  onClick={() => go('/app/scheduled-tasks')}>
+                  <CalendarClock size={16} aria-hidden="true" />
+                  <span>{t('nova_ui.prism.automations')}</span>
+                </button>
+              )}
+            </div>
+          )}
+          <Activity mode={mode === 'chat' && !folded ? 'visible' : 'hidden'}>
+            <ChatDirectory
+              onNewChat={() => go('/app/home')}
+              onOpenKnowledge={() => go('/app/knowledge')}
+              knowledgeActive={current === '/app/knowledge'}
+            />
+          </Activity>
+          <Activity mode={mode === 'code' && !folded ? 'visible' : 'hidden'}>
+            <CodeDirectory />
+          </Activity>
+          <footer className="obs-rail-foot">
+            <WorkstationJobs />
+            <button
+              type="button"
+              aria-label={zh ? '所有工具' : 'All tools'}
+              title={zh ? '所有工具' : 'All tools'}
+              ref={toolTrigger}
+              aria-controls={drawerId}
+              aria-expanded={allTools}
+              onClick={() => showTools(!allTools)}>
+              <Menu size={16} />
+              <span>{zh ? '所有工具' : 'All tools'}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={t('nova_ui.prism.customizations')}
+              title={t('nova_ui.prism.customizations')}
+              onClick={() => openSettingsTab('/settings/appearance')}>
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              <span>{t('nova_ui.prism.customizations')}</span>
+            </button>
+            <button
+              type="button"
+              title={zh ? '设置' : 'Settings'}
+              aria-label={zh ? '设置' : 'Settings'}
+              aria-current={current?.startsWith('/settings') ? 'page' : undefined}
+              onClick={() => openSettingsTab()}>
+              <Settings2 size={16} />
+              <span>{zh ? '设置' : 'Settings'}</span>
+            </button>
+          </footer>
+        </nav>
+      </div>
+      {!folded && (
+        <div
+          className="obs-sidebar-sash"
+          role="separator"
+          aria-orientation="vertical"
+          aria-controls={navigationId}
+          aria-label={t('nova_ui.prism.sidebar_width')}
+          aria-valuemin={180}
+          aria-valuemax={280}
+          aria-valuenow={directoryWidth}
+          tabIndex={0}
+          onMouseDown={startResizing}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            resizeDirectory(directoryWidth + (event.key === 'ArrowLeft' ? -12 : 12))
+          }}
+        />
+      )}
+
+      {allTools && (
+        <div
+          className="obs-tool-drawer"
+          ref={drawer}
+          id={drawerId}
+          role="region"
+          aria-label={zh ? '工具目录' : 'Tool directory'}
+          onPointerDown={(event) => {
+            // Account menus are portaled, but still belong to this drawer.
+            if (event.target instanceof Node && !event.currentTarget.contains(event.target)) event.stopPropagation()
+          }}
+          onKeyDown={(e) => {
+            if (!e.defaultPrevented && e.key === 'Escape') {
+              showTools(false)
+              toolTrigger.current?.focus()
+            }
+          }}>
+          <div className="obs-command-list">
+            <label>
+              <Search size={14} />
+              <input
+                type="search"
+                aria-label={zh ? '筛选工具' : 'Filter tools'}
+                placeholder={zh ? '筛选工具…' : 'Filter tools…'}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </label>
+            {matches.map(({ url, title }) => (
+              <button
+                type="button"
+                key={url}
+                onClick={() => {
+                  go(url)
+                  showTools(false)
+                  setFilter('')
+                  toolTrigger.current?.focus()
+                }}>
+                {title}
+              </button>
+            ))}
+            {!matches.length && <p>{zh ? '没有匹配的工具' : 'No matching tools'}</p>}
+          </div>
+          <details className="obs-account-tools">
+            <summary>{zh ? '账户与快捷方式' : 'Account and shortcuts'}</summary>
+            <Sidebar isFullscreen={isFullscreen} />
+          </details>
+        </div>
+      )}
+    </aside>
+  )
+}

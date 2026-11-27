@@ -1,8 +1,9 @@
-import { Activity, GitBranch, Globe } from 'lucide-react'
+import { Activity, GitBranch, Globe, ListCollapse } from 'lucide-react'
 import type { PropsWithChildren } from 'react'
 import { createContext, lazy, Suspense, use, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@cherrystudio/ui'
 import type { TopicMessageFlowLiveState } from '@renderer/components/chat/flow'
 import {
   createResourcePaneCapability,
@@ -300,15 +301,50 @@ function TopicRightPaneViewport({ onLocateMessage }: TopicRightPaneViewportCallb
 function TopicRightPaneShortcuts({ browserEnabled = true }: { browserEnabled?: boolean }) {
   const { t } = useTranslation()
   const [browserControlEnabled] = usePreference('app.browser.agent_control.enabled')
+  const [open, setOpen] = useState(false)
+  const label = t('nova_ui.conversation.overview')
+  const shortcuts = [
+    { tab: 'branch', label: t('chat.message.flow.title'), icon: <GitBranch /> },
+    ...(browserEnabled && browserControlEnabled
+      ? [{ tab: 'browser', label: t('settings.browser.title'), icon: <Globe /> }]
+      : []),
+    { tab: TRACE_PANE_ID, label: t('trace.label'), icon: <Activity /> }
+  ]
 
   return (
-    <>
-      {browserEnabled && browserControlEnabled && (
-        <RightPanelShortcut tab="browser" label={t('settings.browser.title')} icon={<Globe className="size-3.5" />} />
-      )}
-      <RightPanelShortcut tab="branch" label={t('chat.message.flow.title')} icon={<GitBranch className="size-3.5" />} />
-      <RightPanelShortcut tab={TRACE_PANE_ID} label={t('trace.label')} icon={<Activity className="size-3.5" />} />
-    </>
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip content={label} placement="bottom" asChild>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={label}>
+            <ListCollapse className="size-3.5" />
+          </Button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent
+        aria-label={label}
+        align="end"
+        side="bottom"
+        sideOffset={10}
+        className="w-72 max-w-[calc(100vw_-_28px)] rounded-xl bg-card p-1 shadow-md">
+        <div className="px-2 py-1.5 text-sm font-medium text-muted-foreground">{label}</div>
+        {shortcuts.map(({ tab, label: actionLabel, icon }) => (
+          <RightPanelShortcut
+            key={tab}
+            tab={tab}
+            label={actionLabel}
+            tooltip={false}
+            onClick={() => setOpen(false)}
+            className="h-8 w-full justify-start px-2 text-sm"
+            icon={
+              <span className="flex min-w-0 items-center gap-2">
+                {icon}
+                <span className="truncate">{actionLabel}</span>
+              </span>
+            }
+          />
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }
 

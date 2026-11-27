@@ -59,6 +59,10 @@ describe('packaged dependency contents', () => {
     for (const modules of ['node_modules', 'node_modules/consumer/node_modules']) {
       for (const targetPlatform of ['darwin', 'linux', 'win32']) {
         for (const targetArch of ['arm64', 'x64']) {
+          if (targetPlatform !== 'linux') {
+            const terminal = `${modules}/node-pty/prebuilds/${targetPlatform}-${targetArch}/${targetPlatform === 'win32' ? 'conpty.node' : 'spawn-helper'}`
+            expect(includesFile(terminal, patterns), terminal).toBe(targetPlatform === platform && targetArch === arch)
+          }
           const file = `${modules}/selection-hook/prebuilds/${targetPlatform}-${targetArch}/selection.node`
           expect(includesFile(file, patterns), file).toBe(targetPlatform === platform && targetArch === arch)
         }

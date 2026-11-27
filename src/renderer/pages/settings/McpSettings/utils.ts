@@ -108,6 +108,10 @@ export const formatMcpLogData = (data: unknown): string =>
  * `data` payload on the following lines.
  */
 const formatMcpLog = (log: McpServerLogEntry): string => {
+  if (log.toolCall) {
+    const { state, durationMs, name } = log.toolCall
+    return `[${new Date(log.timestamp).toLocaleTimeString()}] [${state}] ${name}${durationMs === undefined ? '' : ` · ${durationMs} ms`}`
+  }
   const data = log.data ? `\n${formatMcpLogData(log.data)}` : ''
   return `[${new Date(log.timestamp).toLocaleTimeString()}] [${log.level.toUpperCase()}] ${log.message}${data}`
 }

@@ -30,6 +30,7 @@ export interface SettingsSearchSection {
   route: string
   /** Menu title key — always searchable as the section baseline */
   sectionTitleKey: string
+  categoryKey?: string
   entries: SettingsSearchEntry[]
 }
 

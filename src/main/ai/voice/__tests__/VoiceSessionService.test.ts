@@ -10,7 +10,7 @@ import { defaultServiceInstances } from '@test-mocks/main/application'
 import { MockMainDbServiceUtils } from '@test-mocks/main/DbService'
 import { mockMainLoggerService } from '@test-mocks/MainLoggerService'
 import { eq } from 'drizzle-orm'
-import { session, shell, systemPreferences } from 'electron'
+import { dialog, session, shell, systemPreferences } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { application } from '@application'
@@ -74,6 +74,7 @@ const runtime = {
   send: vi.fn(),
   preventSleepDispose: vi.fn(),
   sleepHolds: new Set<symbol>(),
+  windowFocus: true,
   permissionCheck: undefined as ((...args: any[]) => boolean) | null | undefined,
   permissionRequest: undefined as ((...args: any[]) => void) | null | undefined
 }
@@ -140,6 +141,7 @@ describe('VoiceSessionService file and admission contract', () => {
   let cleanupFailed: boolean
   beforeEach(async () => {
     cleanupFailed = false
+    runtime.windowFocus = true
     vi.stubGlobal(
       'process',
       Object.defineProperties(Object.create(process), {
@@ -184,7 +186,11 @@ describe('VoiceSessionService file and admission contract', () => {
           getWindow: (id: string) => {
             const managed = managedWindows.get(id)
             return managed
-              ? { webContents: managed.webContents, isDestroyed: () => managed.webContents.isDestroyed() }
+              ? {
+                  webContents: managed.webContents,
+                  isFocused: () => runtime.windowFocus,
+                  isDestroyed: () => managed.webContents.isDestroyed()
+                }
               : undefined
           },
           getWindowType: (id: string) => managedWindows.get(id)?.type,
@@ -699,6 +705,34 @@ describe('VoiceSessionService file and admission contract', () => {
     expect(wasAborted).toBe(false)
     expect(retained).not.toBeNull()
     expect(await transcriptionOutcome).toBe('retained transcript')
+  })
+
+  it('honors a native confirmation only for one camera request by the authorized window', async () => {
+    const url = pathToFileURL(path.join(root, 'renderer', 'index.html')).href
+    Object.assign(a.webContents, { getURL: () => url, mainFrame: {} })
+    vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+    await expect(service.confirmCameraSnapshot(a)).resolves.toBe(true)
+    const request = (target: VoiceOwner) => {
+      let allowed = false
+      runtime.permissionRequest!(
+        target.webContents,
+        'media',
+        (value: boolean) => {
+          allowed = value
+        },
+        { isMainFrame: true, requestingUrl: url, mediaTypes: ['video'] }
+      )
+      return allowed
+    }
+    expect(request(owner())).toBe(false)
+    expect(request(a)).toBe(true)
+    expect(request(a)).toBe(false)
+    vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+    await expect(service.confirmCameraSnapshot(a)).resolves.toBe(true)
+    Object.assign(a.webContents, { mainFrame: {} })
+    expect(request(a)).toBe(false)
+    runtime.windowFocus = false
+    await expect(service.confirmCameraSnapshot(a)).rejects.toMatchObject({ reason: 'forbidden_owner' })
   })
 
   it('allows microphone capture only for the current recording owner and exact trusted audio request', async () => {

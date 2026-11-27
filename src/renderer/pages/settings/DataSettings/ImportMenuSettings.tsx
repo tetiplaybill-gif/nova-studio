@@ -22,8 +22,10 @@ const ImportMenuOptions: FC = () => {
         <SettingTitle>{t('settings.data.import_settings.title')}</SettingTitle>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-import-chatgpt" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.import_settings.chatgpt')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-import-chatgpt"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.import_settings.chatgpt')}</SettingRowTitle>}>
         <RowFlex className="justify-between gap-1.25">
           <Button onClick={() => ImportPopup.show({ source: 'chatgpt' })} variant="outline">
             {t('settings.data.import_settings.button')}
@@ -31,8 +33,10 @@ const ImportMenuOptions: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-import-claude" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.import_settings.claude')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-import-claude"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.import_settings.claude')}</SettingRowTitle>}>
         <RowFlex className="justify-between gap-1.25">
           <Button onClick={() => ImportPopup.show({ source: 'claude' })} variant="outline">
             {t('settings.data.import_settings.button')}

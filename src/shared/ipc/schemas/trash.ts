@@ -22,6 +22,16 @@ export const trashRequestSchemas = {
       deletedCount: z.number().int().nonnegative()
     }) satisfies z.ZodType<DeleteTopicsResult>
   }),
+  'trash.topic.manage_batch': defineRoute({
+    input: z.strictObject({
+      topicIds: z.array(z.uuidv4()).min(1).max(200),
+      operation: z.enum(['archive', 'delete'])
+    }),
+    output: z.strictObject({
+      deletedIds: z.array(z.string()),
+      deletedCount: z.number().int().nonnegative()
+    }) satisfies z.ZodType<DeleteTopicsResult>
+  }),
   'trash.topic.archive': defineRoute({
     input: z.strictObject({ topicIds: z.array(z.string().min(1)).min(1) }),
     output: z.strictObject({

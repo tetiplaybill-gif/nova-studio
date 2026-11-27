@@ -1,0 +1,190 @@
+/* Native setup uses the workbench's control bar, directory rail and active stage. */
+.optical-setup {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--prism-canvas);
+  color: var(--prism-ink);
+}
+.optical-setup-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: max(44px, var(--app-top-chrome-height));
+  flex: none;
+  gap: 8px;
+  padding-left: max(16px, env(titlebar-area-x, 0px));
+  border-bottom: 1px solid var(--prism-line);
+  background: var(--prism-rail);
+}
+.optical-setup-brand {
+  margin-inline-end: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.optical-setup-brand img {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+.optical-setup-workspace {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: clamp(195px, 25%, 300px) minmax(0, 1fr);
+}
+.optical-setup-index {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+  overflow: auto;
+  border-right: 1px solid var(--prism-line);
+  background: var(--prism-panel);
+}
+.optical-setup-index ol {
+  display: grid;
+  list-style: none;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+}
+.optical-setup-index li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--prism-muted);
+  font-size: 13px;
+}
+.optical-setup-index [aria-current='step'] {
+  border-color: var(--prism-line);
+  color: var(--prism-ink);
+  background: var(--prism-wash);
+  box-shadow: inset 0 1px var(--prism-glint);
+}
+.optical-setup-index [aria-current='step'] svg {
+  color: var(--prism-accent);
+}
+.optical-setup-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.optical-setup-stage-header,
+.optical-setup-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  padding: 12px clamp(12px, 2.5vw, 32px);
+  background: var(--prism-panel);
+}
+.optical-setup-stage-header {
+  min-height: 48px;
+  border-bottom: 1px solid var(--prism-line);
+}
+.optical-setup-stage-header h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+.optical-setup-welcome {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: safe center;
+  gap: 18px;
+  padding: clamp(18px, 5vw, 74px);
+  overflow: auto;
+}
+.optical-setup-welcome > p {
+  margin: 0;
+  font-size: clamp(17px, 2.5vw, 26px);
+  max-width: 28em;
+  letter-spacing: -0.035em;
+  font-weight: 550;
+}
+.optical-setup-auth {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 365px);
+}
+.optical-setup-welcome small,
+.optical-setup-footer small,
+.optical-setup-privacy {
+  font-size: 12px;
+  color: var(--prism-muted);
+  line-height: 1.55;
+}
+.optical-setup-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--prism-line);
+}
+.optical-setup-provider {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+}
+.optical-setup-models {
+  padding: clamp(15px, 3.5vw, 42px);
+  width: min(100%, 840px);
+  margin-inline: auto;
+}
+.optical-setup-footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--prism-line);
+}
+.optical-setup-footer small {
+  margin-right: auto;
+}
+.optical-setup-footer button {
+  width: auto;
+}
+@media (max-width: 700px) {
+  .optical-setup-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .optical-setup-index {
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--prism-line);
+    gap: 4px;
+  }
+  .optical-setup-index ol {
+    display: flex;
+    overflow: auto;
+  }
+  .optical-setup-index li {
+    font-size: 11px;
+    padding: 4px;
+    white-space: nowrap;
+    gap: 4px;
+  }
+  .optical-setup-privacy {
+    padding: 3px 0;
+    border: 0;
+  }
+  .optical-setup-chrome {
+    padding-left: 12px;
+  }
+}
+
+.optical-setup[data-mac='true'] .optical-setup-chrome {
+  padding-left: 80px;
+}

@@ -26,6 +26,58 @@ import type { FileEntryId } from '@shared/data/types/file'
 describe('TopicService', () => {
   const dbh = setupTestDatabase()
 
+  describe('conversation folders', () => {
+    it('moves existing topics in a batch, keeps archived membership, and returns its conversations to root when removed', () => {
+      const original = topicService.create({ name: 'First' })
+      const second = topicService.create({ name: 'Second' })
+      const folder = topicService.saveFolder('Contracts')
+      const other = topicService.saveFolder('Other')
+      expect(() => topicService.saveFolder(folder.name, other.id)).toThrow()
+      expect(
+        topicService.moveToFolder({ topicIds: [original.id, second.id, original.id], folderId: folder.id }).movedIds
+      ).toEqual(expect.arrayContaining([original.id, second.id]))
+      expect(topicService.getById(original.id)).toMatchObject({
+        folderId: folder.id,
+        name: original.name,
+        lastActivityAt: original.lastActivityAt,
+        assistantId: original.assistantId,
+        orderKey: original.orderKey
+      })
+      topicService.deleteByIds([second.id])
+      expect(topicService.moveToFolder({ topicIds: [second.id], folderId: other.id })).toEqual({ movedIds: [] })
+      expect(topicService.restore(second.id).folderId).toBe(folder.id)
+
+      topicService.deleteByIds([second.id])
+      topicService.removeFolder(folder.id)
+      expect(topicService.getById(original.id).folderId).toBeUndefined()
+      expect(topicService.restore(second.id).folderId).toBeUndefined()
+      expect(topicService.listFolders()).toEqual([other])
+      expect(() => topicService.moveToFolder({ topicIds: [original.id], folderId: folder.id })).toThrow()
+      expect(topicService.getById(original.id).folderId).toBeUndefined()
+    })
+
+    it('permanently removes only eligible active topics from a mixed batch', async () => {
+      const remove = topicService.create({ name: 'Remove' })
+      const pinned = topicService.create({ name: 'Keep pinned' })
+      const archived = topicService.create({ name: 'Keep archived' })
+      await dbh.db.insert(pinTable).values({ entityType: 'topic', entityId: pinned.id, orderKey: 'a0' })
+      expect(await dbh.db.select().from(messageTable).where(eq(messageTable.topicId, remove.id))).not.toHaveLength(0)
+      topicService.deleteByIds([archived.id])
+
+      expect(
+        topicService.deleteByIds([remove.id, pinned.id, archived.id], {
+          permanent: true,
+          targetState: 'active',
+          skipUnavailable: true
+        })
+      ).toEqual({ deletedIds: [remove.id], deletedCount: 1 })
+      expect(() => topicService.getById(remove.id)).toThrow()
+      expect(await dbh.db.select().from(messageTable).where(eq(messageTable.topicId, remove.id))).toEqual([])
+      expect(topicService.getById(pinned.id).id).toBe(pinned.id)
+      expect(topicService.restore(archived.id).id).toBe(archived.id)
+    })
+  })
+
   describe('search', () => {
     it('orders matching topics and exposes timestamps by conversation activity', async () => {
       const service = new TopicService()

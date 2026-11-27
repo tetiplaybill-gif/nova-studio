@@ -25,6 +25,8 @@ interface ProviderSettingsContentProps {
 }
 
 function ProviderSettingsContent({ rawProviders }: ProviderSettingsContentProps) {
+  const { t } = useTranslation()
+  const [showInspector, setShowInspector] = useState(false)
   const search = useSearch<AppRouter, undefined, false>({ strict: false })
   const navigate = useNavigate()
   const [lastSelectedProviderId, setLastSelectedProviderId] = usePersistCache(
@@ -58,6 +60,7 @@ function ProviderSettingsContent({ rawProviders }: ProviderSettingsContentProps)
   }, [])
 
   const handleCustomProviderCreated = useCallback((providerId: string, hasApiKey: boolean) => {
+    setShowInspector(true)
     setPendingApiSetup({ providerId, initialStep: hasApiKey ? 'models' : 'api-key' })
   }, [])
 
@@ -91,6 +94,7 @@ function ProviderSettingsContent({ rawProviders }: ProviderSettingsContentProps)
     }
 
     if (shouldConsume) {
+      if (search.id) setShowInspector(true)
       const restSearch = omit(search, ['filter', 'id'])
       void navigate({ to: '/settings/provider', search: restSearch, replace: true })
     }
@@ -116,24 +120,34 @@ function ProviderSettingsContent({ rawProviders }: ProviderSettingsContentProps)
   )
 
   return (
-    <div className="relative flex h-full min-h-0 w-full min-w-0 overflow-hidden">
-      <ProviderList
-        selectedProviderId={selectedProviderId}
-        filterModeHint={filterModeHint}
-        onSelectProvider={setSelectedProviderId}
-        onCustomProviderCreated={handleCustomProviderCreated}
-      />
-      {selectedProvider && (
-        <ProviderSetting
-          providerId={selectedProvider.id}
-          key={selectedProvider.id}
-          initialApiSetupStep={
-            pendingApiSetup?.providerId === selectedProvider.id ? pendingApiSetup.initialStep : undefined
-          }
-          onApiSetupClosed={() => handleApiSetupClosed(selectedProvider.id)}
+    <section className="nova-provider-bench" data-inspecting={showInspector && !!selectedProvider}>
+      <div className="nova-provider-plane">
+        <ProviderList
+          selectedProviderId={selectedProviderId}
+          filterModeHint={filterModeHint}
+          onSelectProvider={(id) => {
+            setSelectedProviderId(id)
+            setShowInspector(true)
+          }}
+          onCustomProviderCreated={handleCustomProviderCreated}
         />
+      </div>
+      {selectedProvider && (
+        <section className="nova-provider-inspector" aria-label={selectedProvider.name}>
+          <button type="button" className="nova-provider-return" onClick={() => setShowInspector(false)}>
+            {t('common.back')} · {t('settings.provider.title')}
+          </button>
+          <ProviderSetting
+            providerId={selectedProvider.id}
+            key={selectedProvider.id}
+            initialApiSetupStep={
+              pendingApiSetup?.providerId === selectedProvider.id ? pendingApiSetup.initialStep : undefined
+            }
+            onApiSetupClosed={() => handleApiSetupClosed(selectedProvider.id)}
+          />
+        </section>
       )}
-    </div>
+    </section>
   )
 }
 

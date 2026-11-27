@@ -10,7 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as ChatRouteImport } from './routes/chat'
+import { Route as CodeRouteImport } from './routes/code'
+import { Route as HomeRouteImport } from './routes/home'
+import { Route as PluginsRouteImport } from './routes/plugins'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StudioRouteImport } from './routes/studio'
+import { Route as VoiceRouteImport } from './routes/voice'
 import { Route as AppAgentsRouteImport } from './routes/app/agents'
 import { Route as AppAnalyzeRouteImport } from './routes/app/analyze'
 import { Route as AppAudioRouteImport } from './routes/app/audio'
@@ -85,9 +91,39 @@ const AppRoute = AppRouteImport.update({
   path: '/app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CodeRoute = CodeRouteImport.update({
+  id: '/code',
+  path: '/code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeRoute = HomeRouteImport.update({
+  id: '/home',
+  path: '/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PluginsRoute = PluginsRouteImport.update({
+  id: '/plugins',
+  path: '/plugins',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VoiceRoute = VoiceRouteImport.update({
+  id: '/voice',
+  path: '/voice',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAgentsRoute = AppAgentsRouteImport.update({
@@ -438,7 +474,13 @@ const SettingsMcpSettingsServerIdRoute =
 
 export interface FileRoutesByFullPath {
   '/app': typeof AppRouteWithChildren
+  '/chat': typeof ChatRoute
+  '/code': typeof CodeRoute
+  '/home': typeof HomeRoute
+  '/plugins': typeof PluginsRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/studio': typeof StudioRoute
+  '/voice': typeof VoiceRoute
   '/app/agents': typeof AppAgentsRoute
   '/app/analyze': typeof AppAnalyzeRoute
   '/app/audio': typeof AppAudioRoute
@@ -510,6 +552,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/app': typeof AppRouteWithChildren
+  '/chat': typeof ChatRoute
+  '/code': typeof CodeRoute
+  '/home': typeof HomeRoute
+  '/plugins': typeof PluginsRoute
+  '/studio': typeof StudioRoute
+  '/voice': typeof VoiceRoute
   '/app/agents': typeof AppAgentsRoute
   '/app/analyze': typeof AppAnalyzeRoute
   '/app/audio': typeof AppAudioRoute
@@ -579,7 +627,13 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/app': typeof AppRouteWithChildren
+  '/chat': typeof ChatRoute
+  '/code': typeof CodeRoute
+  '/home': typeof HomeRoute
+  '/plugins': typeof PluginsRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/studio': typeof StudioRoute
+  '/voice': typeof VoiceRoute
   '/app/agents': typeof AppAgentsRoute
   '/app/analyze': typeof AppAnalyzeRoute
   '/app/audio': typeof AppAudioRoute
@@ -653,7 +707,13 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/app'
+    | '/chat'
+    | '/code'
+    | '/home'
+    | '/plugins'
     | '/settings'
+    | '/studio'
+    | '/voice'
     | '/app/agents'
     | '/app/analyze'
     | '/app/audio'
@@ -725,6 +785,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/app'
+    | '/chat'
+    | '/code'
+    | '/home'
+    | '/plugins'
+    | '/studio'
+    | '/voice'
     | '/app/agents'
     | '/app/analyze'
     | '/app/audio'
@@ -793,7 +859,13 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/app'
+    | '/chat'
+    | '/code'
+    | '/home'
+    | '/plugins'
     | '/settings'
+    | '/studio'
+    | '/voice'
     | '/app/agents'
     | '/app/analyze'
     | '/app/audio'
@@ -866,7 +938,13 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ChatRoute: typeof ChatRoute
+  CodeRoute: typeof CodeRoute
+  HomeRoute: typeof HomeRoute
+  PluginsRoute: typeof PluginsRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  StudioRoute: typeof StudioRoute
+  VoiceRoute: typeof VoiceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -878,11 +956,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/code': {
+      id: '/code'
+      path: '/code'
+      fullPath: '/code'
+      preLoaderRoute: typeof CodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home': {
+      id: '/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof HomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/plugins': {
+      id: '/plugins'
+      path: '/plugins'
+      fullPath: '/plugins'
+      preLoaderRoute: typeof PluginsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/voice': {
+      id: '/voice'
+      path: '/voice'
+      fullPath: '/voice'
+      preLoaderRoute: typeof VoiceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/app/agents': {
@@ -1552,7 +1672,13 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ChatRoute: ChatRoute,
+  CodeRoute: CodeRoute,
+  HomeRoute: HomeRoute,
+  PluginsRoute: PluginsRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  StudioRoute: StudioRoute,
+  VoiceRoute: VoiceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

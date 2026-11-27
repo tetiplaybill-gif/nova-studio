@@ -13,6 +13,7 @@ import { application } from '@application'
 import { mcpServerTable } from '@data/db/schemas/mcpServer'
 import { agentService } from '@data/services/AgentService'
 import { loggerService } from '@logger'
+import { hasIsolatedStdioHost, isExternalCommand, stdioHostMode } from '@main/ai/mcp/stdioHost'
 import { defaultAppHeaders, mergeHeaders } from '@main/utils/http'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
 import type { CreateMcpServerDto, ListMcpServersQuery, UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
@@ -139,7 +140,7 @@ export class McpServerService {
       .values({
         ...rest,
         sortOrder: sortOrder ?? 0,
-        isActive: isActive ?? false
+        isActive: Boolean(isActive && (!isExternalCommand(rest) || hasIsolatedStdioHost()))
       })
       .returning()
       .all()
@@ -175,7 +176,7 @@ export class McpServerService {
           .values({
             ...rest,
             sortOrder: sortOrder ?? 0,
-            isActive: isActive ?? false
+            isActive: Boolean(isActive && (!isExternalCommand(rest) || hasIsolatedStdioHost()))
           })
           .returning()
           .all()
@@ -203,6 +204,15 @@ export class McpServerService {
       const updates = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<
         typeof mcpServerTable.$inferInsert
       >
+      const next = { ...existing, ...dto }
+      if (next.isActive && isExternalCommand(next) && stdioHostMode(next) === 'unavailable') {
+        if (dto.isActive === true)
+          throw DataApiErrorFactory.invalidOperation(
+            'enable MCP process',
+            'No verified isolated MCP host on this device. The process remains disabled.'
+          )
+        updates.isActive = false
+      }
       const [row] = tx.update(mcpServerTable).set(updates).where(eq(mcpServerTable.id, id)).returning().all()
       return rowToMcpServer(row)
     })

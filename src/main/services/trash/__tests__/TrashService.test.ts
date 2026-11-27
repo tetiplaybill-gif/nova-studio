@@ -145,6 +145,19 @@ describe('TrashService', () => {
     expect(topicService.deleteByIds).not.toHaveBeenCalled()
   })
 
+  it('skips work that starts before the batch obtains its topic locks', async () => {
+    aiStreamManager.withDispatchLock.mockImplementationOnce(async (id, operation) => {
+      busyTopicIds.add(id)
+      return operation()
+    })
+    topicService.deleteByIds.mockImplementationOnce((ids) => ({ deletedIds: ids, deletedCount: ids.length }))
+
+    await expect(new TrashService().manageTopics(['topic-b', 'topic-a'], 'delete')).resolves.toEqual({
+      deletedIds: ['topic-b'],
+      deletedCount: 1
+    })
+  })
+
   it('rejects permanent deletion when a Topic becomes busy before the dispatch lock is acquired', async () => {
     aiStreamManager.withDispatchLock.mockImplementationOnce(async (id, operation) => {
       busyTopicIds.add(id)

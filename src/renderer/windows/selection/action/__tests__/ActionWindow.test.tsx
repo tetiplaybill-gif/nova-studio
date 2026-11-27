@@ -132,12 +132,11 @@ describe('ActionWindow surface', () => {
     // child between it and the result can shrink below min-content width.
     const { container } = render(<ActionWindow />)
     const windowFrame = container.firstElementChild
-    const bodyScroller = windowFrame?.querySelector(':scope > .overflow-auto')
-    const content = bodyScroller?.firstElementChild
+    const bodyScroller = screen.getByRole('main')
+    expect(bodyScroller.parentElement).toBe(windowFrame)
 
     expect(windowFrame).toHaveClass('overflow-hidden')
-    expect(bodyScroller).toHaveClass('min-w-0')
-    expect(content).toHaveClass('min-w-0', 'flex-1')
+    expect(bodyScroller).toHaveClass('overflow-auto', 'min-w-0', 'flex-1')
   })
 
   it('keeps applying the configured opacity below 100%', () => {

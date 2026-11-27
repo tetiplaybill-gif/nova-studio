@@ -8,7 +8,7 @@
 import * as z from 'zod'
 
 import { AssistantIdSchema } from '../../types/assistant'
-import { type Topic, TopicNameSchema, TopicSchema } from '../../types/topic'
+import { type Topic, TopicIdSchema, TopicNameSchema, TopicSchema } from '../../types/topic'
 import type { CursorPaginationResponse } from '../types'
 import { type OrderEndpoints, OrderRequestSchema } from './_endpointHelpers'
 
@@ -21,7 +21,8 @@ import { type OrderEndpoints, OrderRequestSchema } from './_endpointHelpers'
  */
 export const CreateTopicSchema = TopicSchema.pick({
   name: true,
-  assistantId: true
+  assistantId: true,
+  folderId: true
 }).partial()
 export type CreateTopicDto = z.infer<typeof CreateTopicSchema>
 
@@ -289,3 +290,25 @@ export type TopicSchemas = {
     }
   }
 } & OrderEndpoints<'/topics'>
+
+export const TopicFolderNameSchema = z.strictObject({ name: z.string().trim().min(1).max(80) })
+export const MoveTopicsToFolderSchema = z.strictObject({
+  topicIds: z.array(TopicIdSchema).min(1).max(200),
+  folderId: z.uuidv4().nullable()
+})
+export type MoveTopicsToFolderDto = z.infer<typeof MoveTopicsToFolderSchema>
+export type TopicFolder = { id: string; name: string }
+
+export type TopicFolderSchemas = {
+  '/topic-folders': {
+    GET: { response: TopicFolder[] }
+    POST: { body: z.infer<typeof TopicFolderNameSchema>; response: TopicFolder }
+  }
+  '/topic-folders/:id': {
+    PATCH: { params: { id: string }; body: z.infer<typeof TopicFolderNameSchema>; response: TopicFolder }
+    DELETE: { params: { id: string }; response: void }
+  }
+  '/topics/folder:batch': {
+    PATCH: { body: MoveTopicsToFolderDto; response: { movedIds: string[] } }
+  }
+}

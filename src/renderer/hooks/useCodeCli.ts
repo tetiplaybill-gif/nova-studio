@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
+import { ipcApi, useIpcOn } from '@renderer/ipc'
 import type {
   CliProviderConfig,
   CodeCliConfigs,
@@ -62,7 +63,26 @@ export const useCodeCli = (initialTool: CodeCli = DEFAULT_TOOL, onToolChange?: (
     [currentToolState, currentProviderId]
   )
   const selectedTerminal = currentToolState.terminal
-  const directory = currentToolState.directory
+  const [projectDirectory, setProjectDirectory] = useState<string>()
+  const generation = useRef<symbol | null>(null)
+  const loadProject = useCallback(async () => {
+    const token = Symbol()
+    generation.current = token
+    try {
+      const project = await ipcApi.request('workstation.current')
+      if (token === generation.current) setProjectDirectory(project?.root)
+    } catch {
+      /* Existing tool preferences still work in a detached or unavailable workspace. */
+    }
+  }, [])
+  useEffect(() => {
+    void loadProject()
+    return () => {
+      generation.current = null
+    }
+  }, [loadProject])
+  useIpcOn('workstation.changed', () => void loadProject())
+  const directory = projectDirectory ?? currentToolState.directory
   const providerConfigs = currentToolState.providers
 
   const patchToolState = useCallback(
@@ -168,7 +188,7 @@ export const useCodeCli = (initialTool: CodeCli = DEFAULT_TOOL, onToolChange?: (
 
   const selectFolder = useCallback(async (): Promise<string | null> => {
     try {
-      const folderPath = await window.api.file.selectFolder()
+      const folderPath = (await ipcApi.request('workstation.open', {}))?.root
       if (folderPath) {
         await setDirectory(folderPath)
         return folderPath

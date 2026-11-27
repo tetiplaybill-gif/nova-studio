@@ -1,14 +1,19 @@
+import { Blend, Film, Image, Map, ScanLine, Waves } from 'lucide-react'
 import { type FC, lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { SegmentedControl } from '@cherrystudio/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@cherrystudio/ui'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 
+const tabIcons = { canvas: Map, image: Image, video: Film, speech: Waves, analyze: ScanLine }
+
+const StudioCanvas = lazy(() => import('./StudioCanvas'))
 const PaintingPage = lazy(() => import('../paintings/PaintingPage'))
 const VideoPage = lazy(() => import('../video/VideoPage'))
 const AudioPage = lazy(() => import('../audio/AudioPage'))
 const AnalyzePage = lazy(() => import('../analyze/AnalyzePage'))
 
-export const CREATE_TABS = ['image', 'video', 'speech', 'analyze'] as const
+export const CREATE_TABS = ['canvas', 'image', 'video', 'speech', 'analyze'] as const
 export type CreateTab = (typeof CREATE_TABS)[number]
 
 interface Props {
@@ -19,27 +24,46 @@ interface Props {
 
 /** One place for everything NOVA makes besides chat: image, video, speech and analysis. */
 const CreatePage: FC<Props> = ({ tab, prompt, onTabChange }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-border-subtle border-b px-4 py-2.5">
-        <h1 className="m-0 font-[family-name:var(--font-family-display)] font-semibold text-[15px]">{t('nova_ui.nav.create')}</h1>
-        <SegmentedControl
-          size="sm"
-          options={CREATE_TABS.map((value) => ({ value, label: t(`nova_ui.create.${value}`) }))}
-          value={tab}
-          onValueChange={onTabChange}
-        />
-      </div>
-      <div className="min-h-0 flex-1">
-        <Suspense fallback={null}>
-          {tab === 'image' && <PaintingPage />}
-          {tab === 'video' && <VideoPage initialPrompt={prompt} />}
-          {tab === 'speech' && <AudioPage />}
-          {tab === 'analyze' && <AnalyzePage />}
-        </Suspense>
-      </div>
-    </div>
+    <Tabs
+      className="optical-document-tabs gap-0"
+      value={tab}
+      onValueChange={(mode) => onTabChange(mode as CreateTab)}
+      activationMode="manual"
+      variant="underline">
+      <ToolWorkbench
+        title={t('nova_ui.nav.create')}
+        icon={Blend}
+        surface="create.view"
+        actions={
+          <TabsList aria-label={t('nova_ui.nav.create')}>
+            {CREATE_TABS.map((mode) => {
+              const Icon = tabIcons[mode]
+              return (
+                <TabsTrigger key={mode} value={mode}>
+                  <Icon size={15} aria-hidden />
+                  {mode === 'canvas'
+                    ? i18n.language.startsWith('zh')
+                      ? '创作画布'
+                      : 'Canvas'
+                    : t(`nova_ui.create.${mode}`)}
+                </TabsTrigger>
+              )
+            })}
+          </TabsList>
+        }>
+        <TabsContent value={tab}>
+          <Suspense fallback={null}>
+            {tab === 'canvas' && <StudioCanvas />}
+            {tab === 'image' && <PaintingPage />}
+            {tab === 'video' && <VideoPage initialPrompt={prompt} />}
+            {tab === 'speech' && <AudioPage />}
+            {tab === 'analyze' && <AnalyzePage />}
+          </Suspense>
+        </TabsContent>
+      </ToolWorkbench>
+    </Tabs>
   )
 }
 

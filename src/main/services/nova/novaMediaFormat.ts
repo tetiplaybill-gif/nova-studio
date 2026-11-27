@@ -13,7 +13,7 @@ const asStrings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
 const asNumber = (value: unknown): number | null => {
-  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
   return Number.isFinite(number) ? number : null
 }
 
@@ -75,7 +75,14 @@ export function parseCatalog(body: unknown): NovaMediaModel[] {
       name: typeof row.name === 'string' && row.name ? row.name : row.id,
       type,
       endpoints: asStrings(row.endpoints),
+      ...(typeof row.context_length === 'number' && Number.isSafeInteger(row.context_length) && row.context_length > 0
+        ? { contextWindow: row.context_length }
+        : {}),
+      ...(Array.isArray(row.supported_parameters) ? { supportsTools: row.supported_parameters.includes('tools') } : {}),
       inputModalities: asStrings(architecture.input_modalities),
+      ...(Array.isArray(architecture.output_modalities) && {
+        outputModalities: asStrings(architecture.output_modalities)
+      }),
       pricing: numericRecord(pricing),
       voices: asStrings(row.supported_voices),
       video: type === 'video' ? parseVideo(row, pricing) : null

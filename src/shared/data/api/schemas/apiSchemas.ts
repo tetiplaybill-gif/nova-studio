@@ -47,7 +47,7 @@ import type { ProviderSchemas } from './providers'
 import type { SearchSchemas } from './search'
 import type { SkillSchemas } from './skills'
 import type { TagSchemas } from './tags'
-import type { TopicSchemas } from './topics'
+import type { TopicFolderSchemas, TopicSchemas } from './topics'
 import type { TranslateSchemas } from './translate'
 
 /**
@@ -66,6 +66,7 @@ export type ApiSchemas = AssertValidSchemas<
   BrowserVisitSchemas &
     ApiGatewayPairedDeviceSchemas &
     TopicSchemas &
+    TopicFolderSchemas &
     MessageSchemas &
     ModelSchemas &
     ProviderSchemas &

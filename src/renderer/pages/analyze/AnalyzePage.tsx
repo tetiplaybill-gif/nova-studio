@@ -1,4 +1,4 @@
-import { Copy, ImagePlus, Loader2, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { ScanLine, Copy, ImagePlus, Loader2, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { type FC, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,6 +18,7 @@ import {
   SelectValue,
   Textarea
 } from '@cherrystudio/ui'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { byEndpoint, novaErrorText, useNovaCatalog } from '@renderer/hooks/useNovaMedia'
 import { ipcApi } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
@@ -73,99 +74,107 @@ const AnalyzePage: FC = () => {
   const ready = !!modelId && (text.trim() || images.length > 0) && items.length > 0
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-border-subtle border-b px-4 py-2.5">
-        <SegmentedControl
-          size="sm"
-          options={[
-            { value: 'extract', label: t('nova_media.analyze.tab.extract') },
-            { value: 'decide', label: t('nova_media.analyze.tab.decide') }
-          ]}
-          value={tab}
-          onValueChange={(next) => {
-            setTab(next)
-            setResult(null)
-          }}
-        />
-        <span className="text-muted-foreground text-xs">{t(`nova_media.analyze.${tab}_hint`)}</span>
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <aside className="flex w-[420px] shrink-0 flex-col border-border-subtle border-r">
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-            <ModelSelect models={catalog.models} loading={catalog.loading} value={modelId} onChange={setModelId} />
-            <div className="flex flex-col gap-1.5">
-              <span className="font-medium text-xs">{t('nova_media.analyze.input')}</span>
-              <Textarea.Input
-                value={text}
-                onValueChange={setText}
-                rows={7}
-                maxLength={200_000}
-                placeholder={t(`nova_media.analyze.${tab}_placeholder`)}
-                className="min-h-36 text-sm"
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                {images.map((image, index) => (
-                  <div
-                    key={index}
-                    className="group relative size-14 overflow-hidden rounded-md border border-border-subtle">
-                    <img src={image} alt="" className="size-full object-cover" />
-                    <button
-                      type="button"
-                      aria-label={t('common.delete')}
-                      onClick={() => setImages(images.filter((_, i) => i !== index))}
-                      className="absolute top-0.5 right-0.5 hidden size-5 items-center justify-center rounded bg-popover group-hover:flex">
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-                {images.length < 8 && (
-                  <Button variant="outline" size="sm" onClick={() => imageInput.current?.click()}>
-                    <ImagePlus className="size-3.5" />
-                    {t('nova_media.analyze.add_image')}
-                  </Button>
-                )}
-                <input
-                  ref={imageInput}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0]
-                    event.target.value = ''
-                    if (file) setImages([...images, await readAsDataUrl(file)])
-                  }}
+    <ToolWorkbench
+      title={t('nova_ui.create.analyze')}
+      icon={ScanLine}
+      surface="analyze.view"
+      actions={
+        <>
+          <SegmentedControl
+            size="sm"
+            options={[
+              { value: 'extract', label: t('nova_media.analyze.tab.extract') },
+              { value: 'decide', label: t('nova_media.analyze.tab.decide') }
+            ]}
+            value={tab}
+            onValueChange={(next) => {
+              setTab(next)
+              setResult(null)
+            }}
+          />
+          <span className="text-muted-foreground text-xs">{t(`nova_media.analyze.${tab}_hint`)}</span>
+        </>
+      }
+      inspector={{
+        title: t('nova_media.analyze.input'),
+        content: (
+          <>
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+              <ModelSelect models={catalog.models} loading={catalog.loading} value={modelId} onChange={setModelId} />
+              <div className="flex flex-col gap-1.5">
+                <span className="font-medium text-xs">{t('nova_media.analyze.input')}</span>
+                <Textarea.Input
+                  value={text}
+                  onValueChange={setText}
+                  rows={7}
+                  maxLength={200_000}
+                  placeholder={t(`nova_media.analyze.${tab}_placeholder`)}
+                  className="min-h-36 text-sm"
                 />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {images.map((image, index) => (
+                    <div
+                      key={index}
+                      className="group relative size-14 overflow-hidden rounded-md border border-border-subtle">
+                      <img src={image} alt="" className="size-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label={t('common.delete')}
+                        onClick={() => setImages(images.filter((_, i) => i !== index))}
+                        className="absolute top-0.5 right-0.5 hidden size-5 items-center justify-center rounded bg-popover group-hover:flex">
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {images.length < 8 && (
+                    <Button variant="outline" size="sm" onClick={() => imageInput.current?.click()}>
+                      <ImagePlus className="size-3.5" />
+                      {t('nova_media.analyze.add_image')}
+                    </Button>
+                  )}
+                  <input
+                    ref={imageInput}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) setImages([...images, await readAsDataUrl(file)])
+                    }}
+                  />
+                </div>
               </div>
+              {tab === 'extract' ? (
+                <FieldList fields={fields} onChange={setFields} />
+              ) : (
+                <QuestionList questions={questions} onChange={setQuestions} />
+              )}
             </div>
-            {tab === 'extract' ? (
-              <FieldList fields={fields} onChange={setFields} />
-            ) : (
-              <QuestionList questions={questions} onChange={setQuestions} />
-            )}
-          </div>
-          <div className="border-border-subtle border-t p-4">
-            <Button
-              variant="emphasis"
-              size="lg"
-              className="w-full"
-              disabled={!ready || busy}
-              onClick={() => void run()}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-              {t(`nova_media.analyze.run_${tab}`)}
-            </Button>
-          </div>
-        </aside>
-        <main className="min-w-0 flex-1 overflow-y-auto p-4">
-          {!result || result.tab !== tab ? (
-            <div className="flex h-full items-center justify-center">
-              <EmptyState title={t('nova_media.analyze.empty')} description={t(`nova_media.analyze.${tab}_empty`)} />
+            <div className="border-border-subtle border-t p-4">
+              <Button
+                variant="emphasis"
+                size="lg"
+                className="w-full"
+                disabled={!ready || busy}
+                onClick={() => void run()}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+                {t(`nova_media.analyze.run_${tab}`)}
+              </Button>
             </div>
-          ) : (
-            <Results answers={result.answers} raw={result.raw} image={images[0]} />
-          )}
-        </main>
-      </div>
-    </div>
+          </>
+        )
+      }}>
+      <section className="optical-scroll h-full">
+        {!result || result.tab !== tab ? (
+          <div className="flex h-full items-center justify-center">
+            <EmptyState title={t('nova_media.analyze.empty')} description={t(`nova_media.analyze.${tab}_empty`)} />
+          </div>
+        ) : (
+          <Results answers={result.answers} raw={result.raw} image={images[0]} />
+        )}
+      </section>
+    </ToolWorkbench>
   )
 }
 

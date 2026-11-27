@@ -542,6 +542,35 @@ describe('ChatContent', () => {
     })
   })
 
+  it('centers the real composer with the greeting only for a confirmed empty topic', () => {
+    const base = {
+      uiMessages: [] as CherryUIMessage[],
+      siblingsMap: {},
+      isLoading: false,
+      isStale: false,
+      refresh: vi.fn().mockResolvedValue([]),
+      activeNodeId: null,
+      loadOlder: vi.fn(),
+      hasOlder: false,
+      mutate: vi.fn().mockResolvedValue(undefined)
+    }
+    mockUseTopicMessages.mockReturnValue(base)
+    const view = render(<ChatContent topic={topic} />)
+    const frame = screen.getByTestId('composer-dock-frame')
+    const input = screen.getByTestId('chat-home-composer')
+    expect(frame).toHaveAttribute('data-placement', 'home')
+    expect(screen.getByTestId('composer-dock-composer')).toContainElement(screen.getByTestId('conversation-greeting'))
+    expect(input).toBeEnabled()
+    mockUseTopicMessages.mockReturnValue({ ...base, uiMessages: [createUiMessage('one', 'user')] })
+    view.rerender(<ChatContent topic={topic} />)
+    expect(frame).toHaveAttribute('data-placement', 'docked')
+    expect(screen.queryByTestId('conversation-greeting')).toBeNull()
+    expect(screen.getByRole('button', { name: 'send' })).toBe(input)
+    mockUseTopicMessages.mockReturnValue({ ...base, isStale: true })
+    view.rerender(<ChatContent topic={topic} />)
+    expect(frame).toHaveAttribute('data-placement', 'docked')
+  })
+
   it('keeps the composer visible while topic history is loading', () => {
     mockUseTopicMessages.mockReturnValue({
       uiMessages: [createUiMessage('stale-user', 'user'), createUiMessage('stale-assistant', 'assistant')],

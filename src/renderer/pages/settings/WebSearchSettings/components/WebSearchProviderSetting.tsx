@@ -45,6 +45,7 @@ import type {
   WebSearchProviderOverride,
   WebSearchProviderOverrides
 } from '@shared/data/preference/preferenceTypes'
+import { novaOnlyProviders } from '@shared/data/presets/nova'
 
 import { useWebSearchPersist } from '../hooks/useWebSearchPersist'
 import { useWebSearchProviderCheck } from '../hooks/useWebSearchProviderCheck'
@@ -169,7 +170,7 @@ export const WebSearchProviderSetting: FC<Props> = ({
   const apiKeyWebsite = getWebSearchProviderApiKeyWebsite(provider.id)
   const officialWebsite = getWebSearchProviderOfficialWebsite(provider.id)
   const usesLlmProviderApiKey = provider.id === 'zhipu'
-  const syncsLlmProviderApiKey = provider.id === 'deepseek'
+  const syncsLlmProviderApiKey = provider.id === 'deepseek' && !novaOnlyProviders.enabled
   const { data: llmProviderApiKeyEntries } = useQuery('/providers/:providerId/api-keys', {
     params: { providerId: provider.id },
     query: { enabled: true },

@@ -29,11 +29,17 @@ export const ALLOWED_ROUTE_PREFIXES = [
   '/launchpad'
 ]
 
+// Top-level workbench aliases redirect inside the renderer. They have no child routes.
+const WORKSPACE_ALIASES = new Set(['/home', '/chat', '/studio', '/voice', '/plugins'])
+
 export const isAllowedRoute = (path: string): boolean => {
   // Match on the pathname only: routes may carry search params (e.g. the
   // feedback agent route `/app/agents?intent=feedback&sessionId=…`).
   const pathname = path.split('?')[0].split('#')[0]
-  return ALLOWED_ROUTE_PREFIXES.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+  return (
+    WORKSPACE_ALIASES.has(pathname) ||
+    ALLOWED_ROUTE_PREFIXES.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+  )
 }
 
 let nextNavigationRequestId = 0

@@ -2,9 +2,16 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { setupTestDatabase } from '@test-helpers/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { application } from '@application'
+import { userProviderTable } from '@data/db/schemas/userProvider'
+import '@data/services/ProviderRegistryService'
+import { NOVA_KEY_LABEL, NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
+
 vi.mock('electron', () => ({ safeStorage: { isEncryptionAvailable: () => false } }))
+vi.mock('@main/utils/appEdition', () => ({ getAppEdition: () => 'global' }))
 
 import { NOVA_ORIGIN, NovaAccountService, type SecretBox } from '../NovaAccountService'
 
@@ -170,7 +177,7 @@ describe('NovaAccountService', () => {
     await nova.signIn('buyer@example.com', 'secret', '')
 
     expect(await nova.createKey()).toEqual({ ok: true, key: 'sk-nova-first' })
-    expect(site.seen.at(-1)?.body).toEqual({ name: 'NOVA Studio · Wangs MacX' })
+    expect(site.seen.at(-1)?.body).toEqual({ name: 'NOVA Studio · Wangs MacX', client: 'nova-studio' })
     expect(await nova.createKey()).toEqual({ ok: true, key: 'sk-nova-second' })
     expect(site.seen.at(-1)).toMatchObject({ method: 'DELETE', path: `/api/platform/keys/${KEY_ID}` })
   })
@@ -213,6 +220,72 @@ describe('NovaAccountService', () => {
     expect(keyRead.headers.Cookie).toBeUndefined()
     // A revoked key is reported, not mistaken for a zero balance on a working key.
     expect((await nova.summary())?.keyActive).toBe(false)
+  })
+
+  it('clears only this device’s Studio credential after another device takes over', async () => {
+    const site = fakeSite({
+      ...signInRoutes(),
+      'GET /v1/key': [{ status: 401, body: { error: { code: 'studio_session_inactive' } } }]
+    })
+    const retireApiKey = vi.fn()
+    const nova = new NovaAccountService({
+      fetch: site.fetch,
+      secretBox: reversibleBox,
+      storagePath: () => storagePath,
+      apiKey: () => 'sk-nova-old-device',
+      retireApiKey
+    })
+    await nova.signIn('buyer@example.com', 'secret', '')
+
+    expect(await nova.summary()).toBeNull()
+    expect(retireApiKey).toHaveBeenCalledExactlyOnceWith('sk-nova-old-device')
+    expect(await nova.status()).toEqual({ signedIn: false, studioSessionInactive: true })
+    expect(await nova.createKey()).toEqual({ ok: false, error: 'signed_out' })
+    expect(site.seen.some((request) => request.path === '/api/platform/keys')).toBe(false)
+  })
+
+  it('reports a failed balance read when the response has no usable balance', async () => {
+    const site = fakeSite({ ...signInRoutes(), 'GET /v1/key': [{ body: { data: {} } }] })
+    const nova = service(site.fetch)
+    await nova.signIn('buyer@example.com', 'secret', '')
+
+    await expect(nova.summary()).rejects.toThrow('NOVA key response did not contain a balance')
+  })
+
+  describe('local provider key selection', () => {
+    const database = setupTestDatabase()
+
+    it('reads the signed-in customer’s wallet with the newest enabled Studio key even with manual keys present', async () => {
+      vi.mocked(application.getPath).mockImplementation((key: string, filename?: string) => {
+        if (key === 'feature.provider_registry.data' && filename) {
+          return path.resolve('packages/provider-registry/data', filename)
+        }
+        return filename ? `/mock/${key}/${filename}` : `/mock/${key}`
+      })
+      await database.db.insert(userProviderTable).values({
+        providerId: NOVA_PROVIDER_ID,
+        presetProviderId: NOVA_PROVIDER_ID,
+        name: 'NOVA',
+        orderKey: 'a0',
+        isEnabled: true,
+        apiKeys: [
+          { id: 'manual', key: 'sk-nova-other-account', label: 'Manual', isEnabled: true },
+          { id: 'studio-old', key: 'sk-nova-old-studio', label: NOVA_KEY_LABEL, isEnabled: true },
+          { id: 'studio-current', key: 'sk-nova-current-studio', label: NOVA_KEY_LABEL, isEnabled: true },
+          { id: 'studio-disabled', key: 'sk-nova-disabled-studio', label: NOVA_KEY_LABEL, isEnabled: false }
+        ]
+      })
+      const site = fakeSite({ ...signInRoutes(), 'GET /v1/key': [{ body: { data: { balance: 47.2 } } }] })
+      const nova = new NovaAccountService({
+        fetch: site.fetch,
+        storagePath: () => storagePath,
+        secretBox: reversibleBox
+      })
+      await nova.signIn('buyer@example.com', 'secret', '')
+
+      await expect(nova.summary()).resolves.toMatchObject({ balanceUsd: 47.2, keyActive: true })
+      expect(site.seen.at(-1)?.headers.Authorization).toBe('Bearer sk-nova-current-studio')
+    })
   })
 
   it('restores the saved account after a restart and keeps it when the website session lapses', async () => {

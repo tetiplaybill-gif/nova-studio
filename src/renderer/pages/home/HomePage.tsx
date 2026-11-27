@@ -1,5 +1,5 @@
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import type { FC, HTMLAttributes } from 'react'
+import type { FC } from 'react'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -43,7 +43,6 @@ import type { Topic } from '@renderer/types/topic'
 import { getTopicAssistantDisplayGroupId } from '@renderer/utils/chat/topicsHelpers'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
-import { cn } from '@renderer/utils/style'
 import { isDataApiNotFoundError } from '@shared/data/api/errors'
 
 import Chat from './Chat'
@@ -779,53 +778,30 @@ const HomePage: FC = () => {
         activeTopicId={activeTopic?.id}
         activeTopicSource={activeTopicSource}
       />
-      <Container id="home-page">
-        <ContentContainer $detached={isWindowFrame}>
-          <Chat
-            activeTopic={visibleTopic}
-            topicPending={isActiveTopicLoading}
-            centerSurface={centerSurface}
-            pane={pane}
-            paneOpen={shellPaneOpen}
-            panePosition="left"
-            onPaneCollapse={() => setShellPaneOpenManually(false)}
-            onPaneAutoCollapseChange={handlePaneAutoCollapseChange}
-            paneManualToggle={paneManualToggle}
-            onNewTopic={handleCreateEmptyTopic}
-            onCreateEmptyTopic={handleCreateEmptyTopic}
-            showResourceListControls
-            sidebarOpen={shellPaneOpen}
-            onSidebarToggle={toggleShellPane}
-            locateMessageId={locateMessageId}
-            locateToEnd={locateToEnd}
-            onLocateMessageHandled={handleLocateMessageHandled}
-            resourcePaneCount={topicResourcePaneCount}
-          />
-        </ContentContainer>
-        {assistantPickerDialog}
-      </Container>
+      <section id="home-page" aria-label={tabTitle} className="prism-session-route">
+        <Chat
+          activeTopic={visibleTopic}
+          topicPending={isActiveTopicLoading}
+          centerSurface={centerSurface}
+          pane={pane}
+          paneOpen={shellPaneOpen}
+          panePosition="left"
+          onPaneCollapse={() => setShellPaneOpenManually(false)}
+          onPaneAutoCollapseChange={handlePaneAutoCollapseChange}
+          paneManualToggle={paneManualToggle}
+          onNewTopic={handleCreateEmptyTopic}
+          onCreateEmptyTopic={handleCreateEmptyTopic}
+          showResourceListControls
+          sidebarOpen={shellPaneOpen}
+          onSidebarToggle={toggleShellPane}
+          locateMessageId={locateMessageId}
+          locateToEnd={locateToEnd}
+          onLocateMessageHandled={handleLocateMessageHandled}
+          resourcePaneCount={topicResourcePaneCount}
+        />
+      </section>
+      {assistantPickerDialog}
     </TopicRightPane.Scope>
-  )
-}
-
-function Container({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('relative flex max-w-[100vw] flex-1 flex-col overflow-hidden', className)} {...props} />
-}
-
-function ContentContainer({
-  $detached,
-  className,
-  ...props
-}: HTMLAttributes<HTMLDivElement> & { $detached?: boolean }) {
-  return (
-    <div
-      className={cn(
-        'flex min-h-0 flex-1 overflow-hidden',
-        $detached ? 'max-w-[100vw]' : 'max-w-[calc(100vw_-_12px)]',
-        className
-      )}
-      {...props}
-    />
   )
 }
 

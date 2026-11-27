@@ -108,25 +108,27 @@ const QuickAssistantSettings: FC = () => {
 
   return (
     <SettingsContentColumn theme={theme}>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.quickAssistant.title')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.quickAssistant.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-quick-assistant-enable-quick-assistant" className="scroll-mt-6">
-          <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span>{t('settings.quickAssistant.enable_quick_assistant')}</span>
-            <InfoTooltip
-              content={t('settings.quickAssistant.use_shortcut_to_show')}
-              placement="right"
-              iconProps={{ className: 'cursor-pointer' }}
-            />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-quick-assistant-enable-quick-assistant"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span>{t('settings.quickAssistant.enable_quick_assistant')}</span>
+              <InfoTooltip
+                content={t('settings.quickAssistant.use_shortcut_to_show')}
+                placement="right"
+                iconProps={{ className: 'cursor-pointer' }}
+              />
+            </SettingRowTitle>
+          }>
           <Switch checked={enableQuickAssistant} onCheckedChange={handleEnableQuickAssistant} />
         </SettingRow>
         {enableQuickAssistant && (
           <>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.quickAssistant.click_tray_to_show')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.quickAssistant.click_tray_to_show')}</SettingRowTitle>}>
               <Switch checked={clickTrayToShowQuickAssistant} onCheckedChange={handleClickTrayToShowQuickAssistant} />
             </SettingRow>
           </>
@@ -134,21 +136,27 @@ const QuickAssistantSettings: FC = () => {
         {enableQuickAssistant && (
           <>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.quickAssistant.read_clipboard_at_startup')}</SettingRowTitle>
+            <SettingRow
+              label={<SettingRowTitle>{t('settings.quickAssistant.read_clipboard_at_startup')}</SettingRowTitle>}>
               <Switch checked={readClipboardAtStartup} onCheckedChange={handleClickReadClipboardAtStartup} />
             </SettingRow>
           </>
         )}
       </SettingGroup>
       {enableQuickAssistant && (
-        <SettingGroup theme={theme}>
-          <SettingTitle>{t('settings.models.quick_assistant_response_settings')}</SettingTitle>
+        <SettingGroup
+          theme={theme}
+          heading={<SettingTitle>{t('settings.models.quick_assistant_response_settings')}</SettingTitle>}>
           <SettingDivider />
-          <SettingRow role="group" aria-labelledby={usageMethodTitleId} className="min-h-8.5 gap-3">
-            <SettingRowTitle id={usageMethodTitleId}>
-              {t('settings.models.quick_assistant_usage_method')}
-            </SettingRowTitle>
+          <SettingRow
+            role="group"
+            aria-labelledby={usageMethodTitleId}
+            className="min-h-8.5 gap-3"
+            label={
+              <SettingRowTitle id={usageMethodTitleId}>
+                {t('settings.models.quick_assistant_usage_method')}
+              </SettingRowTitle>
+            }>
             <SegmentedControl<'assistant' | 'model'>
               aria-label={t('settings.models.quick_assistant_usage_method')}
               size="sm"
@@ -165,21 +173,26 @@ const QuickAssistantSettings: FC = () => {
             />
           </SettingRow>
           <SettingDivider />
-          <SettingRow role="group" aria-labelledby={configurationTitleId} className="min-h-8.5 flex-nowrap gap-3">
-            <SettingRowTitle id={configurationTitleId} className={isAssistantMode ? 'gap-2.5' : undefined}>
-              {t(
-                isAssistantMode
-                  ? 'settings.models.quick_assistant_selection'
-                  : 'settings.models.default_assistant_model'
-              )}
-              {isAssistantMode && (
-                <InfoTooltip
-                  content={t('selection.settings.user_modal.model.tooltip')}
-                  showArrow
-                  iconProps={{ className: 'cursor-pointer' }}
-                />
-              )}
-            </SettingRowTitle>
+          <SettingRow
+            role="group"
+            aria-labelledby={configurationTitleId}
+            className="min-h-8.5 flex-nowrap gap-3"
+            label={
+              <SettingRowTitle id={configurationTitleId} className={isAssistantMode ? 'gap-2.5' : undefined}>
+                {t(
+                  isAssistantMode
+                    ? 'settings.models.quick_assistant_selection'
+                    : 'settings.models.default_assistant_model'
+                )}
+                {isAssistantMode && (
+                  <InfoTooltip
+                    content={t('selection.settings.user_modal.model.tooltip')}
+                    showArrow
+                    iconProps={{ className: 'cursor-pointer' }}
+                  />
+                )}
+              </SettingRowTitle>
+            }>
             {isAssistantMode ? (
               selectedAssistant ? (
                 <RowFlex className="items-center">

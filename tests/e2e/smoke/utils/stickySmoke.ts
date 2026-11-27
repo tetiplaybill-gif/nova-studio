@@ -33,12 +33,13 @@ export async function prepareStickyShell(page: Page) {
   await waitForStickyShell(page)
 }
 
+const WORKSPACE_SURFACES = '.obs-home, [data-ui~="chat.view"], [data-ui~="agent.view"], [data-ui~="notes.view"]'
+
 export async function waitForStickyShell(page: Page) {
   await expect(
     page
-      .locator(
-        '[data-ui~="chat.view"], [data-ui~="agent.view"], [data-ui~="notes.view"], [data-onboarding-language-select]'
-      )
+      .locator(WORKSPACE_SURFACES + ', [data-onboarding-language-select]')
+      .filter({ visible: true })
       .first()
   ).toBeVisible({ timeout: 60_000 })
   await expect
@@ -46,10 +47,7 @@ export async function waitForStickyShell(page: Page) {
       async () => {
         const skip = page.getByRole('button', { name: /Set up later|稍后设置/ })
         if (await skip.isVisible()) await skip.evaluate((el: HTMLElement) => el.click())
-        return await page
-          .locator('[data-ui~="chat.view"], [data-ui~="agent.view"], [data-ui~="notes.view"]')
-          .first()
-          .isVisible()
+        return await page.locator(WORKSPACE_SURFACES).filter({ visible: true }).first().isVisible()
       },
       { timeout: 30_000 }
     )

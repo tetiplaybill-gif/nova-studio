@@ -1,3 +1,4 @@
+import { BookOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@cherrystudio/ui'
@@ -14,9 +15,10 @@ const KnowledgePageEmptyStateSection = () => {
   const { openCreateBaseDialog } = useKnowledgePage()
 
   return (
-    <main data-ui="knowledge.view" className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <main data-ui="knowledge.empty" data-prism-empty="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <EmptyState
-        illustration="book"
+        className="prism-library-empty"
+        icon={BookOpen}
         title={t('knowledge.empty')}
         description={t('knowledge.empty_description')}
         actionLabel={t('knowledge.empty_action')}

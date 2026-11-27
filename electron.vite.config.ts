@@ -18,6 +18,7 @@ import pkg from './package.json'
 import { buildFlatContractCss } from './packages/ui/scripts/build-theme-css'
 import { chunkExportGuardPlugin } from './scripts/checkChunkExports'
 import { claudeCodeBinaryManifest } from './scripts/claudeCodeBinaryManifest'
+import { reactArtifactAssets } from './scripts/reactArtifactAssets'
 import { uiContractPlugin } from './scripts/uiContract/vitePlugin'
 import { APP_EDITIONS, type AppEdition } from './src/shared/types/appEdition'
 import { parseReleaseHistory, validateCurrentReleaseHistory } from './src/shared/utils/releaseNotes'
@@ -290,6 +291,7 @@ export default defineConfig({
       __APP_RELEASE_VERSION__: JSON.stringify(pkg.version)
     },
     plugins: [
+      reactArtifactAssets(),
       uiContractPlugin(),
       tanstackRouter({
         target: 'react',

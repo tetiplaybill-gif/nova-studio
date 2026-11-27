@@ -37,10 +37,13 @@ const CompressionSettings = () => {
 
   return (
     <>
-      <SettingRow className={settingRowClassName}>
-        <SettingRowTitle className={settingLabelClassName}>
-          {t('settings.tool.websearch.compression.method.label')}
-        </SettingRowTitle>
+      <SettingRow
+        className={settingRowClassName}
+        label={
+          <SettingRowTitle className={settingLabelClassName}>
+            {t('settings.tool.websearch.compression.method.label')}
+          </SettingRowTitle>
+        }>
         <SegmentedControl<CompressionMethod>
           size="sm"
           className="h-8 shrink-0 [&_[role=radio]]:h-6.5"

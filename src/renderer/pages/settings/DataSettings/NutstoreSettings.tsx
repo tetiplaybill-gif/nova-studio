@@ -214,13 +214,14 @@ const NutstoreSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.nutstore.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.nutstore.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>
-          {isLogin ? t('settings.data.nutstore.isLogin') : t('settings.data.nutstore.notLogin')}
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle>
+            {isLogin ? t('settings.data.nutstore.isLogin') : t('settings.data.nutstore.notLogin')}
+          </SettingRowTitle>
+        }>
         {isLogin ? (
           <RowFlex className="items-center justify-between gap-1.25">
             <Button
@@ -249,13 +250,11 @@ const NutstoreSettings: FC = () => {
       <SettingDivider />
       {isLogin && (
         <>
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.nutstore.username')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.nutstore.username')}</SettingRowTitle>}>
             <span className="text-foreground-tertiary">{nutstoreUsername}</span>
           </SettingRow>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.nutstore.path.label')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.nutstore.path.label')}</SettingRowTitle>}>
             <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
               <Input
                 placeholder={t('settings.data.nutstore.path.placeholder')}
@@ -271,8 +270,7 @@ const NutstoreSettings: FC = () => {
             </RowFlex>
           </SettingRow>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>}>
             <RowFlex className="flex-wrap items-center justify-end gap-2">
               <Button onClick={showBackupModal} disabled={backuping} variant="outline">
                 {t('settings.data.nutstore.backup.button')}
@@ -283,8 +281,7 @@ const NutstoreSettings: FC = () => {
             </RowFlex>
           </SettingRow>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.webdav.autoSync.label')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.autoSync.label')}</SettingRowTitle>}>
             <Selector
               size={14}
               value={nutstoreSyncInterval}
@@ -306,15 +303,13 @@ const NutstoreSettings: FC = () => {
           {nutstoreAutoSync && nutstoreSyncInterval > 0 && (
             <>
               <SettingDivider />
-              <SettingRow>
-                <SettingRowTitle>{t('settings.data.webdav.syncStatus')}</SettingRowTitle>
+              <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.syncStatus')}</SettingRowTitle>}>
                 {renderSyncStatus()}
               </SettingRow>
             </>
           )}
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.webdav.maxBackups')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.maxBackups')}</SettingRowTitle>}>
             <Selector
               size={14}
               value={nutstoreMaxBackups}
@@ -332,11 +327,13 @@ const NutstoreSettings: FC = () => {
             />
           </SettingRow>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle className="flex items-center gap-1.5">
-              {t('settings.data.backup.skip_file_data_title')}{' '}
-              <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
-            </SettingRowTitle>
+          <SettingRow
+            label={
+              <SettingRowTitle className="flex items-center gap-1.5">
+                {t('settings.data.backup.skip_file_data_title')}{' '}
+                <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
+              </SettingRowTitle>
+            }>
             <Switch
               checked={nutstoreSkipBackupFile}
               onCheckedChange={(value) => void setNutstoreSkipBackupFile(value)}

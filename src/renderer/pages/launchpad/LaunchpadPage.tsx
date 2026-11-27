@@ -1,9 +1,9 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import { useNavigate } from '@tanstack/react-router'
+import { LayoutGrid } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { ScrollArea } from '@cherrystudio/ui'
 import { Sortable } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
 import agentsIcon from '@renderer/assets/images/apps/launchpad-agents.svg'
@@ -24,6 +24,7 @@ import { SidebarIcon } from '@renderer/components/app/sidebarIcons'
 import { CommandContextMenu, type CommandContextMenuExtraItem } from '@renderer/components/command'
 import SidebarShortcutIcon from '@renderer/components/icons/SidebarShortcutIcon'
 import App from '@renderer/components/MiniApp/MiniApp'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { useLaunchpadAppOrder } from '@renderer/hooks/useLaunchpadAppOrder'
 import { useMiniApps } from '@renderer/hooks/useMiniApps'
 import { useSidebarShortcuts } from '@renderer/hooks/useSidebarShortcuts'
@@ -34,10 +35,10 @@ import type { SidebarAppId } from '@renderer/utils/sidebar'
 import { createSidebarShortcutTarget, getSidebarMenuPath, SIDEBAR_SHORTCUT_PROVIDER_IDS } from '@renderer/utils/sidebar'
 import type { MiniApp as MiniAppType } from '@shared/data/types/miniApp'
 
-const LAUNCHPAD_GRID_CLASS = 'grid grid-cols-6 justify-items-center gap-2 px-2'
-const LAUNCHPAD_ITEM_CLASS = 'mx-auto w-[92px]'
+const LAUNCHPAD_GRID_CLASS = 'prism-app-directory'
+const LAUNCHPAD_ITEM_CLASS = 'prism-app-tile'
 const APP_ICON_SURFACE_CLASS =
-  'relative flex size-14 items-center justify-center overflow-hidden rounded-[50%] [corner-shape:squircle] bg-muted group-focus-visible:inset-ring-2 group-focus-visible:inset-ring-ring'
+  'relative flex size-10 items-center justify-center overflow-hidden rounded-[9px] bg-muted group-focus-visible:inset-ring-2 group-focus-visible:inset-ring-ring'
 const APP_ICON_FRAME_CLASS =
   'relative flex size-full shrink-0 items-center justify-center overflow-hidden rounded-[inherit] [corner-shape:inherit] [color-scheme:light] dark:[color-scheme:dark] select-none'
 const APP_ICON_CLASS = 'size-full object-contain'
@@ -261,8 +262,8 @@ export default function LaunchpadPage() {
         type="button"
         data-dnd-row-control
         onClick={() => openLaunchpadItem(item.id)}
-        className={`${LAUNCHPAD_ITEM_CLASS} group flex cursor-pointer flex-col items-center gap-1 rounded-2xl px-1 py-2 text-center outline-none transition-transform duration-200 hover:scale-105 focus-visible:scale-105 active:scale-95`}>
-        <span className="relative flex size-14 items-center justify-center">
+        className={`${LAUNCHPAD_ITEM_CLASS} group flex cursor-pointer items-center gap-3 outline-none`}>
+        <span className="relative flex size-10 shrink-0 items-center justify-center">
           <span className={APP_ICON_SURFACE_CLASS}>
             <span className={APP_ICON_FRAME_CLASS}>
               {item.iconSrc ? (
@@ -273,7 +274,7 @@ export default function LaunchpadPage() {
             </span>
           </span>
         </span>
-        <span className="w-full overflow-hidden text-ellipsis whitespace-nowrap text-[12px] text-foreground">
+        <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-[13px] text-foreground">
           {item.text}
         </span>
       </button>
@@ -302,51 +303,49 @@ export default function LaunchpadPage() {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-180 flex-col gap-5 py-12.5">
-          <section className="flex flex-col gap-2">
-            <h2 className="m-0 px-9 py-0 font-semibold text-[14px] text-foreground opacity-80">
-              {t('launchpad.apps')}
-            </h2>
-            <div className={LAUNCHPAD_GRID_CLASS}>
-              <Sortable
-                items={appMenuItems}
-                itemKey="id"
-                layout="grid"
-                listStyle={SORTABLE_CONTENTS_STYLE}
-                onDragStart={handleSortableDragStart}
-                onDragEnd={handleSortableDragSettled}
-                onDragCancel={handleSortableDragSettled}
-                onSortEnd={handleAppsSortEnd}
-                renderItem={(item) => renderAppMenuItem(item)}
-              />
-            </div>
-          </section>
-
-          {launchpadMiniAppsVisible && (
-            <section className="flex flex-col gap-2">
-              <h2 className="m-0 px-9 py-0 font-semibold text-[14px] text-foreground opacity-80">
-                {t('launchpad.miniApps')}
-              </h2>
-              <div className={LAUNCHPAD_GRID_CLASS}>
-                <Sortable
-                  items={orderedMiniApps}
-                  itemKey="appId"
-                  layout="grid"
-                  listStyle={SORTABLE_CONTENTS_STYLE}
-                  onDragStart={handleSortableDragStart}
-                  onDragEnd={handleSortableDragSettled}
-                  onDragCancel={handleSortableDragSettled}
-                  onSortEnd={handleMiniAppsSortEnd}
-                  renderItem={(app) => renderMiniAppItem(app)}
-                />
-              </div>
-            </section>
-          )}
+    <ToolWorkbench
+      surface="launchpad.view"
+      title={t('launchpad.apps')}
+      icon={LayoutGrid}
+      inspector={
+        launchpadMiniAppsVisible
+          ? {
+              title: t('launchpad.miniApps'),
+              placement: 'start',
+              content: (
+                <div className="optical-launch-pins">
+                  <Sortable
+                    items={orderedMiniApps}
+                    itemKey="appId"
+                    layout="grid"
+                    listStyle={SORTABLE_CONTENTS_STYLE}
+                    onDragStart={handleSortableDragStart}
+                    onDragEnd={handleSortableDragSettled}
+                    onDragCancel={handleSortableDragSettled}
+                    onSortEnd={handleMiniAppsSortEnd}
+                    renderItem={(app) => renderMiniAppItem(app)}
+                  />
+                </div>
+              )
+            }
+          : undefined
+      }>
+      <div className="optical-scroll">
+        <div className={LAUNCHPAD_GRID_CLASS}>
+          <Sortable
+            items={appMenuItems}
+            itemKey="id"
+            layout="grid"
+            listStyle={SORTABLE_CONTENTS_STYLE}
+            onDragStart={handleSortableDragStart}
+            onDragEnd={handleSortableDragSettled}
+            onDragCancel={handleSortableDragSettled}
+            onSortEnd={handleAppsSortEnd}
+            renderItem={(item) => renderAppMenuItem(item)}
+          />
         </div>
-      </ScrollArea>
-    </div>
+      </div>
+    </ToolWorkbench>
   )
 }
 

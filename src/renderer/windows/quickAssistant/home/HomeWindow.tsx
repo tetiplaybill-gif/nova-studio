@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Separator } from '@cherrystudio/ui'
+import '@renderer/assets/styles/utilityWorkbench.css'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import { toMessageListItem } from '@renderer/components/chat/messages/utils/messageListItem'
@@ -533,109 +533,82 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
     [route, isLoading, handleEsc, setIsPinned, isPinned]
   )
 
-  switch (route) {
-    case 'chat':
-    case 'summary':
-    case 'explanation':
-      return (
-        <div data-ui="quick-assistant.view" className={containerClassName(draggable)} style={{ backgroundColor }}>
-          {route === 'chat' && (currentAssistant || currentModel) && (
-            <>
-              <InputBar
-                text={userInputText}
-                model={currentModel}
-                placeholder={inputPlaceholder}
-                loading={isLoading}
-                inputRef={inputRef}
-                dictationTargetId={dictationTargetId}
-                handleKeyDown={handleKeyDown}
-                handleChange={handleChange}
-              />
-              <Separator className="my-2.5" />
-            </>
-          )}
-          {['summary', 'explanation'].includes(route) && (
-            <div className="mt-2.5">
-              <ClipboardPreview clipboardText={clipboardText} clearClipboard={clearClipboard} t={t} />
-            </div>
-          )}
-          <Suspense fallback={<LazyBranchFallback />}>
-            <ChatWindow
-              route={route}
-              assistant={currentAssistant ?? null}
-              isOutputted={isOutputted}
-              messages={messageItems}
-              partsByMessageId={partsByMessageId}
-            />
-          </Suspense>
-          {flowError && (
-            <div className="mb-3 rounded border border-error-border bg-error-subtle px-3 py-2 text-[13px] break-all text-error-subtle-foreground">
-              {flowError}
-            </div>
-          )}
-
-          <Separator className="my-2.5" />
-          <Footer
-            key="footer"
-            {...baseFooterProps}
-            onCopy={handleCopy}
-            onReadAloud={lastCompletedVoiceMessage ? handleReadAloud : undefined}
-          />
-        </div>
-      )
-
-    case 'translate':
-      return (
-        <div data-ui="quick-assistant.view" className={containerClassName(draggable)} style={{ backgroundColor }}>
-          <Suspense fallback={<LazyBranchFallback />}>
-            <TranslateWindow text={requestText} />
-          </Suspense>
-          <Separator className="my-2.5" />
-          <Footer key="footer" {...baseFooterProps} />
-        </div>
-      )
-
-    default:
-      return (
-        <div data-ui="quick-assistant.view" className={containerClassName(draggable)} style={{ backgroundColor }}>
-          {(currentAssistant || currentModel) && (
-            <InputBar
-              text={userInputText}
-              model={currentModel}
-              placeholder={inputPlaceholder}
-              loading={isLoading}
-              inputRef={inputRef}
-              dictationTargetId={dictationTargetId}
-              handleKeyDown={handleKeyDown}
-              handleChange={handleChange}
-            />
-          )}
-          <Separator className="my-2.5" />
-          <ClipboardPreview clipboardText={clipboardText} clearClipboard={clearClipboard} t={t} />
-          <main className="flex flex-1 flex-col overflow-hidden">
+  const isTranscript = route === 'chat' || route === 'summary' || route === 'explanation'
+  const command = (currentAssistant || currentModel) && (
+    <InputBar
+      text={userInputText}
+      model={currentModel}
+      placeholder={inputPlaceholder}
+      loading={isLoading}
+      inputRef={inputRef}
+      dictationTargetId={dictationTargetId}
+      handleKeyDown={handleKeyDown}
+      handleChange={handleChange}
+    />
+  )
+  const clipboard = <ClipboardPreview clipboardText={clipboardText} clearClipboard={clearClipboard} t={t} />
+  return (
+    <section
+      data-ui="quick-assistant.view"
+      data-mode={route}
+      className={containerClassName(draggable)}
+      style={{ backgroundColor }}>
+      <header className="prism-quick-command">
+        <h1>{route === 'home' ? t('settings.quickAssistant.title') : t('quickAssistant.feature.' + route)}</h1>
+        {route === 'home' && command}
+      </header>
+      <main className="prism-quick-stage">
+        {route === 'home' ? (
+          <>
+            {clipboard}
             <FeatureMenus
               setRoute={setRoute}
               onSendMessage={handleSendMessage}
               text={requestText}
               ref={featureMenusRef}
             />
-          </main>
-          <Separator className="my-2.5" />
-          <Footer
-            key="footer"
-            {...baseFooterProps}
-            canUseBackspace={userInputText.length > 0 || clipboardText.length === 0}
-            clearClipboard={clearClipboard}
-          />
-        </div>
-      )
-  }
+          </>
+        ) : route === 'translate' ? (
+          <Suspense fallback={<LazyBranchFallback />}>
+            <TranslateWindow text={requestText} />
+          </Suspense>
+        ) : (
+          <>
+            {(route === 'summary' || route === 'explanation') && clipboard}
+            <Suspense fallback={<LazyBranchFallback />}>
+              <ChatWindow
+                route={route}
+                assistant={currentAssistant ?? null}
+                isOutputted={isOutputted}
+                messages={messageItems}
+                partsByMessageId={partsByMessageId}
+              />
+            </Suspense>
+            {flowError && (
+              <div role="alert" className="text-error-subtle-foreground bg-error-subtle px-3 py-2">
+                {flowError}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+      <footer className="prism-quick-dock">
+        {route === 'chat' && command}
+        <Footer
+          {...baseFooterProps}
+          {...(isTranscript
+            ? { onCopy: handleCopy, onReadAloud: lastCompletedVoiceMessage ? handleReadAloud : undefined }
+            : {})}
+          {...(route === 'home'
+            ? { canUseBackspace: userInputText.length > 0 || clipboardText.length === 0, clearClipboard }
+            : {})}
+        />
+      </footer>
+    </section>
+  )
 }
 
 const containerClassName = (draggable: boolean) =>
-  cn(
-    'flex h-full w-full flex-1 flex-col px-2.5 py-2',
-    draggable ? '[-webkit-app-region:drag]' : '[-webkit-app-region:no-drag]'
-  )
+  cn('prism-quick-desk', draggable ? '[-webkit-app-region:drag]' : '[-webkit-app-region:no-drag]')
 
 export default HomeWindow

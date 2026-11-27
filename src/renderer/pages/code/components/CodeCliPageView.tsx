@@ -10,6 +10,8 @@ import { ConfigEditPanel } from './configEditPanel/ConfigEditPanel'
 import { OwnLoginConfigPanel } from './configEditPanel/OwnLoginConfigPanel'
 import { LaunchDialog } from './LaunchDialog'
 
+import '../CodeRoom.css'
+
 export interface CodeCliPageViewProps {
   sidebarProps: ComponentProps<typeof CodeCliSidebar>
   contentProps?: ComponentProps<typeof CodeCliContentPanel>
@@ -44,9 +46,7 @@ export const CodeCliPageView: FC<CodeCliPageViewProps> = ({
 
   return (
     <div data-ui="code.view" className="flex h-full min-h-0 flex-1 flex-col overflow-hidden text-foreground">
-      <div className="flex min-h-0 flex-1">
-        <CodeCliSidebar {...sidebarProps} />
-
+      <div className="optical-work-area" data-inspecting="true">
         <div data-ui="code.content" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {contentProps ? (
             <CodeCliContentPanel {...contentProps} />
@@ -56,6 +56,11 @@ export const CodeCliPageView: FC<CodeCliPageViewProps> = ({
             </div>
           )}
         </div>
+        <aside className="optical-inspector">
+          <div className="optical-inspector-body">
+            <CodeCliSidebar {...sidebarProps} />
+          </div>
+        </aside>
       </div>
 
       <LaunchDialog {...launchDialogProps} />

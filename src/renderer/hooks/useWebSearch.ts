@@ -9,6 +9,7 @@ import type {
   WebSearchProviderId,
   WebSearchProviderOverride
 } from '@shared/data/preference/preferenceTypes'
+import { novaOnlyProviders } from '@shared/data/presets/nova'
 import { PRESETS_WEB_SEARCH_PROVIDERS } from '@shared/data/presets/webSearchProviders'
 import { normalizeWebSearchCutoffLimit } from '@shared/data/types/webSearch'
 
@@ -78,38 +79,44 @@ export const useWebSearchProviders = () => {
   const [defaultFetchUrlsProviderId, setDefaultFetchUrlsProviderId] = usePreference(
     'chat.web_search.default_fetch_urls_provider'
   )
-  const { data: zhipuModelApiKeys, isLoading } = useQuery('/providers/:providerId/api-keys', {
+  const hasZhipuModelProvider = !novaOnlyProviders.enabled
+  const { data: zhipuModelApiKeys, isLoading: loadingZhipu } = useQuery('/providers/:providerId/api-keys', {
     params: { providerId: 'zhipu' },
-    query: { enabled: true }
+    query: { enabled: true },
+    enabled: hasZhipuModelProvider
   })
+  const isLoading = hasZhipuModelProvider && loadingZhipu
   const providers = useMemo<WebSearchProvider[]>(() => {
     if (isLoading) {
       return []
     }
 
-    return PRESETS_WEB_SEARCH_PROVIDERS.map((preset) => {
-      const override = providerOverrides[preset.id]
-      const apiKeys = trimStringList(override?.apiKeys ?? [])
+    return PRESETS_WEB_SEARCH_PROVIDERS.filter((preset) => preset.id !== 'zhipu' || hasZhipuModelProvider).map(
+      (preset) => {
+        const override = providerOverrides?.[preset.id]
+        const apiKeys = trimStringList(override?.apiKeys ?? [])
 
-      return {
-        ...preset,
-        apiKeys: preset.id === 'zhipu' ? trimStringList(zhipuModelApiKeys?.keys.map(({ key }) => key) ?? []) : apiKeys,
-        capabilities: preset.capabilities.map((capability) => {
-          const capabilityOverride = override?.capabilities?.[capability.feature]
+        return {
+          ...preset,
+          apiKeys:
+            preset.id === 'zhipu' ? trimStringList(zhipuModelApiKeys?.keys.map(({ key }) => key) ?? []) : apiKeys,
+          capabilities: preset.capabilities.map((capability) => {
+            const capabilityOverride = override?.capabilities?.[capability.feature]
 
-          return {
-            ...capability,
-            ...('apiHost' in capability && capabilityOverride?.apiHost !== undefined
-              ? { apiHost: trimString(capabilityOverride.apiHost) }
-              : {})
-          }
-        }),
-        engines: trimStringList(override?.engines ?? []),
-        basicAuthUsername: trimString(override?.basicAuthUsername ?? ''),
-        basicAuthPassword: trimString(override?.basicAuthPassword ?? '')
+            return {
+              ...capability,
+              ...('apiHost' in capability && capabilityOverride?.apiHost !== undefined
+                ? { apiHost: trimString(capabilityOverride.apiHost) }
+                : {})
+            }
+          }),
+          engines: trimStringList(override?.engines ?? []),
+          basicAuthUsername: trimString(override?.basicAuthUsername ?? ''),
+          basicAuthPassword: trimString(override?.basicAuthPassword ?? '')
+        }
       }
-    })
-  }, [isLoading, providerOverrides, zhipuModelApiKeys])
+    )
+  }, [hasZhipuModelProvider, isLoading, providerOverrides, zhipuModelApiKeys])
 
   const defaultSearchKeywordsProvider = useMemo(
     () => providers.find((item) => item.id === defaultSearchKeywordsProviderId),

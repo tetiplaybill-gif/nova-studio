@@ -1,3 +1,4 @@
+import '@renderer/assets/styles/utilityWorkbench.css'
 import ClipboardCheck from 'lucide-react/dist/esm/icons/clipboard-check'
 import ClipboardCopy from 'lucide-react/dist/esm/icons/clipboard-copy'
 import ClipboardX from 'lucide-react/dist/esm/icons/clipboard-x'
@@ -167,27 +168,32 @@ const SelectionToolbarView = ({
   draggable = false,
   ref
 }: SelectionToolbarViewProps) => {
+  const { t } = useTranslation()
   return (
     <div
       data-ui="selection.toolbar"
+      role="toolbar"
+      aria-label={t('selection.settings.actions.title')}
       ref={ref}
-      className={cn(
-        'm-[2px_3px_5px_3px]! box-border inline-flex h-9 flex-row items-stretch overflow-hidden rounded-[10px] border-0 bg-card p-0! font-[var(--font-family-body)] select-none',
-        'shadow-[var(--selection-toolbar-shadow)] [--selection-toolbar-border:rgb(0_0_0_/_0.08)] [--selection-toolbar-shadow:0_2px_3px_rgb(50_50_50_/_0.1)]',
-        'dark:[--selection-toolbar-border:rgb(255_255_255_/_0.2)] dark:[--selection-toolbar-shadow:0_2px_3px_rgb(50_50_50_/_0.3)]'
-      )}>
-      <div
-        className={cn(
-          'm-0 flex items-center justify-center rounded-l-[10px] [border-width:0.5px_0_0.5px_0.5px] border-solid border-[var(--selection-toolbar-border)] bg-transparent [padding:0_6px_0_8px]',
-          draggable && '[-webkit-app-region:drag]'
-        )}>
-        <img src={AppLogo} className="size-[22px] rounded-full object-cover" draggable={false} alt="" />
-      </div>
-      <div
-        className={cn(
-          'flex flex-row items-center justify-center bg-transparent [-webkit-app-region:no-drag]',
-          'rounded-[0_10px_10px_0] [border-width:0.5px_0.5px_0.5px_0] border-solid border-[var(--selection-toolbar-border)]'
-        )}>
+      className="prism-selection-commandbar"
+      onKeyDown={(event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        if (index < 0) return
+        event.preventDefault()
+        const next =
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? buttons.length - 1
+              : (index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length
+        buttons[next]?.focus()
+      }}>
+      <span aria-hidden="true" className={cn('prism-selection-grip', draggable && '[-webkit-app-region:drag]')}>
+        <img src={AppLogo} className="size-[20px] object-contain" draggable={false} alt="" />
+      </span>
+      <div className="prism-selection-actions">
         <ActionIcons
           actionItems={actionItems}
           isCompact={isCompact}

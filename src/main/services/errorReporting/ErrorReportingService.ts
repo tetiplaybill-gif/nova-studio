@@ -9,6 +9,7 @@ import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@main/c
 import { isDataCollectionConsented } from '@main/utils/privacyConsent'
 import { hasReportingOwner, isCancellation, parseFailureFacts, shouldReportFailure } from '@shared/utils/errorReporting'
 import { getSentryLogContext } from '@shared/utils/sentry'
+import { SENTRY_DSN } from '@shared/utils/sentryConfig'
 
 import { captureLoggedError } from './sentry'
 
@@ -38,6 +39,7 @@ export class ErrorReportingService extends BaseService {
   get enabled(): boolean {
     const preferences = application.getExisting('PreferenceService')
     return (
+      !!SENTRY_DSN &&
       !import.meta.env.DEV &&
       this.isReady &&
       !!preferences?.isReady &&
@@ -49,7 +51,7 @@ export class ErrorReportingService extends BaseService {
   }
 
   protected onInit(): void {
-    if (import.meta.env.DEV) return
+    if (import.meta.env.DEV || !SENTRY_DSN) return
     // Scanning consumes startup dumps, so it must wait for preferences.
     addIntegration(sentryMinidumpIntegration())
     this.registerDisposable(

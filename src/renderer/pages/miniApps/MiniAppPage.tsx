@@ -1,4 +1,6 @@
 import { useParams } from '@tanstack/react-router'
+
+import '@renderer/components/ToolWorkbench/ToolWorkbench.css'
 import type { FC } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -99,50 +101,22 @@ const MiniAppPage: FC = () => {
     if (!splitOpen) setActivePane('primary')
   }, [splitOpen])
 
-  // While loading, show a loading indicator instead of returning null
-  if (isLoading) {
+  if (isLoading || error || !app) {
+    const waiting = isLoading || (!error && !sharedCacheReady)
+    const missing = !error || (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND)
     return (
-      <div className="pointer-events-none relative z-3 flex h-full w-full flex-col *:pointer-events-auto">
-        <div className="absolute inset-x-0 top-8.75 bottom-0 z-4 flex flex-col items-center justify-center gap-3 bg-card">
+      <section className="optical-mini-state" role="status" aria-busy={waiting}>
+        {waiting ? (
           <BeatLoader color={MINI_APP_LOADING_COLOR} size={8} />
-        </div>
-      </div>
-    )
-  }
-
-  // Show error state for DataApi errors
-  if (error) {
-    const isNotFound = error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND
-    return (
-      <div className="pointer-events-none relative z-3 flex h-full w-full flex-col *:pointer-events-auto">
-        <div className="absolute inset-x-0 top-8.75 bottom-0 z-4 flex flex-col items-center justify-center gap-3 bg-card">
-          <div className="text-[14px] text-muted-foreground">
-            {t(isNotFound ? 'miniApp.error.not_found' : 'miniApp.error.load_failed')}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // appId in the URL doesn't match any known app — render a not-found state
-  // instead of redirecting away, so the user sees what happened. A transient app
-  // can still arrive with the shared-cache hydration, so keep loading until then.
-  if (!app) {
-    return (
-      <div className="pointer-events-none relative z-3 flex h-full w-full flex-col *:pointer-events-auto">
-        <div className="absolute inset-x-0 top-8.75 bottom-0 z-4 flex flex-col items-center justify-center gap-3 bg-card">
-          {sharedCacheReady ? (
-            <div className="text-[14px] text-muted-foreground">{t('miniApp.error.not_found')}</div>
-          ) : (
-            <BeatLoader color={MINI_APP_LOADING_COLOR} size={8} />
-          )}
-        </div>
-      </div>
+        ) : (
+          <p>{t(missing ? 'miniApp.error.not_found' : 'miniApp.error.load_failed')}</p>
+        )}
+      </section>
     )
   }
 
   return (
-    <div className="pointer-events-none relative z-3 flex h-full w-full flex-row">
+    <div className="optical-mini-panes" data-split={splitOpen}>
       <MiniAppPane
         app={app}
         splitMode="open"
@@ -150,7 +124,7 @@ const MiniAppPage: FC = () => {
         onSplit={splitOpen ? closeSplit : openSplit}
         hostShortcutEnabled={!splitOpen || activePane === 'primary'}
         onActivate={activatePrimaryPane}
-        className={splitOpen ? 'w-1/2' : 'w-full'}
+        className="min-w-0 w-full"
       />
       {splitOpen &&
         (splitApp ? (
@@ -160,10 +134,14 @@ const MiniAppPage: FC = () => {
             onSplit={closeSplit}
             hostShortcutEnabled={activePane === 'split'}
             onActivate={activateSplitPane}
-            className="w-1/2 border-border border-l"
+            className="min-w-0 w-full border-border border-l"
           />
         ) : (
-          <SplitPanePicker occupiedAppId={app.appId} onClose={closeSplit} className="w-1/2 border-border border-l" />
+          <SplitPanePicker
+            occupiedAppId={app.appId}
+            onClose={closeSplit}
+            className="min-w-0 w-full border-border border-l"
+          />
         ))}
     </div>
   )

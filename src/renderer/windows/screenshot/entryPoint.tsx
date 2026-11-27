@@ -11,6 +11,8 @@ await prepareWindow({
   preference: [
     'app.language',
     'ui.theme_mode',
+    'workstation.prism_tone',
+    'workstation.reduce_motion',
     'ui.theme_user.color_primary',
     'ui.theme_user.font_family',
     'ui.theme_user.code_font_family',

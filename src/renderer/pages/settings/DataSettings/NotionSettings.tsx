@@ -79,19 +79,24 @@ const NotionSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle className="justify-start gap-1.5">
-        {t('settings.data.notion.title')}
-        <HelpTooltip
-          content={t('settings.data.notion.help')}
-          placement="right"
-          iconProps={{ className: 'text-text-2 cursor-pointer' }}
-          onClick={handleNotionTitleClick}
-        />
-      </SettingTitle>
+    <SettingGroup
+      theme={theme}
+      heading={
+        <SettingTitle className="justify-start gap-1.5">
+          {t('settings.data.notion.title')}
+          <HelpTooltip
+            content={t('settings.data.notion.help')}
+            placement="right"
+            iconProps={{ className: 'text-text-2 cursor-pointer' }}
+            onClick={handleNotionTitleClick}
+          />
+        </SettingTitle>
+      }>
       <SettingDivider />
-      <SettingRow id="setting-data-notion-database-id" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.notion.database_id')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-notion-database-id"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.notion.database_id')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -103,8 +108,7 @@ const NotionSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.notion.page_name_key')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.notion.page_name_key')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -116,8 +120,10 @@ const NotionSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-notion-api-key" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.notion.api_key')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-notion-api-key"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.notion.api_key')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <RowFlex className="w-full min-w-0 items-center gap-2">
             <Input
@@ -135,11 +141,13 @@ const NotionSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.notion.export_reasoning.title')}{' '}
-          <HelpTooltip content={t('settings.data.notion.export_reasoning.help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.notion.export_reasoning.title')}{' '}
+            <HelpTooltip content={t('settings.data.notion.export_reasoning.help')} />
+          </SettingRowTitle>
+        }>
         <Switch checked={notionExportReasoning} onCheckedChange={handleNotionExportReasoningChange} />
       </SettingRow>
     </SettingGroup>

@@ -47,7 +47,10 @@ const novaMediaModelSchema = z.object({
   name: z.string(),
   type: z.enum(NOVA_MEDIA_MODEL_TYPES),
   endpoints: z.array(z.string()),
+  contextWindow: z.number().int().positive().optional(),
+  supportsTools: z.boolean().optional(),
   inputModalities: z.array(z.string()),
+  outputModalities: z.array(z.string()).optional(),
   /** Customer prices in USD, per OpenRouter's pricing keys (per token, per image, per request …). */
   pricing: z.record(z.string(), z.number()),
   voices: z.array(z.string()),
@@ -251,7 +254,33 @@ export type NovaDecisionQuestion = z.infer<typeof decisionQuestionSchema>
 /** Free-form JSON the API answered; the renderer only displays it. */
 const jsonRecord = z.record(z.string(), z.unknown())
 
+const cloneId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)
+const cloneProvider = z.object({ providerId: z.string().min(1).max(150) })
+const cloneEntry = z.object({ id: cloneId, name: z.string() })
+export type CloneEntry = z.infer<typeof cloneEntry>
 export const novaMediaRequestSchemas = {
+  'nova.voice.clone.providers': defineRoute({
+    input: z.void(),
+    output: z.array(z.object({ id: z.string(), name: z.string() }))
+  }),
+  'nova.voice.clone.list': defineRoute({
+    input: cloneProvider.extend({ cursor: z.string().max(1024).optional() }),
+    output: z.object({ voices: z.array(cloneEntry), cursor: z.string().nullable() })
+  }),
+  'nova.voice.clone.models': defineRoute({ input: cloneProvider, output: z.array(cloneEntry) }),
+  'nova.voice.clone.create': defineRoute({
+    input: cloneProvider.extend({
+      name: z.string().trim().min(1).max(100),
+      permitted: z.literal(true),
+      fileName: z.string().min(1).max(255),
+      sample: z.instanceof(Uint8Array).refine((sample) => sample.length > 0 && sample.length <= 12 * 1024 * 1024)
+    }),
+    output: z.object({ id: cloneId, needsVerification: z.boolean() })
+  }),
+  'nova.voice.clone.speak': defineRoute({
+    input: cloneProvider.extend({ voiceId: cloneId, modelId: cloneId, text: z.string().trim().min(1).max(5000) }),
+    output: speechItemSchema
+  }),
   'nova.media.catalog': defineRoute({
     input: z.object({ refresh: z.boolean().optional() }),
     output: result(z.array(novaMediaModelSchema))
@@ -269,6 +298,14 @@ export const novaMediaRequestSchemas = {
   'nova.media.save_image': defineRoute({
     input: z.object({ dataUrl: imageDataUrl, suggestedName: z.string().max(200) }),
     output: z.object({ saved: z.boolean() })
+  }),
+  'nova.media.catalog_health': defineRoute({
+    input: z.void(),
+    output: z.enum(['online', 'cached', 'offline', 'unconfigured'])
+  }),
+  'nova.media.disk_url': defineRoute({
+    input: z.object({ path: z.string().max(4096) }),
+    output: z.string().nullable()
   }),
   'nova.media.read_file': defineRoute({
     input: z.object({ path: z.string().max(4096) }),

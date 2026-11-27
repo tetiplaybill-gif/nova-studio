@@ -82,6 +82,7 @@ files:
   - "resources/**/*" # include all files in resources, and unpack them from asar for runtime access
   - "!resources/devtools/**" # dev-only extensions are loaded from source in development
 asarUnpack:
+  - "node_modules/node-pty/**"
   - resources/**
   - "!resources/devtools/**"
   - "**/*.{metal,exp,lib}"
@@ -123,7 +124,6 @@ win:
     signingHashAlgorithms: [sha256]
   signExts:
     - .node
-  verifyUpdateCodeSignature: false
 nsis:
   # Preserve the existing global installer identity so either edition replaces the same Windows installation.
   # NOVA Studio's own installer identity, so Windows never treats it as Cherry Studio.

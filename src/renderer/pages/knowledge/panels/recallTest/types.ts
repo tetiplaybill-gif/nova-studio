@@ -24,6 +24,7 @@ export interface RecallQueryState {
 }
 
 export interface RecallResultState {
+  resultQuery: string
   isSearching: boolean
   hasSearched: boolean
   results: RecallResultItem[]

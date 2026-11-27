@@ -1,0 +1,101 @@
+.prism-conversation-desk,
+.prism-transcript-host,
+.prism-transcript-stage,
+.prism-transcript-stream {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.prism-conversation-command {
+  z-index: 10;
+  flex: none;
+  min-width: 0;
+  background: var(--prism-panel);
+  border-bottom: 1px solid var(--prism-line);
+}
+.prism-conversation-split,
+.prism-conversation-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.prism-composer-dock {
+  flex: none;
+  min-width: 0;
+}
+
+.prism-session-route {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.prism-turn-trigger {
+  position: absolute;
+  z-index: 21;
+  right: 16px;
+  top: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  background: var(--prism-panel, var(--card));
+  color: var(--prism-muted, var(--muted-foreground));
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: 5px;
+  font:
+    0.72rem ui-monospace,
+    monospace;
+}
+.prism-turn-inspector {
+  width: min(300px, 85vw);
+  padding: 4px;
+  max-height: min(420px, 60vh);
+  overflow: auto;
+}
+.prism-turn-inspector header,
+.prism-turn-inspector header div,
+.prism-turn-inspector li button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.prism-turn-inspector header {
+  position: sticky;
+  top: -5px;
+  background: var(--popover);
+  padding: 7px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.83rem;
+}
+.prism-turn-inspector li button {
+  width: 100%;
+  text-align: start;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 0.8rem;
+}
+.prism-turn-inspector li button:hover,
+.prism-turn-inspector li button:focus-visible {
+  background: var(--accent);
+}
+.prism-turn-inspector li button > span:first-child {
+  color: var(--muted-foreground);
+  min-width: 2em;
+  font:
+    0.75rem ui-monospace,
+    monospace;
+}

@@ -23,7 +23,7 @@ import { useDataChange, useQuery } from '@data/hooks/useDataApi'
 import { useReorder } from '@data/hooks/useReorder'
 import CollapsibleSearchBar from '@renderer/components/CollapsibleSearchBar'
 import { PromptEditDialog } from '@renderer/components/resourceCatalog/dialogs/edit'
-import { SettingsContentBody, SettingTitle } from '@renderer/components/SettingsPrimitives'
+import { SettingsContentBody, SettingsPageHeader } from '@renderer/components/SettingsPrimitives'
 import {
   agentAdapter,
   assistantAdapter,
@@ -243,25 +243,27 @@ export function PromptSettings() {
 
   return (
     <SettingsContentBody className="min-h-0 flex-1 overflow-hidden pt-4" innerClassName="flex min-h-0 flex-1 flex-col">
-      <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <SettingTitle className="m-0 shrink-0">{t('settings.prompts.title')}</SettingTitle>
-          <CollapsibleSearchBar
-            value={search}
-            onSearch={setSearch}
-            placeholder={t('settings.prompts.searchPlaceholder')}
-            tooltip={t('common.search')}
-            clearLabel={t('common.clear')}
-            maxWidth={220}
-            collapsedSize={30}
-            style={{ borderRadius: 8 }}
-          />
-        </div>
-        <Button size="sm" onClick={() => setPromptDialog({ prompt: null })}>
-          <Plus size={12} />
-          {t('settings.prompts.add')}
-        </Button>
-      </div>
+      <SettingsPageHeader
+        title={t('settings.prompts.title')}
+        action={
+          <>
+            <CollapsibleSearchBar
+              value={search}
+              onSearch={setSearch}
+              placeholder={t('settings.prompts.searchPlaceholder')}
+              tooltip={t('common.search')}
+              clearLabel={t('common.clear')}
+              maxWidth={220}
+              collapsedSize={30}
+              style={{ borderRadius: 8 }}
+            />
+            <Button size="sm" onClick={() => setPromptDialog({ prompt: null })}>
+              <Plus size={12} />
+              {t('settings.prompts.add')}
+            </Button>
+          </>
+        }
+      />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {error ? (

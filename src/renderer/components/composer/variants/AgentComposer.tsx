@@ -212,6 +212,7 @@ type Props = {
   onWorkspaceChange?: (workspaceId: string | null) => void | Promise<void>
   workspaceChanging?: boolean
   canChangeModel?: boolean
+  onModelChange?: (model: Model | undefined) => void | Promise<void>
   isStreaming: boolean
   messages?: readonly CherryUIMessage[]
   sendDisabled?: boolean
@@ -245,6 +246,7 @@ const AgentComposerRoot = ({
   onWorkspaceChange,
   workspaceChanging,
   canChangeModel = true,
+  onModelChange,
   isStreaming,
   messages,
   sendDisabled = false,
@@ -405,6 +407,7 @@ const AgentComposerRoot = ({
         onWorkspaceChange={onWorkspaceChange}
         workspaceChanging={workspaceChanging}
         canChangeModel={canChangeModel}
+        onModelChange={onModelChange}
         isStreaming={isStreaming}
         messages={messages}
         sendDisabled={sendDisabled}
@@ -450,6 +453,7 @@ interface InnerProps {
   onWorkspaceChange?: Props['onWorkspaceChange']
   workspaceChanging?: boolean
   canChangeModel: boolean
+  onModelChange?: Props['onModelChange']
   isStreaming: boolean
   messages?: readonly CherryUIMessage[]
   sendDisabled: boolean
@@ -531,6 +535,7 @@ const AgentComposerInner = ({
   onWorkspaceChange,
   workspaceChanging,
   canChangeModel,
+  onModelChange,
   isStreaming,
   messages,
   sendDisabled,
@@ -1567,25 +1572,35 @@ const AgentComposerInner = ({
   const renderQuickPanelShortcuts = useCallback(
     ({
       inputAdapter,
-      unifiedPanelControl
+      unifiedPanelControl,
+      pinnedArea
     }: {
       inputAdapter?: AgentComposerInputAdapter
       unifiedPanelControl?: AgentComposerUnifiedPanelControl
-    }) => (
-      <ComposerToolbarShortcuts
-        scope={TopicType.Session}
-        pinnedIds={pinnedToolIds}
-        onPinnedIdsChange={setPinnedToolIds}
-        onResetPinnedIds={resetPinnedToolIds}
-        isDefault={pinnedToolsAtDefault}
-        customTools={toolbarCustomTools}
-        customizeOpen={customizeToolbarOpen}
-        onCustomizeOpenChange={setCustomizeToolbarOpen}
-        isModelUnavailable={isModelUnavailable}
-        inputAdapter={inputAdapter}
-        unifiedPanelControl={unifiedPanelControl}
-      />
-    ),
+      pinnedArea?: 'tools' | 'permissions'
+    }) => {
+      const visiblePinnedIds = pinnedArea
+        ? pinnedToolIds.filter((id) => (id === 'permission-mode') === (pinnedArea === 'permissions'))
+        : undefined
+      if (pinnedArea === 'permissions' && !visiblePinnedIds?.length) return null
+
+      return (
+        <ComposerToolbarShortcuts
+          scope={TopicType.Session}
+          pinnedIds={pinnedToolIds}
+          visiblePinnedIds={visiblePinnedIds}
+          onPinnedIdsChange={setPinnedToolIds}
+          onResetPinnedIds={resetPinnedToolIds}
+          isDefault={pinnedToolsAtDefault}
+          customTools={toolbarCustomTools}
+          customizeOpen={pinnedArea !== 'permissions' && customizeToolbarOpen}
+          onCustomizeOpenChange={setCustomizeToolbarOpen}
+          isModelUnavailable={isModelUnavailable}
+          inputAdapter={inputAdapter}
+          unifiedPanelControl={unifiedPanelControl}
+        />
+      )
+    },
     [
       customizeToolbarOpen,
       isModelUnavailable,
@@ -1598,7 +1613,18 @@ const AgentComposerInner = ({
     ]
   )
 
-  const controlSlots = renderControls({
+  const modelSpeedControl = model ? (
+    <ModelSpeedControl
+      model={model}
+      reasoningEffort={reasoningEffort}
+      serviceTier={serviceTier}
+      fastMode={fastMode}
+      onReasoningEffortChange={handleReasoningEffortChange}
+      onServiceTierChange={handleServiceTierChange}
+      onFastModeChange={setFastMode}
+    />
+  ) : null
+  const { renderPermissionsBesideSend, ...controlSlots } = renderControls({
     agent,
     model,
     workspace,
@@ -1613,7 +1639,8 @@ const AgentComposerInner = ({
     topBarPortalAvailable,
     topBarPortalIconOnly,
     canChangeModel,
-    onModelSelect: handleModelSelect,
+    modelAccessory: modelSpeedControl,
+    onModelSelect: onModelChange ?? handleModelSelect,
     modelFilter: agentModelFilter,
     renderQuickPanelShortcuts,
     onAgentChange: handleAgentChange,
@@ -1621,19 +1648,11 @@ const AgentComposerInner = ({
     workspaceChanging
   })
 
-  const sendAccessory: ComposerSurfaceProps['sendAccessory'] = (inputAdapter) => (
+  const sendAccessory: ComposerSurfaceProps['sendAccessory'] = (inputAdapter, unifiedPanelControl) => (
     <>
-      {model ? (
-        <ModelSpeedControl
-          model={model}
-          reasoningEffort={reasoningEffort}
-          serviceTier={serviceTier}
-          fastMode={fastMode}
-          onReasoningEffortChange={handleReasoningEffortChange}
-          onServiceTierChange={handleServiceTierChange}
-          onFastModeChange={setFastMode}
-        />
-      ) : null}
+      {renderPermissionsBesideSend
+        ? renderPermissionsBesideSend({ inputAdapter, unifiedPanelControl, pinnedArea: 'permissions' })
+        : modelSpeedControl}
       <AgentComposerContextUsage model={model} sessionId={sessionId} />
       <ComposerDictationButton inputAdapter={inputAdapter} />
     </>

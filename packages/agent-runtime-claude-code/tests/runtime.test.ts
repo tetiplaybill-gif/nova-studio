@@ -538,13 +538,28 @@ it('observes a background child after its parent result without adding child bod
     childRequest.reply.finish()
     await expect.poll(() => textOf(childView.snapshot)).toEqual(['Child block one', 'Child block two'])
     expect(textOf(parent.snapshot)).not.toContain('Child block one')
-    const archive = confirmed(await child.claude.archive())
-    const assistant = archive.content.filter((message) => message.role === 'assistant')
-    expect(assistant).toHaveLength(2)
-    expect(new Set(assistant.map((message) => message.id)).size).toBe(2)
-    expect(archive.content.filter((item) => item.role === 'assistant').map((item) => item.id)).toEqual(
-      childView.snapshot.messages.filter((item) => item.role === 'assistant').map((item) => item.id)
-    )
+    const liveIds = childView.snapshot.messages.filter((message) => message.role === 'assistant').map(({ id }) => id)
+    expect(new Set(liveIds).size).toBe(2)
+    // Native live delivery can precede the CLI's transcript append.
+    await expect
+      .poll(
+        async () => {
+          const archive = await child.claude.archive()
+          return archive.status === 'confirmed'
+            ? archive.value.content.filter((message) => message.role === 'assistant').map(({ id }) => id)
+            : undefined
+        },
+        { timeout: 10000 }
+      )
+      .toEqual(liveIds)
+
+    confirmed(await runtime.shutdown())
+    const reopened = confirmed(await test.runtime().open(childThread))
+    const restored = confirmed(await reopened.claude.archive({ refresh: false }))
+    expect(restored.content.filter((message) => message.role === 'assistant')).toMatchObject([
+      { id: liveIds[0], parts: [{ text: 'Child block one' }] },
+      { id: liveIds[1], parts: [{ text: 'Child block two' }] }
+    ])
   } finally {
     await test.close()
   }

@@ -1,6 +1,7 @@
+import '../libraryWorkbench.css'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { Bot, Layers, Settings2, Sparkles } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button, ScrollArea } from '@cherrystudio/ui'
@@ -61,6 +62,7 @@ export default function MarketplacePage() {
     })
   }
   const query = queries[resourceType]
+  const catalogId = useId()
   const skillSourceId = resourceType === 'skill' ? sourceId : null
   const registrySource = skillSourceId === 'skills.sh' || skillSourceId === 'claude-plugins.dev' ? skillSourceId : null
   const skills = useMarketplace(
@@ -151,40 +153,41 @@ export default function MarketplacePage() {
     )
   }
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background" data-testid="marketplace-page">
-      <div className="flex min-h-0 w-full flex-1 gap-6 px-4 pt-4">
-        <aside className="w-36 shrink-0 pt-1 lg:w-44" aria-label={t('marketplace.resource_types')}>
-          <h2 className="text-foreground-tertiary mb-3 px-3 text-xs">{t('marketplace.resource_types')}</h2>
-          <nav className="space-y-1">
-            {RESOURCE_TYPES.map(({ id, label, icon: Icon }) => (
-              <Button
-                key={id}
-                variant="ghost"
-                aria-pressed={id === resourceType}
-                onClick={() => selectResourceType(id)}
-                data-testid={'marketplace-type-' + id}
-                className={
-                  'h-9 w-full justify-start rounded-xl px-3 text-sm ' +
-                  (id === resourceType ? 'bg-accent' : 'text-muted-foreground')
-                }>
-                <Icon className="size-4" strokeWidth={1.5} />
-                <span>{t(label)}</span>
-                <span className="text-foreground-tertiary ml-auto text-xs font-normal">{counts[id] ?? '—'}</span>
-              </Button>
-            ))}
-          </nav>
-        </aside>
-        <main className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      className="flex h-full min-h-0 flex-col bg-background"
+      data-ui="marketplace.view"
+      data-testid="marketplace-page">
+      <div className="prism-extension-library">
+        <header className="prism-library-toolbar prism-extension-bar">
+          <h1>{t('marketplace.resource_types')}</h1>
           <ResourceCatalogSearchInput
             value={query}
             onValueChange={(value) => setQueries((current) => ({ ...current, [resourceType]: value }))}
             placeholder={t('marketplace.search_placeholder')}
             aria-label={t('marketplace.search_placeholder')}
-            className={
-              'shrink-0 [&_input]:h-10 [&_input]:rounded-xl ' +
-              (resourceType === 'skill' || resourceType === 'mcp' ? '' : 'mb-3')
-            }
+            className="[&_input]:h-8 [&_input]:rounded-md"
           />
+        </header>
+        <nav className="prism-extension-tabs" aria-label={t('marketplace.resource_types')}>
+          {RESOURCE_TYPES.map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
+              variant="ghost"
+              aria-pressed={id === resourceType}
+              aria-controls={catalogId}
+              onClick={() => selectResourceType(id)}
+              data-testid={'marketplace-type-' + id}
+              className={
+                'h-9 shrink-0 gap-2 rounded-md px-3 text-sm ' +
+                (id === resourceType ? 'bg-accent' : 'text-muted-foreground')
+              }>
+              <Icon className="size-4" strokeWidth={1.5} />
+              <span>{t(label)}</span>
+              <span className="text-foreground-tertiary ml-auto text-xs font-normal">{counts[id] ?? '—'}</span>
+            </Button>
+          ))}
+        </nav>
+        <main id={catalogId} className="prism-extension-stage @container flex min-h-0 min-w-0 flex-1 flex-col">
           {resourceType === 'skill' ? (
             <SkillSubscriptionBar
               sourceId={sourceId}

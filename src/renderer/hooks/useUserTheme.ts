@@ -5,7 +5,7 @@ import { getForegroundColor } from '@renderer/utils/style'
 
 /** Cherry Studio's default accent; installs that never picked a color get NOVA's instead. */
 const LEGACY_DEFAULT_PRIMARY = '#00b96b'
-const NOVA_PRIMARY = '#ff6a2b'
+const NOVA_PRIMARY = '#657ac2'
 
 export default function useUserTheme() {
   const [storedPrimary, setColorPrimary] = usePreference('ui.theme_user.color_primary')

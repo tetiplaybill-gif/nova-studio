@@ -307,7 +307,10 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
   }
   const leftControls = props.renderLeftControls?.(undefined, pendingPanelControl)
   const belowControls = props.renderBelowControls?.(undefined, pendingPanelControl)
-  const sendAccessoryElement = typeof props.sendAccessory === 'function' ? props.sendAccessory() : props.sendAccessory
+  const sendAccessoryElement =
+    typeof props.sendAccessory === 'function'
+      ? props.sendAccessory(undefined, pendingPanelControl)
+      : props.sendAccessory
   const editorMinHeight = getComposerEditorMinHeight(props.fontSize)
   const sendAction =
     props.isLoading && props.sendDisabled ? (
@@ -331,6 +334,7 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
     <div
       id="inputbar"
       data-ui="chat.composer"
+      data-prism-composer={props.embedded ? undefined : ''}
       data-composer-inputbar=""
       data-voice-target-id={voiceTargetId}
       data-composer-presentation="regular"

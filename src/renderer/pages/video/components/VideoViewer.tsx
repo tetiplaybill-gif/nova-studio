@@ -35,6 +35,7 @@ import {
   Slider,
   Tooltip
 } from '@cherrystudio/ui'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { ipcApi } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
 import { cn } from '@renderer/utils/style'
@@ -161,34 +162,157 @@ const VideoViewer: FC<Props> = ({ job, onClose, onPrev, onNext, onAction, onFavo
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[88vh] w-[min(1280px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
-        <div className="flex shrink-0 items-center gap-2 border-border-subtle border-b px-4 py-2.5 pr-12">
-          <DialogTitle className="truncate font-medium text-sm">
-            {request.prompt || t(`nova_media.video.mode.${request.mode}`)}
-          </DialogTitle>
-          <div className="ml-auto flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('nova_media.video.previous')}
-              disabled={!onPrev}
-              onClick={onPrev}>
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('nova_media.video.next')}
-              disabled={!onNext}
-              onClick={onNext}>
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-        <div className="flex min-h-0 flex-1">
+        <DialogTitle className="sr-only">{request.prompt || t(`nova_media.video.mode.${request.mode}`)}</DialogTitle>
+        <ToolWorkbench
+          surface="video.preview"
+          title={request.prompt || t(`nova_media.video.mode.${request.mode}`)}
+          icon={Film}
+          actions={
+            <div className="ml-auto flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('nova_media.video.previous')}
+                disabled={!onPrev}
+                onClick={onPrev}>
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('nova_media.video.next')}
+                disabled={!onNext}
+                onClick={onNext}>
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          }
+          inspector={{
+            title: t('error.details'),
+            content: (
+              <>
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+                  {request.prompt && (
+                    <section className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-medium text-xs">{t('nova_media.video.prompt')}</h4>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('nova_media.video.copy_prompt')}
+                          onClick={() => void copyPrompt()}>
+                          <Copy className="size-3.5" />
+                        </Button>
+                      </div>
+                      <p className="select-text whitespace-pre-wrap text-foreground text-xs leading-relaxed">
+                        {request.prompt}
+                      </p>
+                      {request.negativePrompt && (
+                        <p className="select-text text-muted-foreground text-xs">
+                          {t('nova_media.video.negative')}: {request.negativePrompt}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+                    {details.map(([label, value]) => (
+                      <div key={label} className="contents">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="select-text truncate text-right text-foreground">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+
+                  <section className="flex flex-col gap-1.5">
+                    <h4 className="font-medium text-xs">{t('nova_media.video.next_steps')}</h4>
+                    <ActionButton
+                      icon={SlidersHorizontal}
+                      label={t('nova_media.video.action.reuse')}
+                      onClick={() => onAction(job, { kind: 'reuse' })}
+                    />
+                    <ActionButton
+                      icon={RefreshCw}
+                      label={t('nova_media.video.action.retry')}
+                      onClick={() => onAction(job, { kind: 'retry' })}
+                    />
+                    {done && (
+                      <>
+                        {request.mode !== 'upscale' && request.mode !== 'avatar' && (
+                          <ActionButton
+                            icon={Film}
+                            label={t('nova_media.video.action.extend')}
+                            onClick={() => onAction(job, { kind: 'extend' })}
+                          />
+                        )}
+                        <ActionButton
+                          icon={ImageIcon}
+                          label={t('nova_media.video.action.frame_to_video')}
+                          onClick={() => {
+                            const image = currentFrame()
+                            if (image) onAction(job, { kind: 'frame', image, as: 'first' })
+                          }}
+                        />
+                        <ActionButton
+                          icon={Images}
+                          label={t('nova_media.video.action.frame_as_reference')}
+                          onClick={() => {
+                            const image = currentFrame()
+                            if (image) onAction(job, { kind: 'frame', image, as: 'reference' })
+                          }}
+                        />
+                        <ActionButton
+                          icon={Scissors}
+                          label={t('nova_media.video.action.edit')}
+                          onClick={() => onAction(job, { kind: 'edit', clip })}
+                        />
+                        <ActionButton
+                          icon={ArrowUpFromLine}
+                          label={t('nova_media.video.action.upscale')}
+                          onClick={() => onAction(job, { kind: 'upscale', clip })}
+                        />
+                      </>
+                    )}
+                  </section>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1 border-border-subtle border-t p-3">
+                  {done && (
+                    <>
+                      <Button
+                        variant="emphasis"
+                        size="sm"
+                        onClick={() =>
+                          void ipcApi.request('nova.media.save_as', { path: clip, suggestedName: `${name}.mp4` })
+                        }>
+                        <Download className="size-3.5" />
+                        {t('nova_media.save_as')}
+                      </Button>
+                      <IconAction
+                        label={t('nova_media.show_in_folder')}
+                        onClick={() => void ipcApi.request('nova.media.reveal', { path: clip })}>
+                        <FolderOpen className="size-4" />
+                      </IconAction>
+                      <IconAction label={t('nova_media.video.save_frame')} onClick={() => void saveFrame()}>
+                        <Camera className="size-4" />
+                      </IconAction>
+                      <IconAction
+                        label={t(job.favorite ? 'nova_media.video.unfavorite' : 'nova_media.video.favorite')}
+                        onClick={() => onFavorite(job)}>
+                        <Star className={cn('size-4', job.favorite && 'fill-current text-warning')} />
+                      </IconAction>
+                    </>
+                  )}
+                  <IconAction label={t('common.delete')} onClick={() => setConfirmDelete(true)} className="ml-auto">
+                    <Trash2 className="size-4" />
+                  </IconAction>
+                </div>
+              </>
+            )
+          }}>
           <div className="flex min-w-0 flex-1 flex-col bg-background-subtle">
             <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
               {done && url ? (
                 <video
+                  crossOrigin="anonymous"
                   ref={video}
                   src={url}
                   autoPlay
@@ -289,124 +413,7 @@ const VideoViewer: FC<Props> = ({ job, onClose, onPrev, onNext, onAction, onFavo
               </div>
             )}
           </div>
-
-          <aside className="flex w-80 shrink-0 flex-col border-border-subtle border-l">
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-              {request.prompt && (
-                <section className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-medium text-xs">{t('nova_media.video.prompt')}</h4>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('nova_media.video.copy_prompt')}
-                      onClick={() => void copyPrompt()}>
-                      <Copy className="size-3.5" />
-                    </Button>
-                  </div>
-                  <p className="select-text whitespace-pre-wrap text-foreground text-xs leading-relaxed">
-                    {request.prompt}
-                  </p>
-                  {request.negativePrompt && (
-                    <p className="select-text text-muted-foreground text-xs">
-                      {t('nova_media.video.negative')}: {request.negativePrompt}
-                    </p>
-                  )}
-                </section>
-              )}
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-                {details.map(([label, value]) => (
-                  <div key={label} className="contents">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="select-text truncate text-right text-foreground">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              <section className="flex flex-col gap-1.5">
-                <h4 className="font-medium text-xs">{t('nova_media.video.next_steps')}</h4>
-                <ActionButton
-                  icon={SlidersHorizontal}
-                  label={t('nova_media.video.action.reuse')}
-                  onClick={() => onAction(job, { kind: 'reuse' })}
-                />
-                <ActionButton
-                  icon={RefreshCw}
-                  label={t('nova_media.video.action.retry')}
-                  onClick={() => onAction(job, { kind: 'retry' })}
-                />
-                {done && (
-                  <>
-                    {request.mode !== 'upscale' && request.mode !== 'avatar' && (
-                      <ActionButton
-                        icon={Film}
-                        label={t('nova_media.video.action.extend')}
-                        onClick={() => onAction(job, { kind: 'extend' })}
-                      />
-                    )}
-                    <ActionButton
-                      icon={ImageIcon}
-                      label={t('nova_media.video.action.frame_to_video')}
-                      onClick={() => {
-                        const image = currentFrame()
-                        if (image) onAction(job, { kind: 'frame', image, as: 'first' })
-                      }}
-                    />
-                    <ActionButton
-                      icon={Images}
-                      label={t('nova_media.video.action.frame_as_reference')}
-                      onClick={() => {
-                        const image = currentFrame()
-                        if (image) onAction(job, { kind: 'frame', image, as: 'reference' })
-                      }}
-                    />
-                    <ActionButton
-                      icon={Scissors}
-                      label={t('nova_media.video.action.edit')}
-                      onClick={() => onAction(job, { kind: 'edit', clip })}
-                    />
-                    <ActionButton
-                      icon={ArrowUpFromLine}
-                      label={t('nova_media.video.action.upscale')}
-                      onClick={() => onAction(job, { kind: 'upscale', clip })}
-                    />
-                  </>
-                )}
-              </section>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-1 border-border-subtle border-t p-3">
-              {done && (
-                <>
-                  <Button
-                    variant="emphasis"
-                    size="sm"
-                    onClick={() =>
-                      void ipcApi.request('nova.media.save_as', { path: clip, suggestedName: `${name}.mp4` })
-                    }>
-                    <Download className="size-3.5" />
-                    {t('nova_media.save_as')}
-                  </Button>
-                  <IconAction
-                    label={t('nova_media.show_in_folder')}
-                    onClick={() => void ipcApi.request('nova.media.reveal', { path: clip })}>
-                    <FolderOpen className="size-4" />
-                  </IconAction>
-                  <IconAction label={t('nova_media.video.save_frame')} onClick={() => void saveFrame()}>
-                    <Camera className="size-4" />
-                  </IconAction>
-                  <IconAction
-                    label={t(job.favorite ? 'nova_media.video.unfavorite' : 'nova_media.video.favorite')}
-                    onClick={() => onFavorite(job)}>
-                    <Star className={cn('size-4', job.favorite && 'fill-current text-warning')} />
-                  </IconAction>
-                </>
-              )}
-              <IconAction label={t('common.delete')} onClick={() => setConfirmDelete(true)} className="ml-auto">
-                <Trash2 className="size-4" />
-              </IconAction>
-            </div>
-          </aside>
-        </div>
+        </ToolWorkbench>
         <ConfirmDialog
           open={confirmDelete}
           onOpenChange={setConfirmDelete}

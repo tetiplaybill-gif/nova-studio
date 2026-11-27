@@ -74,11 +74,14 @@ export const ContextManagementSettings = () => {
   )
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle className="justify-start gap-1.5">
-        {t('settings.models.context_management.title')}{' '}
-        <HelpTooltip content={t('settings.models.context_management.scope_description')} />
-      </SettingTitle>
+    <SettingGroup
+      theme={theme}
+      heading={
+        <SettingTitle className="justify-start gap-1.5">
+          {t('settings.models.context_management.title')}{' '}
+          <HelpTooltip content={t('settings.models.context_management.scope_description')} />
+        </SettingTitle>
+      }>
       <SettingDivider />
       {/* Outside the master switch: scope is not an overflow policy. */}
       <SettingRow id="setting-general-context-max-messages" className="scroll-mt-6">
@@ -185,8 +188,8 @@ export const ContextManagementSettings = () => {
                 </div>
               </SettingRow>
               <SettingDivider />
-              <SettingRow>
-                <SettingRowTitle>{t('settings.models.context_management.compress_model')}</SettingRowTitle>
+              <SettingRow
+                label={<SettingRowTitle>{t('settings.models.context_management.compress_model')}</SettingRowTitle>}>
                 <div className={`flex min-w-0 items-center ${settingsControlClasses.model}`}>
                   <DefaultModelSelector
                     model={compressModel}

@@ -85,11 +85,12 @@ const SiyuanSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.siyuan.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.siyuan.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-siyuan-api-url" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.siyuan.api_url')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-siyuan-api-url"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.siyuan.api_url')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -100,16 +101,20 @@ const SiyuanSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-siyuan-token" className="scroll-mt-6">
-        <SettingRowTitle className="flex items-center gap-1.5">
-          <span>{t('settings.data.siyuan.token.label')}</span>
-          <HelpTooltip
-            content={t('settings.data.siyuan.token.help')}
-            placement="left"
-            iconProps={{ className: 'text-text-2 cursor-pointer' }}
-            onClick={handleSiyuanHelpClick}
-          />
-        </SettingRowTitle>
+      <SettingRow
+        id="setting-data-siyuan-token"
+        className="scroll-mt-6"
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            <span>{t('settings.data.siyuan.token.label')}</span>
+            <HelpTooltip
+              content={t('settings.data.siyuan.token.help')}
+              placement="left"
+              iconProps={{ className: 'text-text-2 cursor-pointer' }}
+              onClick={handleSiyuanHelpClick}
+            />
+          </SettingRowTitle>
+        }>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <RowFlex className="w-full min-w-0 items-center gap-2">
             <Input
@@ -127,8 +132,7 @@ const SiyuanSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.siyuan.box_id')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.siyuan.box_id')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -139,8 +143,7 @@ const SiyuanSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.siyuan.root_path')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.siyuan.root_path')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"

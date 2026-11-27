@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileEditRecovery, FileEditSessionProvider } from '@renderer/components/FileEditSessionProvider'
 import { useCache } from '@renderer/data/hooks/useCache'
 import { useFileEditSession } from '@renderer/hooks/useFileEditSession'
+import type { ipcApi } from '@renderer/ipc'
 import { fileErrorCodes } from '@shared/ipc/errors/file'
 import { IpcError } from '@shared/ipc/errors/IpcError'
 import { fileEditRequestSchemas } from '@shared/ipc/schemas/fileEdit'
@@ -15,7 +16,10 @@ import { createEditTransport } from '../../../../tests/helpers/file/editTranspor
 import { WindowFileEditRecovery } from '../WindowFileEditRecovery'
 
 vi.unmock('@cherrystudio/ui')
-const ipc = vi.hoisted(() => ({ request: vi.fn(), on: vi.fn(() => () => {}) }))
+const ipc = vi.hoisted(() => ({
+  request: vi.fn(),
+  on: vi.fn<typeof ipcApi.on<'file.edit.flush_notes_requested'>>(() => () => {})
+}))
 const navigation = vi.hoisted(() => ({ openTab: vi.fn() }))
 vi.mock('@renderer/ipc', () => ({ ipcApi: ipc }))
 vi.mock('@renderer/hooks/tab', () => ({ useTabs: () => navigation }))
@@ -66,19 +70,20 @@ beforeEach(() => {
   fail = false
   conflict = false
   saving = undefined
-  ipc.request.mockImplementation(
-    createEditTransport(async (route, input) => {
-      if (route === 'file.edit.read')
-        return { content: new TextEncoder().encode(disk), version: { mtime: 1, size: disk.length } }
-      if (route === 'file.edit.write') {
-        await saving
-        if (fail) throw new Error('disk full')
-        if (conflict) throw new IpcError(fileErrorCodes.STALE_VERSION, 'External edit')
-        disk = new TextDecoder().decode(fileEditRequestSchemas[route].input.parse(input).data)
-        return { mtime: 2, size: disk.length }
-      }
-      throw new Error(`Unexpected ${route}`)
-    })
+  const editTransport = createEditTransport(async (route, input) => {
+    if (route === 'file.edit.read')
+      return { content: new TextEncoder().encode(disk), version: { mtime: 1, size: disk.length } }
+    if (route === 'file.edit.write') {
+      await saving
+      if (fail) throw new Error('disk full')
+      if (conflict) throw new IpcError(fileErrorCodes.STALE_VERSION, 'External edit')
+      disk = new TextDecoder().decode(fileEditRequestSchemas[route].input.parse(input).data)
+      return { mtime: 2, size: disk.length }
+    }
+    throw new Error(`Unexpected ${route}`)
+  })
+  ipc.request.mockImplementation((route, input) =>
+    route === 'file.edit.flush_notes_completed' ? Promise.resolve(undefined) : editTransport(route, input)
   )
 })
 afterEach(cleanup)
@@ -92,6 +97,26 @@ async function edit(ownerId = 'notes') {
   await user.type(editor, 'changed')
   return { user, view }
 }
+
+it('keeps the note window open when a quit flush fails and allows unloading after a successful retry', async () => {
+  await edit()
+  fail = true
+  const flush = ipc.on.mock.lastCall?.[1]
+  if (!flush) throw new Error('Quit flush listener was not registered')
+  await act(async () => flush({ requestId: 'quit' }))
+  await waitFor(() =>
+    expect(ipc.request).toHaveBeenCalledWith('file.edit.flush_notes_completed', { requestId: 'quit', saved: false })
+  )
+  expect(disk).toBe('original')
+  expect(screen.getByRole('textbox', { name: 'draft' })).toHaveValue('changed')
+
+  fail = false
+  const unload = new Event('beforeunload', { cancelable: true })
+  await act(async () => window.dispatchEvent(unload))
+  expect(unload.defaultPrevented).toBe(true)
+  await waitFor(() => expect(disk).toBe('changed'))
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+})
 
 // A pending detached write must not be presented as a failure or lose its draft.
 it('saves a detached draft without a failure alert while the write is pending', async () => {

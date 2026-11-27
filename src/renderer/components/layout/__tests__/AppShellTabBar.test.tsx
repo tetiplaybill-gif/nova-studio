@@ -109,7 +109,7 @@ vi.mock('../../WindowControls', () => ({
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
   useTranslation: () => ({
-    t: (key: string) => (key === 'title.launchpad' ? 'Launchpad' : key),
+    t: (key: string) => (key === 'nova_ui.nav.home' ? 'Home' : key),
     i18n: { language: 'en' }
   })
 }))
@@ -311,7 +311,7 @@ describe('AppShellTabBar', () => {
     expect(screen.getByRole('button', { name: 'Emoji' })).toHaveAttribute('title', 'Emoji')
   })
 
-  it('appends a fresh launchpad from the plus button while a middle tab is active', async () => {
+  it('appends a fresh home dashboard from the plus button while a middle tab is active', async () => {
     const user = userEvent.setup()
     MockUseCacheUtils.setPersistCacheValue('ui.tab.normal_tabs', [createTab('home'), createTab('a'), createTab('b')])
     MockUseCacheUtils.setPersistCacheValue('ui.tab.active_tab_id', 'a')
@@ -329,11 +329,11 @@ describe('AppShellTabBar', () => {
 
     for (const count of [4, 5]) {
       act(() => result.current.setActiveTab('a'))
-      await user.click(screen.getByRole('button', { name: 'Launchpad' }))
+      await user.click(screen.getByRole('button', { name: 'Home' }))
 
       expect(result.current.tabs).toHaveLength(count)
       expect(result.current.tabs.slice(0, 3).map((tab) => tab.id)).toEqual(['home', 'a', 'b'])
-      expect(result.current.tabs.at(-1)?.url).toBe('/app/launchpad')
+      expect(result.current.tabs.at(-1)?.url).toBe('/app/home')
       expect(result.current.activeTabId).toBe(result.current.tabs.at(-1)?.id)
     }
   })

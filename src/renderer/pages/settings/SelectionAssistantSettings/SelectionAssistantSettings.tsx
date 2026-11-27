@@ -106,34 +106,39 @@ const SelectionAssistantSettings: FC = () => {
 
   return (
     <SettingsContentColumn theme={theme}>
-      <SettingGroup theme={theme}>
-        <SettingsPageHeader
-          className="mb-0"
-          title={
-            <>
-              <span className="text-[15px] font-semibold">{t('selection.name')}</span>
-              <button
-                type="button"
-                className="cursor-pointer border-0 bg-transparent p-0 text-xs font-normal text-link hover:underline"
-                onClick={() => openExternalWebsite('https://github.com/CherryHQ/cherry-studio/issues/6505')}>
-                {'FAQ & ' + t('settings.about.feedback.button')}
-              </button>
-            </>
-          }
-          action={
-            <div
-              id="setting-selection-assistant-enable-selection-assistant"
-              className="flex scroll-mt-6 items-center gap-2">
-              <span className="text-xs font-normal text-muted-foreground">{t('selection.settings.enable.title')}</span>
-              <Switch
-                aria-label={t('selection.settings.enable.title')}
-                checked={isSupportedOS && selectionEnabled}
-                onCheckedChange={handleEnableCheckboxChange}
-                disabled={!isSupportedOS}
-              />
-            </div>
-          }
-        />
+      <SettingGroup
+        theme={theme}
+        heading={
+          <SettingsPageHeader
+            className="mb-0"
+            title={
+              <>
+                <span className="text-[15px] font-semibold">{t('selection.name')}</span>
+                <button
+                  type="button"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-normal text-link hover:underline"
+                  onClick={() => openExternalWebsite('https://github.com/CherryHQ/cherry-studio/issues/6505')}>
+                  {'FAQ & ' + t('settings.about.feedback.button')}
+                </button>
+              </>
+            }
+            action={
+              <div
+                id="setting-selection-assistant-enable-selection-assistant"
+                className="flex scroll-mt-6 items-center gap-2">
+                <span className="text-xs font-normal text-muted-foreground">
+                  {t('selection.settings.enable.title')}
+                </span>
+                <Switch
+                  aria-label={t('selection.settings.enable.title')}
+                  checked={isSupportedOS && selectionEnabled}
+                  onCheckedChange={handleEnableCheckboxChange}
+                  disabled={!isSupportedOS}
+                />
+              </div>
+            }
+          />
+        }>
         {(!selectionEnabled || !isSupportedOS || (showWaylandHint && linuxEnvInfo)) && (
           <>
             <SettingDivider />
@@ -201,8 +206,7 @@ const SelectionAssistantSettings: FC = () => {
       </SettingGroup>
       {selectionEnabled && !isCompositorIncompatible && (
         <>
-          <SettingGroup theme={theme}>
-            <SettingTitle>{t('selection.settings.toolbar.title')}</SettingTitle>
+          <SettingGroup theme={theme} heading={<SettingTitle>{t('selection.settings.toolbar.title')}</SettingTitle>}>
             <SettingDivider />
             <SettingRow>
               <SettingLabel>
@@ -264,8 +268,7 @@ const SelectionAssistantSettings: FC = () => {
               <Switch checked={isCompact} onCheckedChange={setIsCompact} />
             </SettingRow>
           </SettingGroup>
-          <SettingGroup theme={theme}>
-            <SettingTitle>{t('selection.settings.window.title')}</SettingTitle>
+          <SettingGroup theme={theme} heading={<SettingTitle>{t('selection.settings.window.title')}</SettingTitle>}>
             <SettingDivider />
             <SettingRow>
               <SettingLabel>
@@ -328,8 +331,7 @@ const SelectionAssistantSettings: FC = () => {
           <SelectionActionsList actionItems={actions} setActionItems={setActionItems} />
           {/* Wayland sessions report no program name, so filter mode never applies there. */}
           {!isLinuxWaylandDisplay && (
-            <SettingGroup theme={theme}>
-              <SettingTitle>{t('selection.settings.advanced.title')}</SettingTitle>
+            <SettingGroup theme={theme} heading={<SettingTitle>{t('selection.settings.advanced.title')}</SettingTitle>}>
               <SettingDivider />
               <SettingRow>
                 <SettingLabel>

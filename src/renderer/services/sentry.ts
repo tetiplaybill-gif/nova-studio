@@ -12,6 +12,7 @@ import {
 
 import { hasReportingOwner, isCancellation } from '@shared/utils/errorReporting'
 import { getSentryBuildContext, getSentryLogContext, sanitizeSentryEvent } from '@shared/utils/sentry'
+import { SENTRY_DSN } from '@shared/utils/sentryConfig'
 
 import { name, version } from '../../../package.json'
 import { loggerService, resolveWindowSourceFromMeta } from './LoggerService'
@@ -22,7 +23,7 @@ import { loggerService, resolveWindowSourceFromMeta } from './LoggerService'
  * a window opened with its own `partition` would silently report nothing.
  */
 export function initSentry(): void {
-  if (import.meta.env.DEV) return
+  if (import.meta.env.DEV || !SENTRY_DSN) return
   const buildContext = getSentryBuildContext(name, version, __APP_EDITION__)
   const windowSource = resolveWindowSourceFromMeta(document) || 'UNKNOWN'
 

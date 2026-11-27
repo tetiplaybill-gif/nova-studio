@@ -341,6 +341,38 @@ export class VoiceService {
     return this.invoke(() => this.ipc.request('ai.transcription.locales.list', { modelId }))
   }
 
+  requestCameraPermission(): Promise<OutputFor<'ai.voice.context.camera'>> {
+    return this.ipc.request('ai.voice.context.camera')
+  }
+
+  captureScreenContext(): Promise<OutputFor<'ai.voice.context.screen'>> {
+    return this.ipc.request('ai.voice.context.screen')
+  }
+
+  listRealtimeProviders(): Promise<OutputFor<'ai.voice.realtime.providers'>> {
+    return this.ipc.request('ai.voice.realtime.providers')
+  }
+
+  listRealtimeModels(input: InputFor<'ai.voice.realtime.models'>): Promise<OutputFor<'ai.voice.realtime.models'>> {
+    return this.ipc.request('ai.voice.realtime.models', input)
+  }
+
+  connectRealtime(input: InputFor<'ai.voice.realtime.connect'>): Promise<OutputFor<'ai.voice.realtime.connect'>> {
+    return this.ipc.request('ai.voice.realtime.connect', input)
+  }
+
+  getConnectorStatus(input: InputFor<'ai.voice.connector.status'>): Promise<OutputFor<'ai.voice.connector.status'>> {
+    return this.ipc.request('ai.voice.connector.status', input)
+  }
+
+  forgetConnector(input: InputFor<'ai.voice.connector.forget'>): Promise<OutputFor<'ai.voice.connector.forget'>> {
+    return this.ipc.request('ai.voice.connector.forget', input)
+  }
+
+  saveConnector(input: InputFor<'ai.voice.connector.save'>): Promise<OutputFor<'ai.voice.connector.save'>> {
+    return this.ipc.request('ai.voice.connector.save', input)
+  }
+
   getModelStatus(input: InputFor<'ai.voice.model.status'>): Promise<OutputFor<'ai.voice.model.status'>> {
     return this.invoke(() => this.ipc.request('ai.voice.model.status', input))
   }

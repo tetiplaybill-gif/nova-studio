@@ -656,7 +656,7 @@ const exportImageAssets = async (
 }
 
 export const exportTopicAsMarkdown = async (
-  topic: Topic,
+  topic: Topic & { deletedAt?: string },
   exportReasoning?: boolean,
   excludeCitations?: boolean,
   chooseImageMode?: ImageModeChooser
@@ -672,7 +672,7 @@ export const exportTopicAsMarkdown = async (
   if (!markdownExportPath) {
     try {
       const fileName = removeSpecialCharactersForFileName(topic.name) + '.md'
-      const messages = await getTopicMessages(topic.id)
+      const messages = await getTopicMessages(topic.id, topic.deletedAt ? { inTrash: true } : undefined)
       const built = await buildMarkdownWithImages(
         messages ?? [],
         (overrides) => topicToMarkdown(topic, exportReasoning, excludeCitations, overrides, messages ?? []),
@@ -694,7 +694,7 @@ export const exportTopicAsMarkdown = async (
     try {
       const timestamp = dayjs().format('YYYY-MM-DD-HH-mm-ss')
       const fileName = removeSpecialCharactersForFileName(topic.name) + ` ${timestamp}.md`
-      const messages = await getTopicMessages(topic.id)
+      const messages = await getTopicMessages(topic.id, topic.deletedAt ? { inTrash: true } : undefined)
       const built = await buildMarkdownWithImages(
         messages ?? [],
         (overrides) => topicToMarkdown(topic, exportReasoning, excludeCitations, overrides, messages ?? []),

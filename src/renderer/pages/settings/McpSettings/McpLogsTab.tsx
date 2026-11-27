@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@cherrystudio/ui'
+import { Badge, Button } from '@cherrystudio/ui'
 import { loggerService } from '@logger'
 import CopyButton from '@renderer/components/CopyButton'
 import { ipcApi } from '@renderer/ipc'
@@ -19,7 +19,9 @@ interface McpLogsTabProps {
 const McpLogsTab = ({ serverId }: McpLogsTabProps) => {
   const { t } = useTranslation()
   const [logs, setLogs] = useState<(McpServerLogEntry & { serverId?: string })[]>([])
-  const logsText = useMemo(() => formatMcpLogs(logs), [logs])
+  const [view, setView] = useState<'tools' | 'server'>('tools')
+  const visible = useMemo(() => logs.filter((log) => (view === 'tools') === Boolean(log.toolCall)), [logs, view])
+  const logsText = useMemo(() => formatMcpLogs(visible), [visible])
 
   useEffect(() => {
     let disposed = false
@@ -50,29 +52,41 @@ const McpLogsTab = ({ serverId }: McpLogsTabProps) => {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-foreground-tertiary text-sm">
-          {t('settings.mcp.logsHint', 'Logs from the MCP server process')}
-        </span>
+        <div className="flex flex-wrap items-center gap-1">
+          {(['tools', 'server'] as const).map((name) => (
+            <Button
+              key={name}
+              size="sm"
+              variant={view === name ? 'secondary' : 'ghost'}
+              aria-pressed={view === name}
+              onClick={() => setView(name)}>
+              {name === 'tools' ? t('settings.mcp.toolCalls') : t('settings.mcp.serverOutput')}
+            </Button>
+          ))}
+        </div>
         <CopyButton
           textToCopy={logsText}
           size={14}
           successFeedback="icon"
-          disabled={logs.length === 0}
+          disabled={visible.length === 0}
           tooltip={t('settings.mcp.copyLogs', 'Copy logs')}
         />
       </div>
       <LogList className="selectable pt-0">
-        {logs.length === 0 && (
-          <span className="text-foreground-tertiary text-sm">{t('settings.mcp.noLogs', 'No logs yet')}</span>
+        {visible.length === 0 && (
+          <span className="text-foreground-tertiary text-sm">
+            {view === 'tools' ? t('settings.mcp.noToolCalls') : t('settings.mcp.noLogs', 'No logs yet')}
+          </span>
         )}
-        {logs.map((log, index) => (
+        {visible.map((log, index) => (
           <LogItem key={`${log.timestamp}-${index}`}>
             <LogHeader>
               <Timestamp>{new Date(log.timestamp).toLocaleTimeString()}</Timestamp>
               <Badge variant="outline" className={mapLogLevelClass(log.level)}>
-                {log.level}
+                {log.toolCall ? t(`settings.mcp.callState.${log.toolCall.state}`) : log.level}
               </Badge>
               <LogMessage>{log.message}</LogMessage>
+              {log.toolCall?.durationMs !== undefined && <Timestamp>{log.toolCall.durationMs} ms</Timestamp>}
             </LogHeader>
             {log.data !== undefined && <PreBlock>{formatMcpLogData(log.data)}</PreBlock>}
           </LogItem>
@@ -146,7 +160,7 @@ function mergeServerLogs(
   const merged: (McpServerLogEntry & { serverId?: string })[] = []
 
   for (const log of [...history, ...current]) {
-    const key = `${log.timestamp}:${log.level}:${log.source ?? ''}:${log.message}`
+    const key = `${log.toolCall?.id ?? ''}:${log.toolCall?.state ?? ''}:${log.timestamp}:${log.level}:${log.source ?? ''}:${log.message}`
     if (seen.has(key)) continue
     seen.add(key)
     merged.push(log)

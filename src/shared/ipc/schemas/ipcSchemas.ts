@@ -43,6 +43,7 @@ import { type ScreenshotEventSchemas, screenshotRequestSchemas } from './screens
 import { screenshotChatRequestSchemas, type ScreenshotChatEventSchemas } from './screenshotChat'
 import { type SelectionEventSchemas, selectionRequestSchemas } from './selection'
 import { skillRequestSchemas } from './skill'
+import { studioCanvasRequestSchemas } from './studioCanvas'
 import { type SystemEventSchemas, systemRequestSchemas } from './system'
 import { type TabEventSchemas, tabRequestSchemas } from './tab'
 import { toolResultRequestSchemas } from './toolResult'
@@ -52,6 +53,7 @@ import { type VoiceEventSchemas, voiceRequestSchemas } from './voice'
 import { type WebSearchEventSchemas, webSearchRequestSchemas } from './webSearch'
 import { type WebviewEventSchemas, webviewRequestSchemas } from './webview'
 import { type WindowEventSchemas, windowRequestSchemas } from './window'
+import { workstationRequestSchemas, type WorkstationEvents } from './workstation'
 
 /**
  * Global request registry — the single source of truth the main router parses
@@ -71,6 +73,8 @@ export const ipcRequestSchemas = {
   ...browserRequestSchemas,
   ...channelRequestSchemas,
   ...cherryinRequestSchemas,
+  ...studioCanvasRequestSchemas,
+  ...workstationRequestSchemas,
   ...novaRequestSchemas,
   ...novaMediaRequestSchemas,
   ...cherryCloudRequestSchemas,
@@ -126,6 +130,7 @@ export type IpcRoute = keyof IpcRequestSchemas
  * its own `*EventSchemas` type here.
  */
 export type IpcEventSchemas = AiEventSchemas &
+  WorkstationEvents &
   NovaMediaEventSchemas &
   ApiGatewayEventSchemas &
   AppEventSchemas &

@@ -28,9 +28,19 @@ vi.mock('@renderer/hooks/useTheme', () => ({
 
 vi.mock('@renderer/components/SettingsPrimitives', () => ({
   SettingDivider: () => <hr />,
-  SettingGroup: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
+  SettingGroup: ({ children, heading }: { children: React.ReactNode; heading?: React.ReactNode }) => (
+    <section>
+      {heading}
+      {children}
+    </section>
+  ),
   SettingHelpText: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SettingRow: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SettingRow: ({ label, children }: { label?: React.ReactNode; children: React.ReactNode }) => (
+    <div>
+      {label}
+      {children}
+    </div>
+  ),
   SettingRowTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   SettingTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>
 }))

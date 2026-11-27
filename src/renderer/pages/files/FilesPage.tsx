@@ -1,5 +1,6 @@
-import { ArrowLeft, MoreHorizontal, Upload } from 'lucide-react'
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import '../libraryWorkbench.css'
+import { ArrowLeft, FileSearch, Files, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Upload } from 'lucide-react'
+import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -9,7 +10,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
-  PageHeader,
   ScrollArea
 } from '@cherrystudio/ui'
 import { dataApiService } from '@data/DataApiService'
@@ -280,6 +280,8 @@ function FilesPage({ entryId, onEntryIdChange }: FilesPageProps) {
     [entryId]
   )
   const [filter, setFilter] = useState<SidebarFilter>({ kind: 'library', value: 'all' })
+  const [navigatorOpen, setNavigatorOpen] = useState(true)
+  const navigatorId = useId()
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const selectionAnchorIdRef = useRef<string | null>(null)
   const deleteRequestPendingRef = useRef(false)
@@ -869,20 +871,55 @@ function FilesPage({ entryId, onEntryIdChange }: FilesPageProps) {
   ])
 
   return (
-    <div data-ui="files.view" className="relative flex min-h-0 flex-1 overflow-hidden">
-      <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${embeddedPreview ? 'invisible' : ''}`}>
-        <FileSidebar
-          filter={filter}
-          onFilterChange={(f) => {
-            setFilter(f)
-            setSelectedIds(new Set())
-            setRenamingId(null)
-          }}
-          fileCounts={fileCounts}
-        />
+    <section data-ui="files.view" className="prism-library-desk">
+      <header className="prism-library-toolbar prism-files-toolbar" hidden={Boolean(embeddedPreview)}>
+        <button
+          type="button"
+          className="prism-library-icon prism-library-leading"
+          aria-label={t(navigatorOpen ? 'navbar.hide_sidebar' : 'navbar.show_sidebar')}
+          aria-controls={navigatorId}
+          aria-expanded={navigatorOpen}
+          onClick={() => setNavigatorOpen((open) => !open)}>
+          {navigatorOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+        </button>
+        <h1 className="flex-1">{activeFilterLabel}</h1>
+        <div className="flex shrink-0 items-center gap-2">
+          {!isImageGrid && selectedIds.size > 0 && (
+            <FileToolbar
+              selectedCount={selectedIds.size}
+              batchDeleteLabel={batchDeleteLabel}
+              deleteDisabled={deleteRequestPending}
+              onBatchDelete={() => handleDelete()}
+            />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleUploadClick()}
+            className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground hover:text-foreground">
+            <Upload className="size-3.5" />
+            <span>{t('files.upload')}</span>
+          </Button>
+        </div>
+      </header>
+      <div className="prism-library-body">
+        <div id={navigatorId} className="prism-file-navigator" hidden={!navigatorOpen}>
+          <FileSidebar
+            filter={filter}
+            onFilterChange={(f) => {
+              if (embeddedPreview) closeEmbeddedPreview()
+              setFilter(f)
+              setSelectedIds(new Set())
+              setRenamingId(null)
+            }}
+            fileCounts={fileCounts}
+          />
+        </div>
 
         <div
           data-ui="files.content"
+          hidden={Boolean(embeddedPreview)}
+          style={embeddedPreview ? { display: 'none' } : undefined}
           className={`relative flex min-w-0 flex-1 flex-col transition-colors ${dragOver ? 'bg-accent/25' : ''}`}
           onDragOver={(e) => {
             e.preventDefault()
@@ -897,31 +934,6 @@ function FilesPage({ entryId, onEntryIdChange }: FilesPageProps) {
               .filter((path): path is AbsoluteFilePath => Boolean(path))
             void handleImportPaths(paths)
           }}>
-          <PageHeader
-            title={activeFilterLabel}
-            className="relative mb-0 h-9 pb-1 after:pointer-events-none after:absolute after:right-3 after:bottom-0 after:left-3 after:border-b after:border-border after:content-['']"
-            action={
-              <div className="flex shrink-0 items-center gap-2">
-                {!isImageGrid && selectedIds.size > 0 && (
-                  <FileToolbar
-                    selectedCount={selectedIds.size}
-                    batchDeleteLabel={batchDeleteLabel}
-                    deleteDisabled={deleteRequestPending}
-                    onBatchDelete={() => handleDelete()}
-                  />
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleUploadClick()}
-                  className="h-7 -translate-y-px gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground hover:text-foreground">
-                  <Upload className="size-3.5 translate-y-px" />
-                  <span>{t('files.upload')}</span>
-                </Button>
-              </div>
-            }
-          />
-
           {dragOver && (
             <div className="pointer-events-none absolute inset-0 z-50 m-2 flex items-center justify-center rounded-lg border-2 border-dashed border-border-strong bg-accent/25">
               <div className="text-center">
@@ -964,9 +976,13 @@ function FilesPage({ entryId, onEntryIdChange }: FilesPageProps) {
               ) : (
                 <div className="flex h-full flex-1 flex-col items-center justify-center px-6">
                   {files.length === 0 ? (
-                    <EmptyState title={t('files.empty.title')} />
+                    <EmptyState className="prism-library-empty" icon={Files} title={t('files.empty.title')} />
                   ) : (
-                    <EmptyState title={t('files.empty.no_match_title')} />
+                    <EmptyState
+                      className="prism-library-empty"
+                      icon={FileSearch}
+                      title={t('files.empty.no_match_title')}
+                    />
                   )}
                 </div>
               )
@@ -1005,33 +1021,31 @@ function FilesPage({ entryId, onEntryIdChange }: FilesPageProps) {
             )}
           </ScrollArea>
         </div>
-      </div>
 
-      {embeddedPreview && (
-        <section
-          aria-label={embeddedPreview.fileName}
-          className="absolute inset-0 z-20 flex min-h-0 min-w-0 flex-col overflow-hidden">
-          <FilePreview
-            filePath={embeddedPreview.filePath}
-            refreshKey={embeddedPreview.refreshKey}
-            header={
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('common.back')}
-                  className="size-6 min-h-6 min-w-6 rounded p-0 text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
-                  onClick={closeEmbeddedPreview}>
-                  <ArrowLeft className="size-3.5" />
-                </Button>
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{embeddedPreview.fileName}</span>
-              </>
-            }
-          />
-        </section>
-      )}
-    </div>
+        {embeddedPreview && (
+          <section aria-label={embeddedPreview.fileName} className="prism-library-preview">
+            <FilePreview
+              filePath={embeddedPreview.filePath}
+              refreshKey={embeddedPreview.refreshKey}
+              header={
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('common.back')}
+                    className="size-6 min-h-6 min-w-6 rounded p-0 text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+                    onClick={closeEmbeddedPreview}>
+                    <ArrowLeft className="size-3.5" />
+                  </Button>
+                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">{embeddedPreview.fileName}</span>
+                </>
+              }
+            />
+          </section>
+        )}
+      </div>
+    </section>
   )
 }
 

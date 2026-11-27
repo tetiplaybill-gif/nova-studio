@@ -42,9 +42,10 @@ import type { MenuPresentationMode, TopicTabPosition } from '@shared/data/prefer
 import { ThemeMode } from '@shared/data/preference/preferenceTypes'
 import { hasV1CustomCssMarker } from '@shared/utils/customCssMigration'
 
+import { useSettingsSearchKeyboard } from '../settingsSearch/store'
 import ThemeColorPicker from './components/ThemeColorPicker'
 
-const DEFAULT_COLOR_PRIMARY = '#ff6a2b'
+const DEFAULT_COLOR_PRIMARY = '#657ac2'
 const DEFAULT_ZOOM_FACTOR = 1
 const THEME_COLOR_PRESETS = [
   DEFAULT_COLOR_PRIMARY,
@@ -68,6 +69,7 @@ type ThemePreviewOption = {
   label: string
   value: ThemeMode
 }
+type AppearanceSection = 'theme' | 'workspace' | 'messages' | 'all'
 
 const defaultFontPreviewFamily = "'Inter Variable', -apple-system, system-ui, Arial, sans-serif"
 const fontComboboxClassName = 'h-8 rounded-md border-border bg-transparent pl-3 pr-8 text-sm dark:bg-input/30'
@@ -113,6 +115,8 @@ const AppearanceSettings: FC = () => {
   const { setTimeoutTimer } = useTimer()
   const { userTheme, setUserTheme } = useUserTheme()
 
+  const [tone, setTone] = usePreference('workstation.prism_tone')
+  const [reduceMotion, setReduceMotion] = usePreference('workstation.reduce_motion')
   const [windowStyle, setWindowStyle] = usePreference('ui.window_style')
   const [menuPresentationMode, setMenuPresentationMode] = usePreference('menu.presentation_mode')
   const [customCss, setCustomCss] = usePreference('ui.custom_css')
@@ -128,7 +132,15 @@ const AppearanceSettings: FC = () => {
 
   const [currentZoom, setCurrentZoom] = useState(1.0)
   const [fontList, setFontList] = useState<string[]>([])
+  const [section, setSection] = useState<AppearanceSection>('all')
+  const { pendingFocusId } = useSettingsSearchKeyboard()
+  const revealSearchTarget = pendingFocusId?.startsWith('setting-appearance-')
+  const shownSection = revealSearchTarget ? 'all' : section
   const isDefaultZoom = Math.abs(currentZoom - DEFAULT_ZOOM_FACTOR) < 0.001
+
+  useEffect(() => {
+    if (revealSearchTarget) setSection('all')
+  }, [revealSearchTarget])
 
   const themeOptions: ThemePreviewOption[] = [
     { value: ThemeMode.light, label: t('settings.theme.light'), icon: Sun },
@@ -308,16 +320,54 @@ const AppearanceSettings: FC = () => {
   )
 
   return (
-    <SettingsContentColumn theme={theme} innerClassName="[&>*+*]:mt-8">
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.theme.title')}</SettingTitle>
-        <SettingDivider />
+    <SettingsContentColumn theme={theme}>
+      <SegmentedControl<AppearanceSection>
+        aria-label={t('settings.appearance.title')}
+        value={shownSection}
+        onValueChange={setSection}
+        options={[
+          { value: 'theme', label: t('settings.theme.title') },
+          { value: 'workspace', label: t('settings.general.common.sections.display') },
+          { value: 'messages', label: t('settings.messages.title') },
+          { value: 'all', label: t('common.all') }
+        ]}
+        size="sm"
+        className="mb-1 max-w-full flex-wrap gap-0.5 rounded-lg"
+      />
+      <SettingGroup
+        theme={theme}
+        hidden={shownSection !== 'all' && shownSection !== 'theme'}
+        heading={<SettingTitle>{t('settings.theme.title')}</SettingTitle>}>
         <div id="setting-appearance-theme-mode" className="scroll-mt-6">
-          <ThemePreviewSelector value={settedTheme} options={themeOptions} onChange={setTheme} />
+          <ThemePreviewSelector
+            value={settedTheme}
+            options={themeOptions}
+            accent={userTheme.colorPrimary}
+            onChange={setTheme}
+          />
         </div>
         <SettingDivider />
-        <SettingRow id="setting-appearance-theme-color-primary" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.theme.color_primary')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-prism-tone"
+          label={<SettingRowTitle>{t('settings.workstation.prismTone')}</SettingRowTitle>}>
+          <div className="prism-tones" role="group" aria-label={t('settings.workstation.prismTone')}>
+            {(['cool', 'warm'] as const).map((choice) => (
+              <button
+                type="button"
+                key={choice}
+                aria-pressed={choice === tone}
+                onClick={() => void setTone(choice).catch(() => toast.error(t('settings.workstation.saveError')))}>
+                <i aria-hidden="true" />
+                {t(choice === 'cool' ? 'settings.workstation.prismCool' : 'settings.workstation.prismWarm')}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-theme-color-primary"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.theme.color_primary')}</SettingRowTitle>}>
           <WideControlRow>
             <ThemeColorPicker
               value={userTheme.colorPrimary}
@@ -328,22 +378,37 @@ const AppearanceSettings: FC = () => {
             />
           </WideControlRow>
         </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-workstation-motion"
+          label={<SettingRowTitle>{t('settings.workstation.reduceMotion')}</SettingRowTitle>}>
+          <Switch
+            aria-label={t('settings.workstation.reduceMotion')}
+            checked={reduceMotion}
+            onCheckedChange={(value) =>
+              void setReduceMotion(value).catch(() => toast.error(t('settings.workstation.saveError')))
+            }
+          />
+        </SettingRow>
       </SettingGroup>
 
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.common.sections.display')}</SettingTitle>
+      <SettingGroup
+        theme={theme}
+        hidden={shownSection !== 'all' && shownSection !== 'workspace'}
+        heading={<SettingTitle>{t('settings.general.common.sections.display')}</SettingTitle>}>
         <SettingDivider />
         {isLinux && (
           <>
-            <SettingRow>
-              <SettingRowTitle>{t('settings.use_system_title_bar.title')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.use_system_title_bar.title')}</SettingRowTitle>}>
               <Switch checked={useSystemTitleBar} onCheckedChange={handleUseSystemTitleBarChange} />
             </SettingRow>
             <SettingDivider />
           </>
         )}
-        <SettingRow id="setting-appearance-zoom" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.zoom.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-zoom"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.zoom.title')}</SettingRowTitle>}>
           <ZoomButtonGroup>
             {!isDefaultZoom && (
               <Tooltip content={t('preview.reset')} delay={800}>
@@ -383,15 +448,16 @@ const AppearanceSettings: FC = () => {
         {isMac && (
           <>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.theme.window.style.transparent')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.theme.window.style.transparent')}</SettingRowTitle>}>
               <Switch checked={windowStyle === 'transparent'} onCheckedChange={handleWindowStyleChange} />
             </SettingRow>
           </>
         )}
         <SettingDivider />
-        <SettingRow id="setting-appearance-menu-presentation-mode" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.general.common.menu.presentation_mode.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-menu-presentation-mode"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.general.common.menu.presentation_mode.title')}</SettingRowTitle>}>
           <SegmentedControl<MenuPresentationMode>
             value={menuPresentationMode}
             onValueChange={handleMenuPresentationModeChange}
@@ -400,8 +466,10 @@ const AppearanceSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-appearance-chat-list-position" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.display.list_position.chat')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-chat-list-position"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.display.list_position.chat')}</SettingRowTitle>}>
           <SegmentedControl<TopicTabPosition>
             value={topicListPosition}
             onValueChange={setTopicListPosition}
@@ -411,8 +479,10 @@ const AppearanceSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-appearance-work-list-position" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.display.list_position.work')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-work-list-position"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.display.list_position.work')}</SettingRowTitle>}>
           <SegmentedControl<TopicTabPosition>
             value={sessionListPosition}
             onValueChange={setSessionListPosition}
@@ -423,11 +493,15 @@ const AppearanceSettings: FC = () => {
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.display.font.title')}</SettingTitle>
+      <SettingGroup
+        theme={theme}
+        hidden={shownSection !== 'all' && shownSection !== 'workspace'}
+        heading={<SettingTitle>{t('settings.display.font.title')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-appearance-font-global" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.display.font.global')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-font-global"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.display.font.global')}</SettingRowTitle>}>
           <SelectorRow className="gap-2">
             {userTheme.userFontFamily && (
               <Button
@@ -455,8 +529,10 @@ const AppearanceSettings: FC = () => {
           </SelectorRow>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-appearance-font-code" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.display.font.code')}</SettingRowTitle>
+        <SettingRow
+          id="setting-appearance-font-code"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.display.font.code')}</SettingRowTitle>}>
           <SelectorRow className="gap-2">
             {userTheme.userCodeFontFamily && (
               <Button
@@ -485,10 +561,14 @@ const AppearanceSettings: FC = () => {
         </SettingRow>
       </SettingGroup>
 
-      <ChatPreferenceSections />
+      <div hidden={shownSection !== 'all' && shownSection !== 'messages'} className="mt-3.5 space-y-3.5">
+        <ChatPreferenceSections />
+      </div>
 
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('chat.settings.code_execution.title')}</SettingTitle>
+      <SettingGroup
+        theme={theme}
+        hidden={shownSection !== 'all' && shownSection !== 'messages'}
+        heading={<SettingTitle>{t('chat.settings.code_execution.title')}</SettingTitle>}>
         <SettingDivider />
         <SettingRow id="setting-appearance-code-execution-enabled" className="scroll-mt-6">
           <Flex className="items-center gap-1">
@@ -531,8 +611,10 @@ const AppearanceSettings: FC = () => {
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.display.custom.css.label')}</SettingTitle>
+      <SettingGroup
+        theme={theme}
+        hidden={shownSection !== 'all' && shownSection !== 'theme'}
+        heading={<SettingTitle>{t('settings.display.custom.css.label')}</SettingTitle>}>
         {hasV1CustomCssMarker(customCss) && (
           <SettingDescription>{t('settings.display.custom.css.migration_notice')}</SettingDescription>
         )}
@@ -561,67 +643,36 @@ const AppearanceSettings: FC = () => {
   )
 }
 
-const ThemePreview = ({ mode }: { mode: ThemeMode }) => {
-  if (mode === ThemeMode.system) {
-    return (
-      <div className="flex aspect-video w-full overflow-hidden rounded-md border border-neutral-400">
-        <div className="flex w-1/2 bg-white">
-          <div className="w-1/3 border-r border-neutral-200 bg-neutral-100 p-1">
-            <div className="size-1.5 rounded-full bg-neutral-400" />
-          </div>
-          <div className="flex-1 p-1.5">
-            <div className="h-1.5 w-3/4 rounded-full bg-neutral-300" />
-            <div className="mt-1.5 h-1 w-full rounded-full bg-neutral-200" />
-            <div className="mt-1 h-1 w-2/3 rounded-full bg-neutral-200" />
-          </div>
+const ThemePreview = ({ mode, accent }: { mode: ThemeMode; accent?: string }) => (
+  <div className="nova-theme-preview" aria-hidden="true">
+    {(mode === ThemeMode.system ? [ThemeMode.light, ThemeMode.dark] : [mode]).map((scheme) => (
+      <div className="nova-theme-preview-surface" key={scheme} style={{ colorScheme: scheme }}>
+        <div className="nova-theme-preview-title" />
+        <div className="nova-theme-preview-directory">
+          <i />
+          <i />
+          <i />
         </div>
-        <div className="flex w-1/2 bg-neutral-950">
-          <div className="w-1/3 border-r border-neutral-700 bg-neutral-900 p-1">
-            <div className="size-1.5 rounded-full bg-neutral-500" />
-          </div>
-          <div className="flex-1 p-1.5">
-            <div className="h-1.5 w-3/4 rounded-full bg-neutral-600" />
-            <div className="mt-1.5 h-1 w-full rounded-full bg-neutral-800" />
-            <div className="mt-1 h-1 w-2/3 rounded-full bg-neutral-800" />
+        <div className="nova-theme-preview-room">
+          <i />
+          <div className="nova-theme-preview-composer">
+            <span style={{ backgroundColor: accent }} />
           </div>
         </div>
       </div>
-    )
-  }
-
-  const isDarkPreview = mode === ThemeMode.dark
-
-  return (
-    <div
-      className={cn(
-        'flex aspect-video w-full overflow-hidden rounded-md border',
-        isDarkPreview ? 'border-neutral-700 bg-neutral-950' : 'border-neutral-300 bg-white'
-      )}>
-      <div
-        className={cn(
-          'w-1/4 border-r p-1.5',
-          isDarkPreview ? 'border-neutral-700 bg-neutral-900' : 'border-neutral-200 bg-neutral-100'
-        )}>
-        <div className={cn('size-1.5 rounded-full', isDarkPreview ? 'bg-neutral-500' : 'bg-neutral-400')} />
-        <div className={cn('mt-1.5 h-1 w-full rounded-full', isDarkPreview ? 'bg-neutral-700' : 'bg-neutral-300')} />
-        <div className={cn('mt-1 h-1 w-2/3 rounded-full', isDarkPreview ? 'bg-neutral-700' : 'bg-neutral-300')} />
-      </div>
-      <div className="flex-1 p-2">
-        <div className={cn('h-1.5 w-1/2 rounded-full', isDarkPreview ? 'bg-neutral-600' : 'bg-neutral-300')} />
-        <div className={cn('mt-2 h-1 w-full rounded-full', isDarkPreview ? 'bg-neutral-800' : 'bg-neutral-200')} />
-        <div className={cn('mt-1 h-1 w-3/4 rounded-full', isDarkPreview ? 'bg-neutral-800' : 'bg-neutral-200')} />
-      </div>
-    </div>
-  )
-}
+    ))}
+  </div>
+)
 
 const ThemePreviewSelector = ({
   value,
   options,
+  accent,
   onChange
 }: {
   value: ThemeMode
   options: ThemePreviewOption[]
+  accent?: string
   onChange: (value: ThemeMode) => unknown
 }) => (
   <div className="grid w-full grid-cols-3 gap-2">
@@ -644,7 +695,7 @@ const ThemePreviewSelector = ({
                 ? 'border-primary ring-2 ring-primary/20'
                 : 'border-border group-hover:border-border-strong group-hover:bg-accent'
             )}>
-            <ThemePreview mode={option.value} />
+            <ThemePreview mode={option.value} accent={accent} />
           </div>
           <span className="mt-2 flex items-center justify-center gap-1.5 text-sm">
             <Icon className="size-4" />

@@ -295,6 +295,10 @@ describe('mainWindowNavigation', () => {
   })
 
   describe('isAllowedRoute', () => {
+    it.each(['/home', '/chat', '/studio', '/voice', '/plugins'])('opens the exact workbench alias %s', (route) => {
+      expect(isAllowedRoute(route)).toBe(true)
+      expect(isAllowedRoute(route + '/unknown')).toBe(false)
+    })
     it('allows real app routes under the /app prefix, with or without a query string', () => {
       expect(isAllowedRoute('/app/agents')).toBe(true)
       expect(isAllowedRoute('/app/agents?intent=feedback&sessionId=abc')).toBe(true)

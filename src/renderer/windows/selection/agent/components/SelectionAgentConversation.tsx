@@ -141,7 +141,7 @@ export const SelectionAgentConversation: FC<SelectionAgentConversationProps> = (
 
   return (
     <ChatSidePaddingProvider sidePaddingPx={SIDE_PADDING_PX} messageEndInsetPx={MESSAGE_END_INSET_PX}>
-      <div className="flex h-full min-h-0 flex-col">
+      <section className="prism-agent-room">
         <SelectionAgentHeader
           avatar={
             agent ? (
@@ -159,7 +159,7 @@ export const SelectionAgentConversation: FC<SelectionAgentConversationProps> = (
           onOpenInMainWindow={() => void openInMainWindow()}
           {...headerProps}
         />
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="prism-agent-transcript">
           {session && (
             <AgentSessionMessages
               agentId={agent?.id}
@@ -179,34 +179,36 @@ export const SelectionAgentConversation: FC<SelectionAgentConversationProps> = (
               respondToolApproval={runtime.respondToolApproval}
             />
           )}
-        </div>
-        {missingModel && agent && (
-          <div className="px-3 pb-2 text-warning text-xs">
-            {t('selection.agent.no_model_notice', { name: agent.name })}
-          </div>
-        )}
-        {session && (
-          <AgentComposerSlot
-            agentId={agent?.id}
-            activeAgent={agent}
-            activeModel={model}
-            workspaceWarning={workspaceWarning}
-            isMultiSelectMode={false}
-            session={session}
-            sessionId={runtime.sessionId}
-            sendMessage={runtime.sendMessage}
-            stop={runtime.stop}
-            isStreaming={runtime.isPending}
-            sendDisabled={!agent}
-            composerContext={runtime.composerContext}
-            editing={runtime.editing}
-            editBusy={runtime.editBusy}
-            cancelEditing={runtime.cancelEditing}
-            resendEditedMessage={runtime.resendEditedMessage}
-            steerWhileBusy
-          />
-        )}
-      </div>
+        </main>
+        <footer className="prism-agent-dock">
+          {missingModel && agent && (
+            <div className="px-3 pb-2 text-warning text-xs">
+              {t('selection.agent.no_model_notice', { name: agent.name })}
+            </div>
+          )}
+          {session && (
+            <AgentComposerSlot
+              agentId={agent?.id}
+              activeAgent={agent}
+              activeModel={model}
+              workspaceWarning={workspaceWarning}
+              isMultiSelectMode={false}
+              session={session}
+              sessionId={runtime.sessionId}
+              sendMessage={runtime.sendMessage}
+              stop={runtime.stop}
+              isStreaming={runtime.isPending}
+              sendDisabled={!agent}
+              composerContext={runtime.composerContext}
+              editing={runtime.editing}
+              editBusy={runtime.editBusy}
+              cancelEditing={runtime.cancelEditing}
+              resendEditedMessage={runtime.resendEditedMessage}
+              steerWhileBusy
+            />
+          )}
+        </footer>
+      </section>
     </ChatSidePaddingProvider>
   )
 }

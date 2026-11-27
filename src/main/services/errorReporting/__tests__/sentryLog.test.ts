@@ -53,6 +53,7 @@ const { captureExceptionMock, captureEventMock, preferences, tmpLogsDir } = vi.h
 vi.unmock('@logger')
 vi.unmock('winston')
 vi.unmock('winston-daily-rotate-file')
+vi.mock('@shared/utils/sentryConfig', () => ({ SENTRY_DSN: 'https://public@example.invalid/1' }))
 vi.mock('@main/core/paths/constants', () => ({ LOGS_DIR: tmpLogsDir }))
 vi.mock('@main/ipc/handlers/ipcHandlers', async () => {
   const { agentHandlers } = await import('@main/ipc/handlers/agent')

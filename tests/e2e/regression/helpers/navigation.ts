@@ -19,7 +19,7 @@ export async function dismissTransientDialogs(page: Page): Promise<void> {
 export async function dismissOnboarding(page: Page): Promise<void> {
   const button = page.getByRole('button', { name: 'Set up later', exact: true })
   if (await button.isVisible().catch(() => false)) await button.click()
-  await expect(page.locator('#app-sidebar, [data-ui~="settings.view"]:visible').first()).toBeVisible({
+  await expect(page.locator('.nova-rail, #app-sidebar, [data-ui~="settings.view"]:visible').first()).toBeVisible({
     timeout: 30_000
   })
 }
@@ -27,7 +27,8 @@ export async function dismissOnboarding(page: Page): Promise<void> {
 export async function openLaunchpad(page: Page): Promise<void> {
   await dismissOnboarding(page)
   if (await page.getByRole('heading', { name: 'Apps', exact: true }).isVisible()) return
-  await page.getByRole('button', { name: 'Launchpad', exact: true }).last().click()
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Home', exact: true }).click()
+  await page.getByRole('button', { name: 'Browse all tools', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Apps', exact: true })).toBeVisible()
 }
 
@@ -39,6 +40,8 @@ export async function openLaunchpadApp(page: Page, name: string): Promise<void> 
 async function openAccountMenu(page: Page): Promise<Locator> {
   const accountMenu = page.locator('[aria-label="Account menu"], [aria-label="账户菜单"]')
   if (!(await accountMenu.isVisible())) {
+    if (!(await page.locator('[data-ui~="app.sidebar"]').isVisible()))
+      await page.getByRole('button', { name: /^(All tools|所有工具)$/ }).click()
     await page
       .locator('[data-ui~="app.sidebar"]')
       .getByRole('button', { name: /^(User|用户)$/ })

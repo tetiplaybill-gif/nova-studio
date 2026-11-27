@@ -27,6 +27,7 @@ import { assertOutsideManagedStorageMutation } from './utils/managedStorageGuard
 
 const logger = loggerService.withContext('FileEditService')
 const MAX_LEASES_PER_WINDOW = 64
+const QUIT_FLUSH_TIMEOUT_MS = 5000
 interface EditLease {
   owner: WindowId
   resource: FileEditResource
@@ -44,12 +45,15 @@ interface EditLease {
 export class FileEditService extends BaseService {
   private readonly leases = new Map<string, EditLease>()
   private readonly closedOwners = new Set<WindowId>()
+  private readonly quitFlushes = new Map<WindowId, { requestId: string; resolve: (saved: boolean) => void }>()
   private stopped = false
 
   protected override onInit(): void {
     this.stopped = false
+    this.registerDisposable(application.registerQuitGuard(() => this.flushNotesBeforeQuit()))
     this.registerDisposable(
       application.get('WindowManager').onWindowDestroyed(({ id }) => {
+        this.quitFlushes.get(id)?.resolve(false)
         this.closedOwners.add(id)
         void this.closeOwner(id).catch((error) => logger.error('Failed to release file edit leases', error))
       })
@@ -58,7 +62,32 @@ export class FileEditService extends BaseService {
 
   protected override async onStop(): Promise<void> {
     this.stopped = true
+    for (const pending of this.quitFlushes.values()) pending.resolve(false)
     await Promise.all([...this.leases.values()].map((lease) => this.close(lease.owner, lease.resource.editId)))
+  }
+
+  completeNoteFlush(owner: WindowId, requestId: string, saved: boolean): void {
+    const pending = this.quitFlushes.get(owner)
+    if (pending?.requestId === requestId) pending.resolve(saved)
+  }
+
+  private flushNotesBeforeQuit(): boolean | Promise<boolean> {
+    const owners = new Set([...this.leases.values()].map((lease) => lease.owner))
+    if (!owners.size) return true
+    const requests = [...owners].map(async (owner) => {
+      const requestId = randomUUID()
+      const { promise, resolve } = Promise.withResolvers<boolean>()
+      this.quitFlushes.set(owner, { requestId, resolve })
+      const timeout = setTimeout(() => resolve(false), QUIT_FLUSH_TIMEOUT_MS)
+      try {
+        application.get('IpcApiService').send(owner, 'file.edit.flush_notes_requested', { requestId })
+        return await promise
+      } finally {
+        clearTimeout(timeout)
+        this.quitFlushes.delete(owner)
+      }
+    })
+    return Promise.all(requests).then((saved) => saved.every(Boolean))
   }
 
   async open(owner: WindowId, handle: FileHandle): Promise<FileEditResource> {

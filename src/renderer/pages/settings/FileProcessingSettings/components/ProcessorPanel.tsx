@@ -352,10 +352,13 @@ export function ProcessorPanel({
 
       {doc2xCapability ? (
         <div className="flex flex-col gap-3 border-border-subtle border-t pt-4">
-          <SettingRow className="items-center gap-4 py-0">
-            <SettingRowTitle className="w-24 shrink-0">
-              {t('settings.tool.file_processing.processors.doc2x.fields.model')}
-            </SettingRowTitle>
+          <SettingRow
+            className="items-center gap-4 py-0"
+            label={
+              <SettingRowTitle className="w-24 shrink-0">
+                {t('settings.tool.file_processing.processors.doc2x.fields.model')}
+              </SettingRowTitle>
+            }>
             <Select
               value={doc2xCapability.modelId || 'v2'}
               onValueChange={(value) => void setDoc2xOptionAndPersist('modelId', value)}>
@@ -368,10 +371,13 @@ export function ProcessorPanel({
               </SelectContent>
             </Select>
           </SettingRow>
-          <SettingRow className="items-center gap-4 py-0">
-            <SettingRowTitle className="w-24 shrink-0">
-              {t('settings.tool.file_processing.processors.doc2x.fields.formula_level')}
-            </SettingRowTitle>
+          <SettingRow
+            className="items-center gap-4 py-0"
+            label={
+              <SettingRowTitle className="w-24 shrink-0">
+                {t('settings.tool.file_processing.processors.doc2x.fields.formula_level')}
+              </SettingRowTitle>
+            }>
             <Select
               value={String(doc2xCapability.formulaLevel ?? 0)}
               disabled={doc2xCapability.modelId !== 'v3-2026'}

@@ -204,6 +204,21 @@ describe('ShortcutSettings shortcut recorder', () => {
     } as unknown as typeof window.api
   })
 
+  it('applies an editor preset atomically without replacing other shortcut overrides', async () => {
+    shortcutsMock.shortcuts = [
+      makeShortcut({ command: 'app.search' }),
+      makeShortcut({ command: 'app.sidebar.toggle', label: 'Sidebar' }),
+      makeShortcut({ command: 'tab.next', label: 'Next tab' })
+    ]
+    const user = userEvent.setup()
+    renderShortcutSettings()
+    await user.selectOptions(screen.getByLabelText('settings.workstation.shortcutPreset'), 'vscode')
+    expect(preferenceServiceSetMultipleMock).toHaveBeenCalledWith({
+      'shortcut.app.search': { binding: ['CommandOrControl', 'Shift', 'P'], enabled: true },
+      'shortcut.app.sidebar.toggle': { binding: ['CommandOrControl', 'B'], enabled: true }
+    })
+  })
+
   it('allows toggling the real exit fullscreen shortcut while keeping Escape fixed', async () => {
     const user = userEvent.setup()
     const rule = REGISTERED_KEYBINDINGS.find((item) => item.command === 'app.fullscreen.exit')!
@@ -276,12 +291,12 @@ describe('ShortcutSettings shortcut recorder', () => {
     fireEvent.click(screen.getByText('settings.shortcuts.press_shortcut'))
     const recorder = screen.getByRole('button', { name: 'settings.shortcuts.press_shortcut' })
 
-    fireEvent.keyDown(recorder, { key: 'K', code: 'KeyK', ctrlKey: true, shiftKey: true, bubbles: true })
+    fireEvent.keyDown(recorder, { key: 'J', code: 'KeyJ', ctrlKey: true, shiftKey: true, bubbles: true })
 
     expect(parentKeyDown).not.toHaveBeenCalled()
     await waitFor(() => {
       expect(shortcutsMock.updatePreference).toHaveBeenCalledWith('shortcut.app.search', {
-        binding: ['CommandOrControl', 'Shift', 'K'],
+        binding: ['CommandOrControl', 'Shift', 'J'],
         enabled: true
       })
     })

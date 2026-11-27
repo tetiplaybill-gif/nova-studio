@@ -40,13 +40,13 @@ const i18nMock = vi.hoisted(() => ({
   resolvedLanguage: 'en-US'
 }))
 const enabledProvidersMock: Array<{ id: string; isEnabled: boolean }> = []
-const novaProviderMock: { provider?: { id: string; apiKeys: Array<{ id: string; label?: string }> } } = {}
-const enabledModelsMock: Array<{ id: string; providerId: string; isEnabled: boolean; capabilities: string[] }> = []
-const selectedModelsMock: {
-  defaultModel?: { id: string; providerId: string; capabilities: string[] }
-  quickModel?: { id: string; providerId: string; capabilities: string[] }
-  translateModel?: { id: string; providerId: string; capabilities: string[] }
+const novaProviderMock: {
+  provider?: { id: string; apiKeys: Array<{ id: string; label?: string; isEnabled: boolean }> }
 } = {}
+const enabledModelsMock: Array<{ id: string; providerId: string; isEnabled: boolean; capabilities: string[] }> = []
+const selectedModelsMock: Partial<
+  Record<'defaultModel' | 'quickModel' | 'translateModel', (typeof enabledModelsMock)[number]>
+> = {}
 const defaultUsePreferenceImplementation = mockUsePreference.getMockImplementation()
 const defaultUseMultiplePreferencesImplementation = mockUseMultiplePreferences.getMockImplementation()
 
@@ -129,6 +129,8 @@ vi.mock('@renderer/components/WindowControls', () => ({
 }))
 
 vi.mock('@renderer/pages/settings/ProviderSettings', () => ({
+  ProviderSetting: ({ providerId }: { providerId: string }) =>
+    providerId === 'nova' ? <input aria-label="settings.provider.nova.email" /> : null,
   ProviderSettingsPage: () => <div data-testid="provider-settings" />,
   useProviderModelSync: () => ({
     syncProviderModels: syncProviderModelsMock,
@@ -139,7 +141,7 @@ vi.mock('@renderer/pages/settings/ProviderSettings', () => ({
 vi.mock('@renderer/pages/settings/ModelSettings/ModelSettings', () => ({
   default: (props: {
     autoFillEmptyModels?: boolean
-    modelFilter?: (model: { providerId: string; capabilities: string[] }) => boolean
+    modelFilter?: (model: { providerId: string; isEnabled: boolean; capabilities: string[] }) => boolean
     onDefaultModelSelected?: (model: { id: string; providerId: string }) => void | Promise<void>
     showPaintingModel?: boolean
   }) => {
@@ -192,6 +194,7 @@ describe('OnboardingPage', () => {
       if (route === 'cherry_cloud.status.get') return { phase: 'signed-out', accountId: null, displayName: null }
       if (route === 'cherry_cloud.login.start') return { phase: 'authorizing', accountId: null, displayName: null }
       if (route === 'cherry_cloud.login.cancel') return { phase: 'signed-out', accountId: null, displayName: null }
+      if (route === 'nova.summary') return { keyActive: true }
       if (route === 'cherry_cloud.models.sync') {
         return {
           entitledModelIds: [],
@@ -227,9 +230,14 @@ describe('OnboardingPage', () => {
       isEnabled: true,
       capabilities: []
     })
-    selectedModelsMock.defaultModel = { id: 'default-model', providerId: 'openai', capabilities: [] }
-    selectedModelsMock.quickModel = { id: 'quick-model', providerId: 'openai', capabilities: [] }
-    selectedModelsMock.translateModel = { id: 'translate-model', providerId: 'openai', capabilities: [] }
+    selectedModelsMock.defaultModel = { id: 'default-model', providerId: 'openai', isEnabled: true, capabilities: [] }
+    selectedModelsMock.quickModel = { id: 'quick-model', providerId: 'openai', isEnabled: true, capabilities: [] }
+    selectedModelsMock.translateModel = {
+      id: 'translate-model',
+      providerId: 'openai',
+      isEnabled: true,
+      capabilities: []
+    }
     novaProviderMock.provider = undefined
     MockUsePreferenceUtils.setPreferenceValue('app.onboarding.provider_setup.status', 'pending')
     MockUsePreferenceUtils.setPreferenceValue('app.privacy.data_collection.enabled', true)
@@ -240,10 +248,18 @@ describe('OnboardingPage', () => {
     vi.useRealTimers()
   })
 
-  it('NOVA Studio offers only the NOVA account sign-in, which opens provider setup', async () => {
+  it('opens the NOVA account form directly and requires an enabled key before choosing models', async () => {
     cherryServices.enabled = false
     try {
-      render(<OnboardingPage />)
+      enabledProvidersMock.splice(0, enabledProvidersMock.length, { id: 'nova', isEnabled: true })
+      enabledModelsMock.push({
+        id: NOVA_DEFAULT_UNIQUE_MODEL_ID,
+        providerId: 'nova',
+        isEnabled: true,
+        capabilities: []
+      })
+      novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio', isEnabled: false }] }
+      const view = render(<OnboardingPage />)
 
       expect(screen.queryByRole('button', { name: /onboarding\.welcome\.other_provider/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /login_cherryin|login_cherry_cloud/ })).not.toBeInTheDocument()
@@ -251,7 +267,13 @@ describe('OnboardingPage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /onboarding\.welcome\.login_nova/ }))
 
-      expect(await screen.findByRole('heading', { name: 'onboarding.provider_setup.title' })).toBeInTheDocument()
+      expect(await screen.findByLabelText('settings.provider.nova.email')).toBeInTheDocument()
+      const next = screen.getByRole('button', { name: 'onboarding.provider_setup.next' })
+      expect(next).toHaveAttribute('aria-disabled', 'true')
+
+      novaProviderMock.provider.apiKeys[0].isEnabled = true
+      view.rerender(<OnboardingPage />)
+      expect(next).toHaveAttribute('aria-disabled', 'false')
     } finally {
       cherryServices.enabled = true
     }
@@ -454,7 +476,7 @@ describe('OnboardingPage', () => {
   })
 
   it('does not complete with a persisted model whose provider is unavailable', async () => {
-    selectedModelsMock.translateModel = { id: 'legacy::model', providerId: 'legacy', capabilities: [] }
+    selectedModelsMock.translateModel = { id: 'legacy::model', providerId: 'legacy', isEnabled: true, capabilities: [] }
     render(<OnboardingPage />)
 
     await openModelSelection()
@@ -462,19 +484,34 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: /onboarding\.select_model\.start/ })).toBeDisabled()
   })
 
+  it('blocks completion when a saved default model has been disabled', async () => {
+    selectedModelsMock.translateModel = {
+      id: 'openai::legacy',
+      providerId: 'openai',
+      isEnabled: false,
+      capabilities: []
+    }
+    render(<OnboardingPage />)
+
+    await openModelSelection()
+
+    expect(screen.getByRole('button', { name: 'onboarding.select_model.start' })).toBeDisabled()
+  })
+
   it('excludes CherryAI models, hides painting, and rejects built-in selections', async () => {
-    selectedModelsMock.defaultModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
-    selectedModelsMock.quickModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
-    selectedModelsMock.translateModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
+    const cherryModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, isEnabled: true, capabilities: [] }
+    selectedModelsMock.defaultModel = cherryModel
+    selectedModelsMock.quickModel = cherryModel
+    selectedModelsMock.translateModel = cherryModel
     render(<OnboardingPage />)
 
     await openModelSelection()
 
     const modelSettingsProps = modelSettingsPropsMock.mock.lastCall?.[0]
 
-    expect(modelSettingsProps?.modelFilter?.({ providerId: CHERRYAI_PROVIDER_ID, capabilities: [] })).toBe(false)
-    expect(modelSettingsProps?.modelFilter?.({ providerId: CHERRY_CLOUD_PROVIDER_ID, capabilities: [] })).toBe(false)
-    expect(modelSettingsProps?.modelFilter?.({ providerId: 'openai', capabilities: [] })).toBe(true)
+    expect(modelSettingsProps?.modelFilter?.(cherryModel)).toBe(false)
+    expect(modelSettingsProps?.modelFilter?.({ ...cherryModel, providerId: CHERRY_CLOUD_PROVIDER_ID })).toBe(false)
+    expect(modelSettingsProps?.modelFilter?.({ ...cherryModel, providerId: 'openai' })).toBe(true)
     expect(screen.getByRole('button', { name: /onboarding\.select_model\.start/ })).toBeDisabled()
   })
 
@@ -564,7 +601,7 @@ describe('OnboardingPage', () => {
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('signed_out')
 
-    novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio' }] }
+    novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio', isEnabled: true }] }
     view.rerender(<OnboardingPage />)
 
     await waitFor(() =>
@@ -573,8 +610,17 @@ describe('OnboardingPage', () => {
     expect(screen.queryByRole('heading', { name: 'onboarding.select_model.title' })).not.toBeInTheDocument()
   })
 
+  it('keeps a returning customer signed out when the saved key was revoked', async () => {
+    MockUsePreferenceUtils.setPreferenceValue('app.onboarding.provider_setup.status', 'signed_out')
+    novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio', isEnabled: true }] }
+    cloudMocks.ipcRequest.mockResolvedValue({ keyActive: false })
+    await act(async () => void render(<OnboardingPage />))
+
+    expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('signed_out')
+  })
+
   it('does not resume on its own during first-run setup, even with a NOVA key', async () => {
-    novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio' }] }
+    novaProviderMock.provider = { id: 'nova', apiKeys: [{ id: 'k', label: 'NOVA Studio', isEnabled: true }] }
     render(<OnboardingPage />)
 
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -943,9 +989,10 @@ describe('OnboardingPage', () => {
       isEnabled: true,
       capabilities: []
     })
-    selectedModelsMock.defaultModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
-    selectedModelsMock.quickModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
-    selectedModelsMock.translateModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, capabilities: [] }
+    const cherryModel = { id: 'cherryai::qwen', providerId: CHERRYAI_PROVIDER_ID, isEnabled: true, capabilities: [] }
+    selectedModelsMock.defaultModel = cherryModel
+    selectedModelsMock.quickModel = cherryModel
+    selectedModelsMock.translateModel = cherryModel
     oauthWithCherryInMock.mockImplementation(async (setKey: (keys: string) => Promise<void>) => {
       await setKey('sk-one, sk-two')
       return 'sk-one, sk-two'

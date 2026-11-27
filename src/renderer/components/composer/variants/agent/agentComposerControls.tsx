@@ -9,7 +9,11 @@ import {
   ComposerToolbarControls,
   ComposerToolMenuControls
 } from '../shared/ComposerControlScaffolding'
-import { AgentConversationControls, type AgentConversationControlsProps } from './AgentConversationControls'
+import {
+  AgentConversationControls,
+  type AgentConversationControlsProps,
+  AgentModelControl
+} from './AgentConversationControls'
 
 type AgentComposerControlProps = Omit<
   AgentConversationControlsProps,
@@ -18,16 +22,20 @@ type AgentComposerControlProps = Omit<
   topBarPortalAvailable: boolean
   topBarPortalIconOnly: boolean
   leadingControl?: React.ReactNode
+  modelAccessory?: React.ReactNode
   renderQuickPanelShortcuts?: (args: {
     inputAdapter?: AgentComposerInputAdapter
     unifiedPanelControl?: AgentComposerUnifiedPanelControl
+    pinnedArea?: 'tools' | 'permissions'
   }) => React.ReactNode
 }
 type ComposerSurfaceProps = React.ComponentProps<typeof ComposerSurface>
 type AgentComposerControlSlots = Pick<
   ComposerSurfaceProps,
   'renderLeftControls' | 'renderBelowControls' | 'renderCompactControls'
->
+> & {
+  renderPermissionsBesideSend?: AgentComposerControlProps['renderQuickPanelShortcuts']
+}
 export type AgentComposerControlsRenderer = (props: AgentComposerControlProps) => AgentComposerControlSlots
 
 export type AgentComposerInputAdapter = Parameters<NonNullable<ComposerSurfaceProps['renderLeftControls']>>[0]
@@ -105,18 +113,30 @@ export const renderAgentInputControls: AgentComposerControlsRenderer = (props) =
     renderLeftControls: (inputAdapter, unifiedPanelControl) => (
       <ComposerToolbarControls
         inputAdapter={inputAdapter}
-        leading={
+        trailing={
           <>
             {props.leadingControl}
-            {props.renderQuickPanelShortcuts?.({ inputAdapter, unifiedPanelControl })}
+            {props.renderQuickPanelShortcuts?.({ inputAdapter, unifiedPanelControl, pinnedArea: 'tools' })}
           </>
         }
         unifiedPanelControl={unifiedPanelControl}
-        renderContextControls={() => null}
+        toolMenuPlacement="beforeContext"
+        renderContextControls={(placement) => (
+          <>
+            <AgentModelControl {...props} {...placement} />
+            {props.modelAccessory}
+          </>
+        )}
       />
     ),
-    renderCompactControls: (inputAdapter, unifiedPanelControl) =>
-      props.renderQuickPanelShortcuts?.({ inputAdapter, unifiedPanelControl })
+    renderCompactControls: (inputAdapter, unifiedPanelControl) => (
+      <>
+        <AgentModelControl {...props} side="top" iconOnly />
+        {props.modelAccessory}
+        {props.renderQuickPanelShortcuts?.({ inputAdapter, unifiedPanelControl, pinnedArea: 'tools' })}
+      </>
+    ),
+    renderPermissionsBesideSend: props.renderQuickPanelShortcuts
   }
 }
 

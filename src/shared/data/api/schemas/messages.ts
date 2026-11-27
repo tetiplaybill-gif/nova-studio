@@ -126,6 +126,8 @@ export const BranchMessagesQuerySchema = z.strictObject({
   cursor: z.string().optional(),
   /** Page size */
   limit: z.number().int().positive().optional(),
+  /** Scoped read of an archived topic; write operations still require an active topic. */
+  inTrash: z.literal(true).optional(),
   /** End node ID (defaults to topic.activeNodeId) */
   nodeId: z.string().optional(),
   /** Whether to include siblingsGroup in response */

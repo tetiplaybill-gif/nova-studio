@@ -10,12 +10,13 @@ import { NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
 const NovaAccountCard: FC = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { summary } = useNovaSummary()
+  const { summary, status, unavailable } = useNovaSummary()
 
   if (summary === undefined) return <div className="mx-2.5 mb-2 h-[58px]" />
 
-  const name = summary?.name || summary?.email || t('nova_ui.settings.signed_out')
-  const initial = (summary?.name || summary?.email || 'N').trim().charAt(0).toUpperCase()
+  const accountName = status?.signedIn ? status.name || status.email : ''
+  const name = accountName || t(unavailable ? 'settings.provider.nova.title' : 'nova_ui.settings.signed_out')
+  const initial = (accountName || 'N').trim().charAt(0).toUpperCase()
 
   return (
     <button
@@ -30,7 +31,7 @@ const NovaAccountCard: FC = () => {
         <span className="truncate text-muted-foreground text-xs">
           {summary?.keyActive
             ? t('nova_ui.settings.balance', { amount: formatUsd(summary.balanceUsd) })
-            : t('nova_ui.settings.connect')}
+            : t(unavailable ? 'settings.provider.nova.error.unavailable' : 'nova_ui.settings.connect')}
         </span>
       </span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />

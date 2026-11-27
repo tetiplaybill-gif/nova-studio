@@ -101,10 +101,13 @@ export function rankEntries(
   const candidates: Candidate[] = []
   sections.forEach((section, sectionIndex) => {
     const sectionTitle = t(section.sectionTitleKey)
-    const breadcrumb = [sectionTitle]
+    const category = section.categoryKey ? t(section.categoryKey) : undefined
+    const breadcrumb = category ? [category, sectionTitle] : [sectionTitle]
 
     const sectionScore = Math.max(
       scoreField(sectionTitle, trimmed, TIER.section, true),
+      scoreField(category ?? '', trimmed, TIER.alias, false),
+      scoreField((section.categoryKey && sourceText(tEn, section.categoryKey)) ?? '', trimmed, TIER.alias, false),
       scoreField(sourceText(tEn, section.sectionTitleKey) ?? '', trimmed, TIER.alias, false)
     )
     if (sectionScore > 0) {

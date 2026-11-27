@@ -4,9 +4,9 @@
  *
  * `enabled` exists so the upstream provider tests, which exercise other presets, can turn the rule off.
  */
-export const novaOnlyProviders = { enabled: true }
+import { novaOnlyProviders, NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
 
-export const NOVA_PROVIDER_ID = 'nova'
+export { novaOnlyProviders, NOVA_PROVIDER_ID }
 
 /**
  * NOVA is the only provider, so its first API key switches it on: a key pasted in by hand (rather than

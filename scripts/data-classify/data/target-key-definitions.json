@@ -540,6 +540,34 @@
       "description": "Translate model UniqueModelId (provider::modelId, from complex mapping llm_model_ids_to_unique)"
     },
     {
+      "targetKey": "workstation.render_workers",
+      "type": "number",
+      "defaultValue": 2,
+      "status": "classified",
+      "description": "Maximum concurrent canvas render workers"
+    },
+    {
+      "targetKey": "workstation.lod_percent",
+      "type": "number",
+      "defaultValue": 30,
+      "status": "classified",
+      "description": "Canvas detail cutoff zoom percent"
+    },
+    {
+      "targetKey": "workstation.reduce_motion",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Reduce workstation animation in addition to OS motion preferences"
+    },
+    {
+      "targetKey": "workstation.model_defaults",
+      "type": "Record<string, string>",
+      "defaultValue": {},
+      "status": "classified",
+      "description": "Preferred NOVA catalog model ID by workstation role"
+    },
+    {
       "targetKey": "feature.paintings.default_model_id",
       "type": "string",
       "defaultValue": null,

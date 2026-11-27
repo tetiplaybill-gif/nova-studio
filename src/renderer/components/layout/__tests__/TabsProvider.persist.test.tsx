@@ -351,11 +351,11 @@ describe('pinned persistence with the real store and hook', () => {
     expect(service.getPersist('ui.tab.normal_tabs')).toEqual([{ ...home, isDormant: false }])
   })
 
-  it('creates an awake launchpad when feedback rejects the only tab', async () => {
+  it('creates an awake home when feedback rejects the only tab', async () => {
     await mount([pin('home')], [], 'home', false, true)
     expect(service.getPersist(key)).toEqual([])
     expect(context.tabs).toHaveLength(1)
-    expect(context.activeTab).toMatchObject({ url: '/app/launchpad', isDormant: false })
+    expect(context.activeTab).toMatchObject({ url: '/app/home', isDormant: false })
     expect(context.activeTabId).toBe(context.tabs[0].id)
     expect(screen.getByRole('status').textContent).toBe(context.activeTabId)
     expect(service.getPersist('ui.tab.normal_tabs')).toEqual([context.activeTab])

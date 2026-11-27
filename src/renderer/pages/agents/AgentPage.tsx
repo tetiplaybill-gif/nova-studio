@@ -1,5 +1,4 @@
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import type { PropsWithChildren } from 'react'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -43,7 +42,6 @@ import { buildAgentFileWorkspaceKey, buildAgentSessionTopicId } from '@renderer/
 import { formatErrorMessage, formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { isEmoji } from '@renderer/utils/naming'
 import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
-import { cn } from '@renderer/utils/style'
 import { isDataApiNotFoundError } from '@shared/data/api/errors'
 import type { ConcreteApiPaths } from '@shared/data/api/paths'
 import type { AgentSessionEntity } from '@shared/data/api/schemas/agentSessions'
@@ -1155,60 +1153,51 @@ const AgentPage = () => {
         activeSessionSource={activeSessionSource}
         onToggleSidebar={toggleShellPane}
       />
-      <Container>
-        <div className="flex min-w-0 flex-1 shrink flex-row overflow-hidden">
-          <AgentChat
-            centerSurface={centerSurface}
-            conversationBootstrap={conversationBootstrap}
-            pane={pane}
-            paneOpen={shellPaneOpen}
-            panePosition="left"
-            onPaneCollapse={() => setShellPaneOpenManually(false)}
-            onPaneAutoCollapseChange={handlePaneAutoCollapseChange}
-            onFileNavigationRequestChange={handleFileNavigationRequestChange}
-            requestFileNavigation={requestFileNavigation}
-            paneManualToggle={paneManualToggle}
-            showResourceListControls
-            sidebarOpen={shellPaneOpen}
-            onSidebarToggle={toggleShellPane}
-            missingAgentSelection={missingAgentSelection && !visibleSession}
-            onCreateEmptySession={createAndActivateEmptySession}
-            onMissingAgentSelectionAgentChange={handleMissingAgentSelectionAgentChange}
-            onSessionWorkspaceChange={replaceSessionWorkspace}
-            onVisibleAgentChange={setLastUsedAgentId}
-            onVisibleWorkspaceChange={setLastUsedWorkspaceId}
-            locateMessageId={locateMessageId}
-            locateToEnd={locateToEnd}
-            onLocateMessageHandled={handleLocateMessageHandled}
-            selectingMissingAgent={selectingMissingAgent}
-            replacingSessionWorkspace={replacingSessionWorkspace}
-            resourcePane={resourcePane}
-            resourcePaneCount={sessionResourcePaneCount}
-            resourcePaneRevealRequest={sessionRevealRequest}
-            sessionPaneOpen={isClassicSessionLayout ? sessionPaneOpen : undefined}
-            onSessionPaneOpenChange={isClassicSessionLayout ? setSessionPaneOpen : undefined}
-            sessionPaneUserOpenIntentSeq={sessionPaneUserOpenIntentSeq}
-            composerLaunchOptions={composerLaunchOptions}
-          />
-        </div>
-        <AgentCreateDialog
-          open={agentCreateOpen}
-          onOpenChange={setAgentCreateOpen}
-          onCreated={handleAgentConversationSelect}
+      <section
+        id="agent-page"
+        data-ui="agent.view"
+        aria-label={getDefaultRouteTitle('/app/agents')}
+        className="prism-session-route">
+        <AgentChat
+          centerSurface={centerSurface}
+          conversationBootstrap={conversationBootstrap}
+          pane={pane}
+          paneOpen={shellPaneOpen}
+          panePosition="left"
+          onPaneCollapse={() => setShellPaneOpenManually(false)}
+          onPaneAutoCollapseChange={handlePaneAutoCollapseChange}
+          onFileNavigationRequestChange={handleFileNavigationRequestChange}
+          requestFileNavigation={requestFileNavigation}
+          paneManualToggle={paneManualToggle}
+          showResourceListControls
+          sidebarOpen={shellPaneOpen}
+          onSidebarToggle={toggleShellPane}
+          missingAgentSelection={missingAgentSelection && !visibleSession}
+          onCreateEmptySession={createAndActivateEmptySession}
+          onMissingAgentSelectionAgentChange={handleMissingAgentSelectionAgentChange}
+          onSessionWorkspaceChange={replaceSessionWorkspace}
+          onVisibleAgentChange={setLastUsedAgentId}
+          onVisibleWorkspaceChange={setLastUsedWorkspaceId}
+          locateMessageId={locateMessageId}
+          locateToEnd={locateToEnd}
+          onLocateMessageHandled={handleLocateMessageHandled}
+          selectingMissingAgent={selectingMissingAgent}
+          replacingSessionWorkspace={replacingSessionWorkspace}
+          resourcePane={resourcePane}
+          resourcePaneCount={sessionResourcePaneCount}
+          resourcePaneRevealRequest={sessionRevealRequest}
+          sessionPaneOpen={isClassicSessionLayout ? sessionPaneOpen : undefined}
+          onSessionPaneOpenChange={isClassicSessionLayout ? setSessionPaneOpen : undefined}
+          sessionPaneUserOpenIntentSeq={sessionPaneUserOpenIntentSeq}
+          composerLaunchOptions={composerLaunchOptions}
         />
-      </Container>
+      </section>
+      <AgentCreateDialog
+        open={agentCreateOpen}
+        onOpenChange={setAgentCreateOpen}
+        onCreated={handleAgentConversationSelect}
+      />
     </>
-  )
-}
-
-const Container = ({ children, className }: PropsWithChildren<{ className?: string }>) => {
-  return (
-    <div
-      data-ui="agent.view"
-      id="agent-page"
-      className={cn('relative flex flex-1 flex-col overflow-hidden', className)}>
-      {children}
-    </div>
   )
 }
 

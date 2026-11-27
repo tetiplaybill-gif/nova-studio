@@ -35,3 +35,4 @@ export type { AutoReadCompletion, AutoReadResult } from './AutoReadService'
 
 export { enumerateMicrophones, subscribeMicrophoneChanges } from './microphoneDevices'
 export type { MicrophoneDevice } from './microphoneDevices'
+export { PcmCapture } from './PcmCapture'

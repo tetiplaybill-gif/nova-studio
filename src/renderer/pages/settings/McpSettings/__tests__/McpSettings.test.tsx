@@ -213,6 +213,8 @@ describe('McpSettings', () => {
     await user.click(screen.getByRole('radio', { name: 'Logs' }))
 
     expect(mocks.on).toHaveBeenCalledWith('mcp.server.log', expect.any(Function))
+    expect(screen.queryByText('Server started')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'settings.mcp.serverOutput' }))
     expect(await screen.findByText('Server started')).toBeInTheDocument()
     expect(screen.getByText('Connection failed')).toBeInTheDocument()
 

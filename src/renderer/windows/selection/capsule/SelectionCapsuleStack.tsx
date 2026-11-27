@@ -1,3 +1,4 @@
+import '@renderer/assets/styles/utilityWorkbench.css'
 import { Check, CircleAlert, Hourglass, LoaderCircle, MessageCircleQuestionMark, X } from 'lucide-react'
 import type { FC } from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -44,14 +45,19 @@ const CapsuleStack: FC<{ displayId: number }> = ({ displayId }) => {
     // Main caps the host at the work area; a taller stack scrolls, starting from the corner end.
     <div className="flex max-h-screen flex-col-reverse overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {/* Column-reverse puts the first capsule nearest the corner; the padding leaves room for the shadows. */}
-      <div ref={stackRef} className="flex shrink-0 flex-col-reverse items-end gap-2 p-2">
-        {visible.map((capsule) => (
-          <Capsule key={capsule.windowId} capsule={capsule} />
-        ))}
+      <div ref={stackRef} className="prism-capsule-shelf" data-ui="selection.capsules">
+        <ol className="prism-capsule-queue">
+          {visible.map((capsule) => (
+            <li key={capsule.windowId}>
+              <Capsule capsule={capsule} />
+            </li>
+          ))}
+        </ol>
         {/* Sticky, so Show less stays reachable while a tall stack is scrolled to the corner. */}
         {foldable && (
           <button
             type="button"
+            aria-expanded={expanded}
             className="sticky top-2 h-9 rounded-full border border-border bg-popover px-3 text-muted-foreground text-xs shadow-md"
             onClick={() => setExpanded(!expanded)}>
             {expanded
@@ -92,7 +98,7 @@ const Capsule: FC<{ capsule: SelectionAgentCapsule }> = ({ capsule }) => {
   return (
     <div
       className={cn(
-        'group flex h-9 items-center gap-1 rounded-full border bg-popover pr-3 text-foreground text-xs shadow-md hover:pr-1.5',
+        'group prism-capsule-record',
         waitsOnUser ? 'border-warning-border bg-warning-subtle' : 'border-border'
       )}>
       <button
@@ -106,7 +112,7 @@ const Capsule: FC<{ capsule: SelectionAgentCapsule }> = ({ capsule }) => {
         </span>
         <span className="font-medium">{capsule.agentName}</span>
         {capsule.sessionTitle && (
-          <span className="hidden max-w-45 truncate text-muted-foreground group-hover:inline">
+          <span className="hidden max-w-45 truncate text-muted-foreground group-hover:inline group-focus-within:inline">
             {capsule.sessionTitle}
           </span>
         )}
@@ -118,7 +124,7 @@ const Capsule: FC<{ capsule: SelectionAgentCapsule }> = ({ capsule }) => {
       <button
         type="button"
         aria-label={t('common.close')}
-        className="hidden size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent group-hover:inline-flex"
+        className="prism-capsule-close"
         onClick={() => void ipcApi.request('selection.close_agent_window', capsule.windowId)}>
         <X className="size-3" />
       </button>

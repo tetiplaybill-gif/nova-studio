@@ -10,5 +10,5 @@ export const Route = createFileRoute('/settings/model')({
 
 function ModelSettingsRoute() {
   const { focus } = Route.useSearch()
-  return <ModelSettings focus={focus} />
+  return <ModelSettings workstationDefaults focus={focus} />
 }

@@ -26,7 +26,13 @@ export const SubWindowTitleBar = ({ isFullscreen }: { isFullscreen: boolean }) =
           ? 'pl-[calc(0.5rem+env(titlebar-area-x,0px))]'
           : 'pl-2'
     )}>
-    <SubWindowTitle className="min-w-0 flex-1" />
+    <div className="flex items-center gap-2 border-e border-border-subtle pe-3 text-xs font-medium">
+      <span aria-hidden="true" className="size-2 rotate-45 rounded-[1px] bg-primary" />
+      NOVA Studio
+    </div>
+    <div className="min-w-0 flex-1 truncate">
+      <SubWindowTitle />
+    </div>
     <div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
       <SubWindowControls />
     </div>

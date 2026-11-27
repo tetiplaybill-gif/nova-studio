@@ -126,7 +126,8 @@ export const CodeBlockView: React.FC<Props> = memo((props) => {
   })
 
   const canEdit = codeEditor.enabled && editable && !isStreaming
-  const hasSpecialView = SPECIAL_VIEWS.includes(language)
+  const isReactArtifact = language === 'jsx' || language === 'tsx'
+  const hasSpecialView = SPECIAL_VIEWS.includes(language) && (!isReactArtifact || allowExecution)
   const specialViewDefinition = hasSpecialView
     ? SPECIAL_VIEW_COMPONENTS[language as keyof typeof SPECIAL_VIEW_COMPONENTS]
     : undefined

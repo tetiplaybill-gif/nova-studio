@@ -1,4 +1,4 @@
-import { Menu, PackagePlus, Plus } from 'lucide-react'
+import { LayoutGrid, Menu, PackagePlus, Plus } from 'lucide-react'
 import type { FC } from 'react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +8,7 @@ import { ScrollArea } from '@cherrystudio/ui'
 import { Button, EmptyState, SearchInput, Tooltip, useDropzone } from '@cherrystudio/ui'
 import { InstallConsentDialog } from '@renderer/components/MiniApp/InstallConsentDialog'
 import App from '@renderer/components/MiniApp/MiniApp'
-import { Navbar, NavbarCenter } from '@renderer/components/Navbar'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { useTabs } from '@renderer/hooks/tab'
 import { useExitPresence } from '@renderer/hooks/useExitPresence'
 import { useMiniAppInstallPreview } from '@renderer/hooks/useMiniAppInstallPreview'
@@ -161,14 +161,18 @@ const MiniAppsPage: FC = () => {
           </div>
         </div>
       )}
-      <Navbar>
-        <NavbarCenter className="border-r-0">{t('miniApp.title')}</NavbarCenter>
-      </Navbar>
-
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Top-right action buttons */}
-        <div className="flex shrink-0 items-start justify-end p-3">
-          <div className="flex items-center gap-1">
+      <ToolWorkbench
+        title={t('miniApp.title')}
+        icon={LayoutGrid}
+        actions={
+          <div className="optical-catalog-controls">
+            <SearchInput
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onClear={() => setSearch('')}
+              placeholder={t('common.search')}
+              clearLabel={t('common.clear')}
+            />
             <Tooltip content={t('miniApp.add.title')}>
               <Button
                 variant="ghost"
@@ -188,22 +192,7 @@ const MiniAppsPage: FC = () => {
               <Menu size={14} />
             </Button>
           </div>
-        </div>
-
-        {/* Search */}
-        <div className="-mt-2 px-8">
-          <div className="mx-auto max-w-lg">
-            <SearchInput
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onClear={() => setSearch('')}
-              placeholder={t('common.search')}
-              clearLabel={t('common.clear')}
-            />
-          </div>
-        </div>
-
-        {/* Body: loading / error / empty / grid */}
+        }>
         <ScrollArea
           contentProps={{ className: 'px-8 pb-10' }}
 
@@ -320,7 +309,7 @@ const MiniAppsPage: FC = () => {
             onConfirm={droppedInstall.confirm}
           />
         )}
-      </div>
+      </ToolWorkbench>
     </div>
   )
 }

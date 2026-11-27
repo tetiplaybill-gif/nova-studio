@@ -1,8 +1,10 @@
-import { MockUseDataApiUtils } from '@test-mocks/renderer/useDataApi'
+import { mockUseQuery, MockUseDataApiUtils } from '@test-mocks/renderer/useDataApi'
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
 import { act, renderHook } from '@testing-library/react'
 import type * as ReactI18next from 'react-i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { novaOnlyProviders } from '@shared/data/presets/nova'
 
 import { useWebSearchProviders, useWebSearchSettings } from '../useWebSearch'
 
@@ -21,6 +23,21 @@ describe('useWebSearch', () => {
     MockUseDataApiUtils.resetMocks()
     MockUseDataApiUtils.mockQueryData('/providers/:providerId/api-keys', { keys: [] })
     MockUsePreferenceUtils.resetMocks()
+  })
+
+  it('skips the hidden Zhipu model credential endpoint in the NOVA edition', () => {
+    novaOnlyProviders.enabled = true
+    try {
+      const { result } = renderHook(() => useWebSearchProviders())
+      expect(mockUseQuery).toHaveBeenCalledWith(
+        '/providers/:providerId/api-keys',
+        expect.objectContaining({ enabled: false })
+      )
+      expect(result.current.getProvider('zhipu')).toBeUndefined()
+      expect(result.current.getProvider('duckduckgo')).toBeDefined()
+    } finally {
+      novaOnlyProviders.enabled = false
+    }
   })
 
   it('inherits enabled Zhipu model provider API keys when web search keys are empty', () => {

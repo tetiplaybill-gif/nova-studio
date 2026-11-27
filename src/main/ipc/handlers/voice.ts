@@ -1,6 +1,8 @@
 import { application } from '@application'
 import { VoiceRuntimeError, voiceIpcError } from '@main/ai/voice/VoiceRuntimeError'
 import type { VoiceOwner, VoiceSessionService } from '@main/ai/voice/VoiceSessionService'
+import { realtimeModels, realtimeProviders } from '@main/services/nova/openAiRealtimeVoice'
+import { hasVoiceKey, saveVoiceKey, forgetVoiceKey } from '@main/services/nova/voiceCredentials'
 import type { voiceRequestSchemas } from '@shared/ipc/schemas/voice'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 
@@ -48,6 +50,17 @@ export const voiceHandlers: IpcHandlersFor<typeof voiceRequestSchemas> = {
   'ai.transcription.abort': (input, { senderId }) =>
     callVoice(senderId, (service, owner) => service.abort(owner, input, 'transcription')),
   'ai.voice.session.state': (_input, { senderId }) => callVoice(senderId, (service, owner) => service.getState(owner)),
+  'ai.voice.connector.status': async (connector) => hasVoiceKey(connector),
+  'ai.voice.connector.save': (input) => saveVoiceKey(input.connector, input.key),
+  'ai.voice.connector.forget': (connector) => forgetVoiceKey(connector),
+  'ai.voice.realtime.providers': async () => realtimeProviders(),
+  'ai.voice.realtime.models': ({ providerId }) => realtimeModels(providerId),
+  'ai.voice.realtime.connect': (input, { senderId }) =>
+    callVoice(senderId, (service, owner) => service.connectRealtime(owner, input)),
+  'ai.voice.context.camera': (_input, { senderId }) =>
+    callVoice(senderId, (service, owner) => service.confirmCameraSnapshot(owner)),
+  'ai.voice.context.screen': (_input, { senderId }) =>
+    callVoice(senderId, (service, owner) => service.captureScreenSnapshot(owner)),
   'ai.voice.recording.start': (input, { senderId }) =>
     callVoice(senderId, (service, owner) => service.startRecording(owner, input)),
   'ai.voice.output.release': (input, { senderId }) =>

@@ -1,11 +1,13 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { notifyNovaAccountChanged, useNovaCatalog } from '@renderer/hooks/useNovaMedia'
 
 import NovaAccountCard from '../NovaAccountCard'
 
 const { provider, requestMock } = vi.hoisted(() => ({
-  provider: { id: 'nova', apiKeys: [] as Array<{ id: string; label?: string }> },
+  provider: { id: 'nova', apiKeys: [] as Array<{ id: string; label?: string; isEnabled: boolean }> },
   requestMock: vi.fn()
 }))
 
@@ -28,14 +30,14 @@ describe('NovaAccountCard', () => {
     expect(await screen.findByText('nova_ui.settings.signed_out')).toBeInTheDocument()
 
     requestMock.mockResolvedValue(account)
-    provider.apiKeys = [{ id: 'k1', label: 'NOVA Studio' }]
+    provider.apiKeys = [{ id: 'k1', label: 'NOVA Studio', isEnabled: true }]
     view.rerender(<NovaAccountCard />)
 
     expect(await screen.findByText('Buyer')).toBeInTheDocument()
   })
 
   it('goes back to signed out when the user signs out', async () => {
-    provider.apiKeys = [{ id: 'k1', label: 'NOVA Studio' }]
+    provider.apiKeys = [{ id: 'k1', label: 'NOVA Studio', isEnabled: true }]
     requestMock.mockResolvedValue(account)
     const view = render(<NovaAccountCard />)
     expect(await screen.findByText('Buyer')).toBeInTheDocument()
@@ -46,4 +48,46 @@ describe('NovaAccountCard', () => {
 
     expect(await screen.findByText('nova_ui.settings.signed_out')).toBeInTheDocument()
   })
+
+  it('keeps the customer identity visible when the balance endpoint cannot be reached', async () => {
+    requestMock.mockImplementation(async (route: string) => {
+      if (route === 'nova.status') return { signedIn: true, email: account.email, name: account.name }
+      throw new Error('offline')
+    })
+    render(<NovaAccountCard />)
+
+    expect(await screen.findByText('Buyer')).toBeInTheDocument()
+    expect(screen.getByText('settings.provider.nova.error.unavailable')).toBeInTheDocument()
+  })
+
+  it('shows a newly signed-in customer whose key still needs to be provisioned', async () => {
+    requestMock.mockResolvedValue(null)
+    render(<NovaAccountCard />)
+    expect(await screen.findByText('nova_ui.settings.signed_out')).toBeInTheDocument()
+
+    requestMock.mockResolvedValue({ ...account, keyActive: false })
+    act(() => notifyNovaAccountChanged())
+
+    expect(await screen.findByText('Buyer')).toBeInTheDocument()
+    expect(screen.getByText('nova_ui.settings.connect')).toBeInTheDocument()
+  })
+})
+
+it('updates an open media picker after NOVA connects and clears it on sign-out', async () => {
+  const model = { id: 'gpt-test', name: 'Text model', type: 'chat' }
+  requestMock.mockReset()
+  requestMock.mockResolvedValue({ ok: false, error: 'no_key' })
+  const { result } = renderHook(() => useNovaCatalog('chat'))
+  await waitFor(() => expect(result.current.error?.error).toBe('no_key'))
+  expect(result.current.models).toEqual([])
+
+  requestMock.mockResolvedValue({ ok: true, data: [model] })
+  act(() => notifyNovaAccountChanged())
+  await waitFor(() => expect(result.current.models.map((entry) => entry.id)).toEqual(['gpt-test']))
+  expect(result.current.error).toBeNull()
+
+  requestMock.mockResolvedValue({ ok: false, error: 'no_key' })
+  act(() => notifyNovaAccountChanged())
+  expect(result.current.models).toEqual([])
+  await waitFor(() => expect(result.current.error?.error).toBe('no_key'))
 })

@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from 'react'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
@@ -28,6 +28,13 @@ const getSystemTheme = () =>
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [settedTheme, setSettedTheme] = usePreference('ui.theme_mode', THEME_PREFERENCE_OPTIONS)
   const [language] = usePreference('app.language')
+
+  const [tone] = usePreference('workstation.prism_tone')
+  const [reduceMotion] = usePreference('workstation.reduce_motion')
+  useLayoutEffect(() => {
+    document.documentElement.dataset.prismTone = tone === 'warm' ? 'warm' : 'cool'
+    document.documentElement.dataset.prismMotion = reduceMotion ? 'reduced' : 'full'
+  }, [tone, reduceMotion])
 
   // Derive the first frame from the saved theme — the entry points await the preference
   // preload before rendering, so waiting for the sync-up effect below would commit one
@@ -70,7 +77,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     initUserTheme()
   }, [actualTheme, initUserTheme, language, setSettedTheme, settedTheme])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     tailwindThemeChange(actualTheme)
   }, [actualTheme])
 

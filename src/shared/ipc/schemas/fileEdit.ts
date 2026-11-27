@@ -31,5 +31,9 @@ export const fileEditRequestSchemas = {
   'file.edit.open': defineRoute({ input: z.strictObject({ handle: FileHandleSchema }), output: resourceSchema }),
   'file.edit.read': defineRoute({ input: z.strictObject({ editId: editIdSchema }), output: readSchema }),
   'file.edit.write': defineRoute({ input: writeSchema, output: writeResultSchema }),
-  'file.edit.close': defineRoute({ input: z.strictObject({ editId: editIdSchema }), output: z.void() })
+  'file.edit.close': defineRoute({ input: z.strictObject({ editId: editIdSchema }), output: z.void() }),
+  'file.edit.flush_notes_completed': defineRoute({
+    input: z.strictObject({ requestId: z.string().uuid(), saved: z.boolean() }),
+    output: z.void()
+  })
 }

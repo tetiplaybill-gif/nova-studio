@@ -38,10 +38,13 @@ export function TesseractLanguagePacks({ options, selectedLanguages, onChange }:
 
   return (
     <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
-      <SettingRow className="items-center gap-4 py-0">
-        <SettingRowTitle className="w-24 shrink-0">
-          {t('settings.tool.file_processing.fields.languages')}
-        </SettingRowTitle>
+      <SettingRow
+        className="items-center gap-4 py-0"
+        label={
+          <SettingRowTitle className="w-24 shrink-0">
+            {t('settings.tool.file_processing.fields.languages')}
+          </SettingRowTitle>
+        }>
         <div className="min-w-0 flex-1">
           <Combobox
             multiple

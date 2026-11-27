@@ -7,7 +7,14 @@ type SpecialViewProps = BasicPreviewProps & { ref?: RefObject<BasicPreviewHandle
 /**
  * 特殊视图组件映射表
  */
+const reactArtifact = {
+  component: lazy(() => import('@renderer/components/Preview/ReactArtifactPreview')),
+  supportsImageActions: false
+} as const
+
 export const SPECIAL_VIEW_COMPONENTS = {
+  jsx: reactArtifact,
+  tsx: reactArtifact,
   latex: {
     component: lazy(() => import('@renderer/components/Preview/LatexPreview')),
     supportsImageActions: false

@@ -98,11 +98,12 @@ const WebDavSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.webdav.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.webdav.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-webdav-host" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.webdav.host.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-webdav-host"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.webdav.host.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.webdav.host.placeholder')}
           value={webdavHost}
@@ -113,8 +114,10 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-webdav-user" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.webdav.user')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-webdav-user"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.webdav.user')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.webdav.user')}
           value={webdavUser}
@@ -124,8 +127,10 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-webdav-password" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.webdav.password')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-webdav-password"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.webdav.password')}</SettingRowTitle>}>
         <Input
           type="password"
           placeholder={t('settings.data.webdav.password')}
@@ -136,8 +141,10 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-webdav-path" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.webdav.path.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-webdav-path"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.webdav.path.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.webdav.path.placeholder')}
           value={webdavPath}
@@ -147,8 +154,7 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>}>
         <RowFlex className="flex-wrap items-center justify-end gap-2">
           <Button onClick={showBackupModal} disabled={backuping} variant="outline">
             <Save size={14} />
@@ -161,8 +167,7 @@ const WebDavSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.webdav.autoSync.label')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.autoSync.label')}</SettingRowTitle>}>
         <Selector
           size={14}
           value={webdavSyncInterval}
@@ -183,8 +188,7 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.webdav.maxBackups')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.maxBackups')}</SettingRowTitle>}>
         <Selector
           size={14}
           value={webdavMaxBackups}
@@ -202,27 +206,33 @@ const WebDavSettings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.backup.skip_file_data_title')}{' '}
-          <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.backup.skip_file_data_title')}{' '}
+            <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
+          </SettingRowTitle>
+        }>
         <Switch checked={webdavSkipBackupFile} onCheckedChange={(value) => void setWebdavSkipBackupFile(value)} />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.webdav.disableStream.title')}{' '}
-          <HelpTooltip content={t('settings.data.webdav.disableStream.help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.webdav.disableStream.title')}{' '}
+            <HelpTooltip content={t('settings.data.webdav.disableStream.help')} />
+          </SettingRowTitle>
+        }>
         <Switch checked={webdavDisableStream} onCheckedChange={onDisableStreamChange} />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.webdav.allowSelfSignedTls.title')}{' '}
-          <HelpTooltip content={t('settings.data.webdav.allowSelfSignedTls.help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.webdav.allowSelfSignedTls.title')}{' '}
+            <HelpTooltip content={t('settings.data.webdav.allowSelfSignedTls.help')} />
+          </SettingRowTitle>
+        }>
         <Switch
           aria-label={t('settings.data.webdav.allowSelfSignedTls.title')}
           checked={webdavAllowSelfSignedTls}
@@ -232,8 +242,7 @@ const WebDavSettings: FC = () => {
       {webdavSync && webdavSyncInterval > 0 && (
         <>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.webdav.syncStatus')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.webdav.syncStatus')}</SettingRowTitle>}>
             {renderSyncStatus()}
           </SettingRow>
         </>

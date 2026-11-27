@@ -35,6 +35,13 @@ const SettingsFocusScroll = ({ scopeRef }: SettingsFocusScrollProps) => {
     const attempt = (retryIndex: number) => {
       const el = scopeRef.current?.querySelector<HTMLElement>(`#${CSS.escape(pendingFocusId)}`)
       if (el) {
+        for (
+          let parent = el.parentElement;
+          parent && scopeRef.current?.contains(parent);
+          parent = parent.parentElement
+        ) {
+          if (parent instanceof HTMLDetailsElement && parent.hasAttribute('data-setting-fold')) parent.open = true
+        }
         el.scrollIntoView({ block: 'center' })
         el.classList.add(HIGHLIGHT_CLASS)
         // Not cleared below: consuming the focus id re-runs this effect at once

@@ -9,6 +9,7 @@ import AgentContent from './AgentContent'
 interface Props {
   activeAgent: AgentEntity | null
   conversationControls?: ReactNode
+  conversationTitle?: string
   tools?: ReactNode
   className?: string
   showSidebarControls?: boolean
@@ -19,6 +20,7 @@ interface Props {
 const AgentChatNavbar = ({
   activeAgent,
   conversationControls,
+  conversationTitle,
   tools,
   className,
   showSidebarControls = true,
@@ -30,7 +32,23 @@ const AgentChatNavbar = ({
       <div className="-mx-1 flex h-full min-w-0 flex-1 items-center justify-between overflow-hidden">
         <AgentContent
           activeAgent={activeAgent}
-          conversationControls={conversationControls}
+          conversationControls={
+            <>
+              {conversationControls}
+              {conversationTitle && (
+                <>
+                  {conversationControls && (
+                    <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+                      /
+                    </span>
+                  )}
+                  <span title={conversationTitle} className="min-w-0 truncate text-sm font-medium">
+                    {conversationTitle}
+                  </span>
+                </>
+              )}
+            </>
+          }
           tools={tools}
           showSidebarControls={showSidebarControls}
           sidebarOpen={sidebarOpen}

@@ -35,8 +35,8 @@ export default function ProviderField({
         <div className={cn('text-sm leading-5 font-medium text-muted-foreground', titleClassName)}>{title}</div>
         {action}
       </div>
-      {children}
-      {help && isHorizontal ? <div className="col-start-2">{help}</div> : help}
+      <div className="min-w-0">{children}</div>
+      {help && <div className={isHorizontal ? 'col-start-2' : undefined}>{help}</div>}
     </div>
   )
 }

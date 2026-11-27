@@ -33,7 +33,10 @@ interface TabRouterProps {
  * Each tab maintains its own router instance with isolated history,
  * enabling true KeepAlive behavior via React 19's Activity component.
  */
-export const TabRouter = ({ tab, isActive, onUrlChange }: TabRouterProps) => {
+export const TabRouter = ({ tab: source, isActive, onUrlChange }: TabRouterProps) => {
+  // Restored external documents use the same browser workspace and URL policy as new ones.
+  const tab =
+    source.type === 'webview' ? { ...source, url: '/app/browser?url=' + encodeURIComponent(source.url) } : source
   // Create independent router instance per tab (only once)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const router = useMemo(() => createTabRouter(tab.url), [tab.id])
@@ -87,7 +90,10 @@ export const TabRouter = ({ tab, isActive, onUrlChange }: TabRouterProps) => {
           {/* This tab's content root is the portal target for overlays and PageSidePanel
             scoped to the tab (`relative` anchors the scoped panel's absolute layout), so a
             background tab's still-open surface stays hidden with its owning tab. */}
-          <div ref={captureTabPortalContainer} className="relative flex h-full min-h-0 w-full flex-1 flex-col">
+          <div
+            ref={captureTabPortalContainer}
+            data-studio-route={tab.url.split('?')[0]}
+            className="relative flex h-full min-h-0 w-full flex-1 flex-col">
             <PortalContainerProvider container={tabPortalContainer}>
               <DialogPortalContainerProvider container={tabPortalContainer}>
                 <RouterProvider router={router} />

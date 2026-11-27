@@ -1,0 +1,196 @@
+.prism-library-desk,
+.prism-extension-library,
+.prism-library-preview {
+  display: flex;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--prism-canvas, var(--background));
+  color: var(--prism-ink, var(--foreground));
+}
+.prism-library-desk {
+  container: library / inline-size;
+}
+.prism-library-toolbar {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 4px 12px;
+  background: var(--prism-canvas, var(--background));
+  border-bottom: 1px solid var(--prism-line, var(--border));
+}
+.prism-library-toolbar[hidden] {
+  display: none;
+}
+.prism-library-toolbar h1 {
+  font-weight: 600;
+  font-size: 0.875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.prism-library-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.prism-library-count {
+  font:
+    500 0.72rem ui-monospace,
+    monospace;
+  color: var(--prism-muted, var(--muted-foreground));
+}
+.prism-library-context {
+  border-inline-start: 1px solid var(--prism-line, var(--border));
+  padding-inline-start: 0.7rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.prism-library-icon {
+  margin-inline-start: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.prism-library-icon:is(:hover, [aria-expanded='true']),
+.prism-note-outline button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.prism-library-icon:focus-visible,
+.prism-note-outline button:focus-visible {
+  outline: 2px solid var(--prism-accent, var(--primary));
+  outline-offset: -2px;
+}
+.prism-run-toolbar > * {
+  width: 100%;
+  min-width: 0;
+}
+.prism-notes-toolbar > .home-navbar,
+.prism-notes-toolbar > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.prism-files-toolbar .prism-library-leading {
+  margin-inline-start: 0;
+}
+.prism-notes-toolbar > .home-navbar {
+  border-bottom: 0;
+}
+.prism-file-navigator,
+.prism-note-navigator {
+  width: clamp(152px, 28%, 256px);
+  min-width: 0;
+  flex: none;
+  overflow: hidden;
+  background: var(--prism-rail, var(--background));
+}
+.prism-note-navigator {
+  min-width: 170px;
+}
+.prism-note-outline {
+  position: relative;
+  flex: none;
+  width: min(300px, 35%);
+  margin: 6px 8px 8px 3px;
+  background: var(--prism-panel, var(--card));
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: 12px;
+  padding: 12px;
+  overflow: auto;
+}
+.prism-note-outline h2 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 0.65rem;
+}
+.prism-note-outline button {
+  display: block;
+  width: 100%;
+  padding: 5px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.prism-preview-path {
+  overflow-wrap: anywhere;
+  user-select: text;
+  font:
+    0.76rem/1.6 ui-monospace,
+    monospace;
+}
+.prism-extension-library {
+  display: grid;
+  grid-template-columns: clamp(150px, 22%, 256px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.prism-extension-bar {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.prism-extension-bar > div {
+  width: min(23rem, 60%);
+}
+.prism-extension-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  background: var(--prism-rail, var(--background));
+  border-inline-end: 1px solid var(--prism-line, var(--border));
+}
+.prism-extension-tabs button {
+  justify-content: start;
+  padding-inline: 8px;
+  font-size: 0.8125rem;
+}
+.prism-extension-tabs button[aria-pressed='true'] {
+  color: var(--prism-ink, var(--foreground));
+  background: var(--prism-panel, var(--card));
+  box-shadow: inset 0 0 0 1px var(--prism-line, var(--border));
+}
+.prism-extension-stage {
+  padding: 10px clamp(10px, 2vw, 26px);
+  overflow: hidden;
+}
+@container library (max-width: 620px) {
+  .prism-note-outline {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 8;
+    width: min(290px, 80%);
+    box-shadow: 0 2px 16px #0003;
+  }
+}
+@container prism-catalog (max-width: 670px) {
+  .prism-extension-library {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .prism-extension-tabs {
+    flex-direction: row;
+    padding: 3px 6px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--prism-line, var(--border));
+  }
+}

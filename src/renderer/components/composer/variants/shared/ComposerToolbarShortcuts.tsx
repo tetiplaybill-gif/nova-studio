@@ -62,6 +62,7 @@ interface ShortcutCandidate {
 interface ComposerToolbarShortcutsProps {
   scope: ComposerToolScope
   pinnedIds: readonly string[]
+  visiblePinnedIds?: readonly string[]
   onPinnedIdsChange: (next: string[]) => void
   onResetPinnedIds: () => void
   /** True when the pinned list already equals the default — disables the reset control. */
@@ -125,6 +126,7 @@ const reconcileCustomizeOrder = (
 export const ComposerToolbarShortcuts = ({
   scope,
   pinnedIds,
+  visiblePinnedIds,
   onPinnedIdsChange,
   onResetPinnedIds,
   isDefault,
@@ -250,7 +252,10 @@ export const ComposerToolbarShortcuts = ({
     () => pinnedIds.map((id) => ({ id, candidate: candidateById.get(id) })),
     [candidateById, pinnedIds]
   )
-  const visiblePinnedRows = useMemo(() => pinnedRows.filter((row) => row.candidate), [pinnedRows])
+  const visiblePinnedRows = useMemo(
+    () => pinnedRows.filter((row) => row.candidate && (!visiblePinnedIds || visiblePinnedIds.includes(row.id))),
+    [pinnedRows, visiblePinnedIds]
+  )
   const pinnedIdSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
   const candidateIds = useMemo(() => candidates.map((candidate) => candidate.id), [candidates])
   const leadingCandidateIds = useMemo(

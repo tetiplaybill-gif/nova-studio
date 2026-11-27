@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AbsoluteFilePath } from '@shared/types/file'
@@ -42,6 +42,19 @@ beforeEach(() => {
 })
 
 describe('FilePreviewPage', () => {
+  it('shows the filename and reveals the granted local path only in the details inspector', () => {
+    const filePath = 'C:\\Docs\\notes.md' as AbsoluteFilePath
+    render(<FilePreviewPage filePath={filePath} />)
+    expect(screen.getByRole('heading', { name: 'notes.md' })).toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: 'error.details' })
+    expect(screen.queryByRole('complementary')).toBeNull()
+    fireEvent.click(toggle)
+    expect(within(screen.getByRole('complementary')).getByText(filePath)).toBeVisible()
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(screen.getByTestId('file-preview')).toBeVisible()
+  })
+
   it('contains a missing or invalid route path in the page', () => {
     render(<FilePreviewPage />)
 

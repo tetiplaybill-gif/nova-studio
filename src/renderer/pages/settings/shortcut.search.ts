@@ -51,6 +51,12 @@ export const entries: SettingsSearchEntry[] = COMMAND_DEFINITIONS.filter(
 }))
 
 entries.push({
+  anchorId: 'workspace-preset',
+  titleKey: 'settings.workstation.shortcutPreset',
+  groupKey: 'settings.shortcuts.categories.general'
+})
+
+entries.push({
   anchorId: 'number-keys',
   titleKey: 'settings.shortcuts.number_keys.title',
   groupKey: 'settings.shortcuts.categories.general'

@@ -39,6 +39,8 @@ export interface ChatConversationControlsProps {
   assistantTriggerAction?: 'select' | 'edit'
   side: 'top' | 'bottom'
   iconOnly?: boolean
+  showAssistant?: boolean
+  showModel?: boolean
   onDialogCloseAutoFocus?: () => void
   onAssistantChange: (assistantId: string | null) => void | Promise<void>
   onModelSelect: (model: Model | undefined) => void
@@ -64,6 +66,8 @@ export function ChatConversationControls({
   assistantTriggerAction = 'select',
   side,
   iconOnly = false,
+  showAssistant = true,
+  showModel = true,
   onDialogCloseAutoFocus,
   onAssistantChange,
   onModelSelect,
@@ -132,90 +136,94 @@ export function ChatConversationControls({
 
   return (
     <>
-      {assistantTriggerAction === 'edit' ? (
-        assistantTrigger
-      ) : (
-        <AssistantSelector
-          multi={false}
-          value={assistantId}
-          onChange={onAssistantChange}
-          autoSelectOnCreate={shouldAutoSelectCreatedAssistant}
-          side={side}
-          align="start"
-          mountStrategy="lazy-keep"
-          onDialogCloseAutoFocus={onDialogCloseAutoFocus}
-          trigger={assistantTrigger}
-        />
-      )}
-      {useMentionedModelSelector && isMentionedModelSelectorLocked ? (
-        <SelectedModelsTrigger
-          className={mentionedModelTriggerClassName}
-          disabled
-          iconOnly={iconOnly}
-          models={selectedMentionedModels}
-          assistantModel={model}
-          providers={providers}
-          fallbackLabel={selectModelLabel}
-          suppressSelectionPopover
-          onModelsChange={() => undefined}
-          onRestore={() => undefined}
-        />
-      ) : useMentionedModelSelector ? (
-        <ModelSelector
-          allowPresentationSwitch
-          multiple
-          value={mentionedModelSelectorValue}
-          onSelect={handleMentionedModelSelect}
-          open={mentionedModelSelectorOpen}
-          onOpenChange={setMentionedModelSelectorOpen}
-          multiSelectMode={mentionedModelMultiSelectMode}
-          onMultiSelectModeChange={handleMentionedModelMultiSelectModeChange}
-          filter={chatModelFilter}
-          shortcut="chat.model.select"
-          side={side}
-          align="start"
-          mountStrategy="lazy-keep"
-          trigger={
-            <SelectedModelsTrigger
-              className={mentionedModelTriggerClassName}
-              disabled={modelPending}
-              iconOnly={iconOnly}
-              models={selectedMentionedModels}
-              assistantModel={model}
-              providers={providers}
-              fallbackLabel={selectModelLabel}
-              suppressSelectionPopover={mentionedModelSelectorOpen}
-              onModelsChange={handleMentionedModelSelect}
-              onRestore={onMentionedModelSelectorRestore}
-            />
-          }
-        />
-      ) : (
-        <ModelSelector
-          allowPresentationSwitch
-          multiple={false}
-          value={model}
-          onSelect={onModelSelect}
-          filter={chatModelFilter}
-          shortcut="chat.model.select"
-          side={side}
-          align="start"
-          mountStrategy="lazy-keep"
-          trigger={
-            <Button variant="ghost" size="sm" className={modelTriggerClassName} disabled={modelPending}>
-              {model ? <ModelAvatar model={model} size={20} /> : null}
-              <span className={cn('max-w-52', modelLabelClassName)} title={modelLabel}>
-                {modelLabel}
-              </span>
-              <ChevronDown
-                size={14}
-                aria-hidden
-                className={cn('text-muted-foreground', iconOnly && model && 'hidden')}
+      {showAssistant &&
+        (assistantTriggerAction === 'edit' ? (
+          assistantTrigger
+        ) : (
+          <AssistantSelector
+            multi={false}
+            value={assistantId}
+            onChange={onAssistantChange}
+            autoSelectOnCreate={shouldAutoSelectCreatedAssistant}
+            side={side}
+            align="start"
+            mountStrategy="lazy-keep"
+            onDialogCloseAutoFocus={onDialogCloseAutoFocus}
+            trigger={assistantTrigger}
+          />
+        ))}
+      {showModel &&
+        (useMentionedModelSelector && isMentionedModelSelectorLocked ? (
+          <SelectedModelsTrigger
+            className={mentionedModelTriggerClassName}
+            data-prism-model-selector={showAssistant ? undefined : ''}
+            disabled
+            iconOnly={iconOnly}
+            models={selectedMentionedModels}
+            assistantModel={model}
+            providers={providers}
+            fallbackLabel={selectModelLabel}
+            suppressSelectionPopover
+            onModelsChange={() => undefined}
+            onRestore={() => undefined}
+          />
+        ) : useMentionedModelSelector ? (
+          <ModelSelector
+            allowPresentationSwitch
+            multiple
+            value={mentionedModelSelectorValue}
+            onSelect={handleMentionedModelSelect}
+            open={mentionedModelSelectorOpen}
+            onOpenChange={setMentionedModelSelectorOpen}
+            multiSelectMode={mentionedModelMultiSelectMode}
+            onMultiSelectModeChange={handleMentionedModelMultiSelectModeChange}
+            filter={chatModelFilter}
+            shortcut="chat.model.select"
+            side={side}
+            align="start"
+            mountStrategy="lazy-keep"
+            trigger={
+              <SelectedModelsTrigger
+                className={mentionedModelTriggerClassName}
+                data-prism-model-selector={showAssistant ? undefined : ''}
+                disabled={modelPending}
+                iconOnly={iconOnly}
+                models={selectedMentionedModels}
+                assistantModel={model}
+                providers={providers}
+                fallbackLabel={selectModelLabel}
+                suppressSelectionPopover={mentionedModelSelectorOpen}
+                onModelsChange={handleMentionedModelSelect}
+                onRestore={onMentionedModelSelectorRestore}
               />
-            </Button>
-          }
-        />
-      )}
+            }
+          />
+        ) : (
+          <ModelSelector
+            allowPresentationSwitch
+            multiple={false}
+            value={model}
+            onSelect={onModelSelect}
+            filter={chatModelFilter}
+            shortcut="chat.model.select"
+            side={side}
+            align="start"
+            mountStrategy="lazy-keep"
+            trigger={
+              <Button variant="ghost" size="sm" className={modelTriggerClassName} disabled={modelPending}>
+                {model ? <ModelAvatar model={model} size={20} /> : null}
+                <span className={cn('max-w-52', modelLabelClassName)} title={modelLabel}>
+                  {modelLabel}
+                </span>
+                <ChevronDown
+                  size={14}
+                  aria-hidden
+                  className={cn('text-muted-foreground', iconOnly && model && 'hidden')}
+                />
+              </Button>
+            }
+          />
+        ))}
     </>
   )
 }

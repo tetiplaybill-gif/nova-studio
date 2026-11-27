@@ -230,6 +230,37 @@ describe('McpRuntimeService connection ownership', () => {
     deleteServerMock.mockReset()
   })
 
+  it.each(['direct', 'forward'] as const)(
+    'rechecks permissions after a %s connection wait and audits without arguments',
+    async (path) => {
+      const service = new McpRuntimeService()
+      const connection = { callTool: vi.fn(), forwardRequest: vi.fn() }
+      const connecting = createDeferred<typeof connection>()
+      const connect = vi.spyOn(service as any, 'getOrCreateConnection').mockReturnValue(connecting.promise)
+      const args = { notes: 'private workspace text' }
+      const pending =
+        path === 'direct'
+          ? service.callTool({ serverId: server.id, name: 'example', args })
+          : service.forwardRequest(
+              server.id,
+              'tools/call',
+              { name: 'example', arguments: args },
+              { capabilities: {}, signal: new AbortController().signal }
+            )
+      const rejected = expect(pending).rejects.toThrow('tool is disabled')
+      await vi.waitFor(() => expect(connect).toHaveBeenCalled())
+      getByIdMock.mockReturnValue({ ...server, disabledTools: ['example'] })
+      connecting.resolve(connection)
+      await rejected
+      expect(connection.callTool).not.toHaveBeenCalled()
+      expect(connection.forwardRequest).not.toHaveBeenCalled()
+      const logs = (await service.getServerLogs(server.id)).filter((entry) => entry.toolCall)
+      expect(logs.map((entry) => entry.toolCall?.state)).toEqual(['started', 'failed'])
+      expect(logs[1].toolCall?.id).toBe(logs[0].toolCall?.id)
+      expect(JSON.stringify(logs)).not.toContain(args.notes)
+    }
+  )
+
   it('exposes instructions only while the current active configuration owns its connection', async () => {
     const service = new McpRuntimeService()
     expect(service.getConnectedServerInstructions(server.id)).toBeUndefined()

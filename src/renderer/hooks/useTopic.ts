@@ -199,7 +199,7 @@ function isRenderableTopicMessage(message: SharedMessage): boolean {
  */
 export async function getTopicMessages(
   id: string,
-  options: { maxMessages?: number } = {}
+  options: { maxMessages?: number; inTrash?: true } = {}
 ): Promise<MessageExportView[]> {
   try {
     const pages: MessageExportView[][] = []
@@ -209,7 +209,7 @@ export async function getTopicMessages(
 
     do {
       const response = (await dataApiService.get(`/topics/${id}/messages`, {
-        query: { limit: MESSAGES_PAGE_SIZE, includeSiblings: true, cursor }
+        query: { limit: MESSAGES_PAGE_SIZE, includeSiblings: true, cursor, ...(options.inTrash && { inTrash: true }) }
       })) as BranchMessagesResponse
 
       // Topic-level fields are stable across pages; first response wins.
@@ -236,7 +236,7 @@ export async function getTopicMessages(
 
     return withPriorCitationParts(pages.reverse().flat())
   } catch (error: unknown) {
-    if (error instanceof Object && 'code' in error && error.code === ErrorCode.NOT_FOUND) {
+    if (!options.inTrash && error instanceof Object && 'code' in error && error.code === ErrorCode.NOT_FOUND) {
       logger.debug(`Topic ${id} not found in Data API, returning empty`)
       return []
     }
@@ -283,8 +283,15 @@ function convertSharedMessage(shared: SharedMessage, assistantId: string): Messa
  *
  * `q` triggers server-side LIKE search on `topic.name`.
  */
-export function useTopics(opts?: { q?: string; loadAll?: boolean; pageSize?: number; enabled?: boolean }) {
-  const query = opts?.q?.trim() ? { q: opts.q.trim() } : undefined
+export function useTopics(opts?: {
+  q?: string
+  loadAll?: boolean
+  pageSize?: number
+  enabled?: boolean
+  inTrash?: boolean
+}) {
+  const q = opts?.q?.trim() || undefined
+  const query = opts?.inTrash ? { q, inTrash: true } : q ? { q } : undefined
   const loadAll = opts?.loadAll === true
   const pageSize = opts?.pageSize ?? (loadAll ? LOAD_ALL_TOPIC_PAGE_SIZE : DEFAULT_TOPIC_PAGE_SIZE)
   // A load-all source must refresh every loaded page once the chain is complete,
@@ -505,6 +512,18 @@ export function useTopicMutations() {
     [closeConversationTabs, invalidate]
   )
 
+  const manageTopics = useCallback(
+    async (topicIds: string[], operation: 'archive' | 'delete'): Promise<DeleteTopicsResult> => {
+      const result = await ipcApi.request('trash.topic.manage_batch', { topicIds, operation })
+      closeConversationTabs('assistants', result.deletedIds)
+      await invalidate(['/topics', '/pins', '/archives']).catch((error) => {
+        logger.warn('Failed to refresh topics after batch management', error as Error)
+      })
+      return result
+    },
+    [closeConversationTabs, invalidate]
+  )
+
   const deleteTopicsByAssistantId = useCallback(
     async (assistantId: string): Promise<DeleteTopicsResult> => {
       const result = await ipcApi.request('trash.assistant_topics.archive', { assistantId })
@@ -584,6 +603,7 @@ export function useTopicMutations() {
     restoreTopic,
     deleteTopics,
     deleteTopicsByAssistantId,
+    manageTopics,
     moveTopic,
     batchUpdateTopics,
     refreshTopics,

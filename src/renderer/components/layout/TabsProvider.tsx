@@ -35,12 +35,12 @@ const DEFAULT_TAB: Tab = {
   isDormant: false
 }
 
-function createLaunchpadFallbackTab(): Tab {
+function createHomeFallbackTab(): Tab {
   return {
     id: uuid(),
     type: 'route',
-    url: '/app/launchpad',
-    title: getDefaultRouteTitle('/app/launchpad'),
+    url: '/app/home',
+    title: getDefaultRouteTitle('/app/home'),
     lastAccessTime: Date.now(),
     isDormant: false
   }
@@ -439,7 +439,7 @@ export function TabsProvider({
         }
       }
       if (renderEpisode.closed) {
-        const surviving = normalTabsRef.current.length ? normalTabsRef.current : [createLaunchpadFallbackTab()]
+        const surviving = normalTabsRef.current.length ? normalTabsRef.current : [createHomeFallbackTab()]
         const nextActiveId = surviving.some((tab) => tab.id === activeId) ? activeId : surviving[0].id
         const awake = surviving.map((tab) => (tab.id === nextActiveId ? { ...tab, isDormant: false } : tab))
         normalTabsRef.current = awake
@@ -530,7 +530,7 @@ export function TabsProvider({
       if (closingTabs.length === 0) return
 
       const remainingTabs = currentTabs.filter((tab) => !closingIdSet.has(tab.id))
-      const fallbackTab = remainingTabs.length === 0 ? createLaunchpadFallbackTab() : null
+      const fallbackTab = remainingTabs.length === 0 ? createHomeFallbackTab() : null
 
       const currentActiveId = activeTabIdRef.current
       let newActiveId = currentActiveId

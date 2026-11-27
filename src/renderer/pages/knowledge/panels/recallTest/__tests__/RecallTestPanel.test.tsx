@@ -272,8 +272,7 @@ describe('RecallTestPanel', () => {
     })
     expect(mockLogger.info).toHaveBeenCalledWith('Knowledge recall search IPC result', {
       baseId: 'base-1',
-      query: 'RAG 检索增强生成原理',
-      results: realSearchResults
+      count: realSearchResults.length
     })
     expect(screen.getByText('2 个结果')).toBeInTheDocument()
     expect(screen.getByText('123ms')).toBeInTheDocument()
@@ -376,8 +375,7 @@ describe('RecallTestPanel', () => {
     await waitFor(() => {
       expect(mockLogger.info).toHaveBeenCalledWith('Knowledge recall search IPC result', {
         baseId: 'base-1',
-        query: 'RAG 检索增强生成原理',
-        results: realSearchResults
+        count: realSearchResults.length
       })
     })
     expect(screen.queryByText('2 个结果')).not.toBeInTheDocument()
@@ -450,8 +448,7 @@ describe('RecallTestPanel', () => {
 
     await waitFor(() => {
       expect(mockLogger.error).toHaveBeenCalledWith('Knowledge recall search IPC failed', error, {
-        baseId: 'base-1',
-        query: 'RAG 检索增强生成原理'
+        baseId: 'base-1'
       })
     })
     expect(screen.getByText('0 个结果')).toBeInTheDocument()

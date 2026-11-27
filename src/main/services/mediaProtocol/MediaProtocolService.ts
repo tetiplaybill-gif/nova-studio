@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { protocol, session } from 'electron'
 import parseRange from 'range-parser'
 
+import { application } from '@application'
 import { loggerService } from '@logger'
 import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { CHERRY_SERVICE_URL_PATTERNS, isCherryServiceUrl } from '@main/core/security/cherryServiceBlocklist'
 import { isAppRendererUrl } from '@main/core/security/validateSender'
 
+import { DiskMedia, DISK_MEDIA_SCHEME } from './diskMedia'
 import { CHERRY_MEDIA_SCHEME, MEDIA_KINDS, type MediaEntry, type MediaKind } from './types'
 
 const logger = loggerService.withContext('MediaProtocolService')
@@ -30,21 +32,50 @@ const logger = loggerService.withContext('MediaProtocolService')
 @Injectable('MediaProtocolService')
 @ServicePhase(Phase.WhenReady)
 export class MediaProtocolService extends BaseService {
+  private disk = new DiskMedia()
+  private owners = new WeakSet<Electron.WebContents>()
+  async diskUrl(file: string, sender: Electron.WebContents) {
+    if (sender.isDestroyed()) return null
+    if (!this.owners.has(sender)) {
+      this.owners.add(sender)
+      const id = sender.id
+      sender.once('destroyed', () => this.disk.revoke(id))
+    }
+    const id = sender.id
+    const url = await this.disk.grant(application.getPath('feature.nova_media.data'), file, id).catch(() => null)
+    if (sender.isDestroyed()) {
+      this.disk.revoke(id)
+      return null
+    }
+    return url
+  }
   private stores = new Map<MediaKind, Map<string, MediaEntry>>()
 
   protected async onInit(): Promise<void> {
     // `protocol.handle` requires an app-ready process, hence Phase.WhenReady.
+    protocol.handle(DISK_MEDIA_SCHEME, (request) => this.disk.serve(request))
+    this.registerDisposable(() => protocol.unhandle(DISK_MEDIA_SCHEME))
     protocol.handle(CHERRY_MEDIA_SCHEME, (request) => this.handleRequest(request))
     // Electron keeps one onBeforeRequest listener per session, so this one also refuses requests to
     // Cherry Studio's own services (see cherryServiceBlocklist).
     session.defaultSession.webRequest.onBeforeRequest(
-      { urls: [`${CHERRY_MEDIA_SCHEME}://*/*`, ...CHERRY_SERVICE_URL_PATTERNS] },
+      { urls: [`${CHERRY_MEDIA_SCHEME}://*/*`, `${DISK_MEDIA_SCHEME}://*/*`, ...CHERRY_SERVICE_URL_PATTERNS] },
       (details, callback) => {
         if (isCherryServiceUrl(details.url)) {
           callback({ cancel: true })
           return
         }
         const url = new URL(details.url)
+        if (url.protocol === DISK_MEDIA_SCHEME + ':') {
+          callback({
+            cancel:
+              !details.frame ||
+              details.frame !== details.frame.top ||
+              !isAppRendererUrl(details.frame.url) ||
+              details.webContentsId !== this.disk.owner(url.pathname.slice(1))
+          })
+          return
+        }
         const entry = this.stores.get(url.hostname as MediaKind)?.get(url.pathname.slice(1))
         const access = entry?.access
         callback({

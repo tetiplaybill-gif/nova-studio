@@ -1,20 +1,11 @@
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { BookOpen, CloudUpload, FileText, FolderCog, FolderInput, Import, Server } from 'lucide-react'
+import { BookOpen, CloudUpload, FileText, FolderCog, FolderInput, Import, Server, Shield } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { type FC, lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { MenuDivider, MenuItem, MenuList, PageHeader, RowFlex, ScrollArea } from '@cherrystudio/ui'
 import { SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
 import { useTheme } from '@renderer/hooks/useTheme'
-import {
-  settingsSubmenuDividerClassName,
-  settingsSubmenuItemClassName,
-  settingsSubmenuItemLabelClassName,
-  settingsSubmenuListClassName,
-  settingsSubmenuScrollClassName,
-  settingsSubmenuSectionTitleClassName
-} from '@renderer/pages/settings/settingsStyles'
 import type { AppRouter } from '@renderer/types/router'
 
 import BasicDataSettings from './BasicDataSettings'
@@ -23,6 +14,7 @@ import { DATA_PANEL_KEYS, type DataPanelKey, DEFAULT_DATA_PANEL } from './dataPa
 
 const dataRouteApi = getRouteApi('/settings/data')
 
+const CredentialVaultSettings = lazy(() => import('./CredentialVaultSettings'))
 const ExportMenuOptions = lazy(() => import('./ExportMenuSettings'))
 const JoplinSettings = lazy(() => import('./JoplinSettings'))
 const LocalBackupSettings = lazy(() => import('./LocalBackupSettings'))
@@ -54,6 +46,7 @@ const DataSettings: FC = () => {
 
   const menuItems: DataMenuItem[] = [
     { key: 'data', title: t('settings.data.data.title'), icon: <FolderCog size={16} /> },
+    { key: 'credential_vault', title: t('settings.credentialVault.title'), icon: <Shield size={16} /> },
     { key: 'divider_1', isDivider: true, text: t('settings.data.divider.cloud_storage') },
     { key: 'local_backup', title: t('settings.data.local.title'), icon: <FolderCog size={16} /> },
     { key: 'webdav', title: t('settings.data.webdav.title'), icon: <CloudUpload size={16} /> },
@@ -85,37 +78,44 @@ const DataSettings: FC = () => {
   ]
 
   return (
-    <RowFlex className="flex-1">
-      <div className={`flex flex-col ${settingsSubmenuScrollClassName}`}>
-        <PageHeader title={t('settings.data.title')} />
-        <ScrollArea className="min-h-0 flex-1">
-          <MenuList className={settingsSubmenuListClassName}>
-            {menuItems.map((item, index) =>
-              item.isDivider ? (
-                <div key={item.key}>
-                  {index > 0 && <MenuDivider className={settingsSubmenuDividerClassName} />}
-                  <div className={settingsSubmenuSectionTitleClassName}>{item.text || ''}</div>
-                </div>
-              ) : (
-                <MenuItem
-                  key={item.key}
-                  label={item.title || ''}
-                  active={menu === item.key}
-                  onClick={() => void navigate({ to: '/settings/data', search: { panel: item.key }, replace: true })}
-                  icon={item.icon}
-                  className={settingsSubmenuItemClassName}
-                  labelClassName={settingsSubmenuItemLabelClassName}
-                />
+    <section className="nova-data-bench">
+      <header className="nova-data-picker">
+        <label>
+          <span>{t('settings.data.title')}</span>
+          <select
+            value={menu}
+            onChange={(event) => {
+              const panel = DATA_PANEL_KEYS.find((key) => key === event.currentTarget.value)
+              if (panel) void navigate({ to: '/settings/data', search: { panel }, replace: true })
+            }}>
+            {menuItems
+              .reduce<{ name: string; entries: Extract<DataMenuItem, { key: DataPanelKey }>[] }[]>(
+                (groups, item) => {
+                  if (item.isDivider) groups.push({ name: item.text, entries: [] })
+                  else groups[groups.length - 1].entries.push(item)
+                  return groups
+                },
+                [{ name: t('settings.data.title'), entries: [] }]
               )
-            )}
-          </MenuList>
-        </ScrollArea>
-      </div>
+              .map((group) => (
+                <optgroup label={group.name} key={group.name}>
+                  {group.entries.map((entry) => (
+                    <option key={entry.key} value={entry.key}>
+                      {entry.title}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+          </select>
+        </label>
+        <span aria-hidden="true">{menuItems.find((item) => item.key === menu)?.icon}</span>
+      </header>
       <SettingsContentColumn theme={theme}>
         {menu === 'data' ? (
           <BasicDataSettings />
         ) : (
           <Suspense fallback={null}>
+            {menu === 'credential_vault' && <CredentialVaultSettings />}
             {menu === 'webdav' && <WebDavSettings />}
             {menu === 'nutstore' && <NutstoreSettings />}
             {menu === 's3' && <S3Settings />}
@@ -131,7 +131,7 @@ const DataSettings: FC = () => {
           </Suspense>
         )}
       </SettingsContentColumn>
-    </RowFlex>
+    </section>
   )
 }
 

@@ -1,3 +1,4 @@
+import '@renderer/pages/prismCollections.css'
 import { createFileRoute } from '@tanstack/react-router'
 
 import SettingsPage from '@renderer/pages/settings/SettingsPage'

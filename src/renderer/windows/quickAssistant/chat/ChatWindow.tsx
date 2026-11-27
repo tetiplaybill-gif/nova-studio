@@ -16,7 +16,7 @@ interface Props {
 
 const ChatWindow: FC<Props> = ({ route, assistant, isOutputted, messages, partsByMessageId }) => {
   return (
-    <div className="bubble mb-auto flex min-h-0 max-h-full w-full flex-col bg-transparent! [-webkit-app-region:no-drag]">
+    <article className="bubble prism-quick-transcript">
       <Messages
         assistant={assistant}
         route={route}
@@ -24,7 +24,7 @@ const ChatWindow: FC<Props> = ({ route, assistant, isOutputted, messages, partsB
         messages={messages}
         partsByMessageId={partsByMessageId}
       />
-    </div>
+    </article>
   )
 }
 

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.unmock('@logger')
+vi.mock('@shared/utils/sentryConfig', () => ({ SENTRY_DSN: 'https://public@example.invalid/1' }))
 vi.mock('@sentry/electron/renderer', async (importOriginal) => ({
   ...(await importOriginal<typeof SentryRenderer>()),
   init: vi.fn(),

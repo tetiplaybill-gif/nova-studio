@@ -1,10 +1,10 @@
+import '@renderer/assets/styles/utilityWorkbench.css'
 /**
  * Floating toolbar, right-aligned to the selection (clamped to the display's left edge)
  * and flipped above it when there is no room below.
  *
  * Groups, left to right: annotation tools · undo/redo · OCR affordance · save/cancel/ok.
  */
-
 import { Check, Copy, Download, MessageSquare, MoveUpRight, Pencil, Redo2, Square, Type, Undo2, X } from 'lucide-react'
 import type { ComponentType, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { memo, useEffect, useRef, useState } from 'react'
@@ -140,7 +140,9 @@ export const Toolbar = memo(function Toolbar({
   return (
     <div
       ref={toolbarRef}
-      className="absolute flex items-center gap-0.5 rounded-lg border border-border bg-popover/85 p-0.5 shadow-md backdrop-blur-xs"
+      role="toolbar"
+      aria-label={t('settings.screenshot.title')}
+      className="prism-capture-toolbar"
       style={{
         zIndex: Z_INDEX.TOOLBAR,
         top,
@@ -154,55 +156,50 @@ export const Toolbar = memo(function Toolbar({
       // A full-screen selection clamps the toolbar inside it, where a double-click would
       // otherwise reach the overlay's confirm handler and capture instead of pressing a button.
       onDoubleClick={(e: ReactMouseEvent) => e.stopPropagation()}>
-      {TOOL_ICONS.map(({ tool, icon: Icon, labelKey }) => (
+      <div className="prism-capture-group" role="group" aria-label={t('settings.screenshot.title')}>
+        {TOOL_ICONS.map(({ tool, icon: Icon, labelKey }) => (
+          <ToolbarButton
+            key={tool}
+            icon={<Icon className="size-5" />}
+            label={t(labelKey)}
+            active={activeTool === tool}
+            onClick={() => onToolChange(tool)}
+          />
+        ))}
+      </div>
+      <div className="prism-capture-group" role="group" aria-label={t('common.edit')}>
         <ToolbarButton
-          key={tool}
-          icon={<Icon className="size-5" />}
-          label={t(labelKey)}
-          active={activeTool === tool}
-          onClick={() => onToolChange(tool)}
+          icon={<Undo2 className="size-5" />}
+          label={t('screenshot.action.undo')}
+          disabled={!canUndo}
+          onClick={onUndo}
         />
-      ))}
+        <ToolbarButton
+          icon={<Redo2 className="size-5" />}
+          label={t('screenshot.action.redo')}
+          disabled={!canRedo}
+          onClick={onRedo}
+        />
 
-      <ToolbarDivider />
-
-      <ToolbarButton
-        icon={<Undo2 className="size-5" />}
-        label={t('screenshot.action.undo')}
-        disabled={!canUndo}
-        onClick={onUndo}
-      />
-      <ToolbarButton
-        icon={<Redo2 className="size-5" />}
-        label={t('screenshot.action.redo')}
-        disabled={!canRedo}
-        onClick={onRedo}
-      />
-
-      {ocrSlot && (
-        <>
-          <ToolbarDivider />
-          {ocrSlot}
-        </>
-      )}
-
-      <ToolbarDivider />
-
-      <SubmitResult text={resultMessage} setText={onResultMessageChange} onSend={onSubmitResult} />
-      <ToolbarButton icon={<Download className="size-5" />} label={t('screenshot.action.save')} onClick={onSave} />
-      <ToolbarButton icon={<Copy className="size-5" />} label={t('screenshot.action.copy')} onClick={onCopy} />
-      <ToolbarButton
-        icon={<X className="size-5" />}
-        label={t('screenshot.action.cancel')}
-        className="text-destructive hover:text-destructive"
-        onClick={onCancel}
-      />
-      <ToolbarButton
-        icon={<Check className="size-5" />}
-        label={t('screenshot.action.confirm')}
-        className="text-success hover:text-success"
-        onClick={onOk}
-      />
+        {ocrSlot}
+      </div>
+      <div className="prism-capture-group" role="group" aria-label={t('screenshot.action.save')}>
+        <SubmitResult text={resultMessage} setText={onResultMessageChange} onSend={onSubmitResult} />
+        <ToolbarButton icon={<Download className="size-5" />} label={t('screenshot.action.save')} onClick={onSave} />
+        <ToolbarButton icon={<Copy className="size-5" />} label={t('screenshot.action.copy')} onClick={onCopy} />
+        <ToolbarButton
+          icon={<X className="size-5" />}
+          label={t('screenshot.action.cancel')}
+          className="text-destructive hover:text-destructive"
+          onClick={onCancel}
+        />
+        <ToolbarButton
+          icon={<Check className="size-5" />}
+          label={t('screenshot.action.confirm')}
+          className="text-success hover:text-success"
+          onClick={onOk}
+        />
+      </div>
     </div>
   )
 })
@@ -302,10 +299,6 @@ function SubmitResult({
       </PopoverContent>
     </Popover>
   )
-}
-
-function ToolbarDivider() {
-  return <div className="mx-0.5 h-4 w-px bg-muted-foreground/20" />
 }
 
 function ToolbarButton({

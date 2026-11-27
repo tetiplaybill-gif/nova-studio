@@ -26,7 +26,11 @@ export class PcmCapture {
     this.analyser.fftSize = 1024
   }
 
-  async start(mediaDevices: Pick<MediaDevices, 'getUserMedia'>, deviceId: string | null): Promise<void> {
+  async start(
+    mediaDevices: Pick<MediaDevices, 'getUserMedia'>,
+    deviceId: string | null,
+    echoCancellation?: boolean
+  ): Promise<void> {
     await this.context.suspend()
     const { default: processorUrl } = await import('./pcmCaptureProcessor.ts?worker&url')
     if (this.closed) return
@@ -34,7 +38,13 @@ export class PcmCapture {
     if (this.closed) return
     if (this.context.sampleRate !== 16000) throw new VoiceDomainError('invalid_audio')
     const stream = await mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio:
+        deviceId || echoCancellation !== undefined
+          ? {
+              ...(deviceId && { deviceId: { exact: deviceId } }),
+              ...(echoCancellation !== undefined && { echoCancellation })
+            }
+          : true,
       video: false
     })
     if (this.closed) {

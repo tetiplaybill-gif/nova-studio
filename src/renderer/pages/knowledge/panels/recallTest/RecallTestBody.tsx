@@ -1,11 +1,14 @@
 import { Clock, LoaderCircle, Sparkles } from 'lucide-react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { EmptyState } from '@cherrystudio/ui'
+import { Button, EmptyState } from '@cherrystudio/ui'
 
 import RecallResultCard from './RecallResultCard'
 import { useRecallResult } from './RecallTestProvider'
 import { formatRecallPercent, formatRecallScore } from './utils'
+
+const GroundedAnswer = lazy(() => import('./GroundedAnswer'))
 
 const RecallResultSummary = () => {
   const { t } = useTranslation()
@@ -37,16 +40,43 @@ const RecallResultSummary = () => {
 }
 
 const RecallResults = () => {
+  const { t } = useTranslation()
+  const [asking, setAsking] = useState(false)
+  const cards = useRef<Array<HTMLDivElement | null>>([])
   const {
-    state: { results }
+    state: { results, resultQuery }
   } = useRecallResult()
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl min-w-0 overflow-x-hidden overflow-y-auto rounded-lg border border-border-subtle bg-card [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <RecallResultSummary />
+      {results.length > 0 && (
+        <Button variant="ghost" size="sm" aria-expanded={asking} onClick={() => setAsking(!asking)}>
+          {t('knowledge.recall.ask_sources')}
+        </Button>
+      )}
+      {asking && (
+        <Suspense fallback={null}>
+          <GroundedAnswer
+            question={resultQuery}
+            items={results}
+            onCitation={(index) => {
+              cards.current[index]?.scrollIntoView({ block: 'nearest' })
+              cards.current[index]?.focus()
+            }}
+          />
+        </Suspense>
+      )}
       <div className="min-w-0 space-y-2 p-3">
         {results.map((item, index) => (
-          <RecallResultCard key={item.id} item={item} index={index} />
+          <div
+            key={item.id}
+            tabIndex={-1}
+            ref={(element) => {
+              cards.current[index] = element
+            }}>
+            <RecallResultCard item={item} index={index} />
+          </div>
         ))}
       </div>
     </div>

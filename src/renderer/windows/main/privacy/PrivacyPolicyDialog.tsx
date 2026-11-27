@@ -1,4 +1,5 @@
-import { LoaderCircle } from 'lucide-react'
+import './PrivacyPolicyDialog.css'
+import { LoaderCircle, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -85,40 +86,42 @@ export function PrivacyPolicyDialog({
       <DialogContent
         showCloseButton={false}
         closeOnOverlayClick={false}
-        className="flex h-[min(85vh,760px)] max-h-[calc(100vh-2rem)] w-[min(900px,calc(100vw-2rem))] max-w-none flex-col gap-4 overflow-hidden p-5 sm:max-w-none"
+        className="optical-policy sm:max-w-none"
         onEscapeKeyDown={(event) => event.preventDefault()}
         onPointerDownOutside={(event) => event.preventDefault()}>
-        <DialogHeader className="shrink-0">
+        <DialogHeader className="optical-policy-bar">
+          <ShieldCheck size={17} aria-hidden />
           <DialogTitle>{t('privacy_policy.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('privacy_policy.title')}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-background">
-          {privacyUrl ? (
-            <iframe
-              src={privacyUrl}
-              title={t('privacy_policy.title')}
-              sandbox="allow-scripts"
-              className="block h-full w-full border-0 bg-transparent"
-            />
-          ) : (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {!loadFailed && <LoaderCircle className="size-4 animate-spin" />}
-              <span>{loadFailed ? t('privacy_policy.load_failed') : t('common.loading')}</span>
-            </div>
-          )}
-        </div>
-
-        <DialogFooter className="shrink-0">
-          {onDecline && (
-            <Button type="button" variant="outline" disabled={isPending} onClick={() => void onDecline()}>
-              {t('common.decline')}
+        <div className="optical-policy-workspace">
+          <article className="optical-policy-document">
+            {privacyUrl ? (
+              <iframe
+                src={privacyUrl}
+                title={t('privacy_policy.title')}
+                sandbox="allow-scripts"
+                className="block h-full w-full border-0 bg-transparent"
+              />
+            ) : (
+              <div role="status" className="optical-policy-status">
+                {!loadFailed && <LoaderCircle className="size-4 animate-spin" />}
+                <span>{loadFailed ? t('privacy_policy.load_failed') : t('common.loading')}</span>
+              </div>
+            )}
+          </article>
+          <DialogFooter className="optical-policy-decisions">
+            {onDecline && (
+              <Button type="button" variant="outline" disabled={isPending} onClick={() => void onDecline()}>
+                {t('common.decline')}
+              </Button>
+            )}
+            <Button type="button" loading={isPending} onClick={() => void onAccept()}>
+              {acceptButtonText ?? t('common.i_know')}
             </Button>
-          )}
-          <Button type="button" loading={isPending} onClick={() => void onAccept()}>
-            {acceptButtonText ?? t('common.i_know')}
-          </Button>
-        </DialogFooter>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   )

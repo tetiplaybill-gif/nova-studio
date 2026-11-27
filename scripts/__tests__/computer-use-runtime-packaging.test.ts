@@ -90,7 +90,12 @@ describe('packaged Computer Use runtime', () => {
 
   it('runs the installation in the production afterPack hook', async () => {
     const { resources, context } = fixture()
+    const pty = path.join(resources, 'app.asar.unpacked/node_modules/node-pty/build/Release')
+    mkdirSync(pty, { recursive: true })
+    writeFileSync(path.join(pty, 'pty.node'), '')
+    writeFileSync(path.join(pty, 'spawn-helper'), '', { mode: 0o644 })
     await afterPack(context)
+    expect(statSync(path.join(pty, 'spawn-helper')).mode & 0o111).toBe(0o111)
     expect(
       existsSync(path.join(resources, 'computer-use/Cherry Computer Use.app/Contents/MacOS/OpenComputerUse'))
     ).toBe(true)

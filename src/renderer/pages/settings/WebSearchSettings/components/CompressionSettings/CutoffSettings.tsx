@@ -22,19 +22,22 @@ const CutoffSettings = () => {
   }
 
   return (
-    <SettingRow className={settingRowClassName}>
-      <SettingRowTitle className={settingLabelClassName}>
-        {t('settings.tool.websearch.compression.cutoff.limit.label')}
-        <InfoTooltip
-          placement="right"
-          content={t('settings.tool.websearch.compression.cutoff.limit.tooltip')}
-          iconProps={{
-            size: 16,
-            color: 'var(--muted-foreground)',
-            className: 'ml-1 cursor-pointer'
-          }}
-        />
-      </SettingRowTitle>
+    <SettingRow
+      className={settingRowClassName}
+      label={
+        <SettingRowTitle className={settingLabelClassName}>
+          {t('settings.tool.websearch.compression.cutoff.limit.label')}
+          <InfoTooltip
+            placement="right"
+            content={t('settings.tool.websearch.compression.cutoff.limit.tooltip')}
+            iconProps={{
+              size: 16,
+              color: 'var(--muted-foreground)',
+              className: 'ml-1 cursor-pointer'
+            }}
+          />
+        </SettingRowTitle>
+      }>
       <div className="flex w-32 shrink-0">
         <Input
           placeholder={t('settings.tool.websearch.compression.cutoff.limit.placeholder')}

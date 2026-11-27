@@ -105,8 +105,8 @@ vi.mock('../../../hooks/tab', async () => {
   }
 })
 
-vi.mock('../../app/Sidebar', () => ({
-  default: () => <aside data-testid="sidebar" />
+vi.mock('../WorkstationRail', () => ({
+  WorkstationRail: () => <aside data-testid="sidebar" />
 }))
 
 vi.mock('../../GlobalSearch/globalSearchGroups', () => ({
@@ -300,7 +300,7 @@ describe('AppShell', () => {
     expect(mocks.setActiveTab).not.toHaveBeenCalled()
   })
 
-  it('blocks and dismisses global search while the Settings tab is focused', () => {
+  it('opens the global command palette from Settings', () => {
     mocks.tabs = [
       ...mocks.tabs,
       {
@@ -316,8 +316,7 @@ describe('AppShell', () => {
     render(<AppShell />)
     mocks.commandHandlers.get('app.search')?.handler()
 
-    expect(mocks.showSearchPopup).not.toHaveBeenCalled()
-    expect(mocks.hideSearchPopup).toHaveBeenCalledTimes(1)
+    expect(mocks.showSearchPopup).toHaveBeenCalledTimes(1)
   })
 
   it('exposes the maintained app content selector', () => {
@@ -358,7 +357,7 @@ describe('AppShell', () => {
 
     expect(mocks.ipcRequest).toHaveBeenCalledWith('window.is_full_screen')
     expect(screen.queryByTestId('macos-traffic-light-drag-region')).toBeNull()
-    expect(sidebar.parentElement?.children).toHaveLength(1)
+    expect(sidebar.parentElement).toBe(container.querySelector('[data-ui="app.content"]')?.parentElement)
     expect(contentColumn.parentElement).toBe(root)
     expect(mocks.tabBarProps).toHaveProperty('isFullscreen', true)
   })

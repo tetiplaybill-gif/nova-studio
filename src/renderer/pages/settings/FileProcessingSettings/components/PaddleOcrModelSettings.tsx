@@ -26,10 +26,13 @@ export function PaddleOcrModelSettings({ feature, value, onChange }: PaddleOcrMo
 
   return (
     <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
-      <SettingRow className="items-center gap-4 py-0">
-        <SettingRowTitle className="w-24 shrink-0">
-          {t('settings.tool.file_processing.processors.paddleocr.fields.parse_model')}
-        </SettingRowTitle>
+      <SettingRow
+        className="items-center gap-4 py-0"
+        label={
+          <SettingRowTitle className="w-24 shrink-0">
+            {t('settings.tool.file_processing.processors.paddleocr.fields.parse_model')}
+          </SettingRowTitle>
+        }>
         <div className="min-w-0 flex-1">
           <Select value={selectedValue} onValueChange={onChange}>
             <SelectTrigger

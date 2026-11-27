@@ -11,7 +11,7 @@ import { defineRoute } from '../define'
 export { NOVA_KEY_LABEL, NOVA_ORIGIN } from '../../data/presets/nova'
 
 const novaStatusSchema = z.discriminatedUnion('signedIn', [
-  z.object({ signedIn: z.literal(false) }),
+  z.object({ signedIn: z.literal(false), studioSessionInactive: z.literal(true).optional() }),
   z.object({ signedIn: z.literal(true), email: z.string(), name: z.string() })
 ])
 
@@ -27,7 +27,15 @@ const novaKeyResultSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), key: z.string() }),
   z.object({
     ok: z.literal(false),
-    error: z.enum(['signed_out', 'email_unverified', 'key_limit', 'too_many_attempts', 'offline', 'unavailable'])
+    error: z.enum([
+      'signed_out',
+      'studio_session_inactive',
+      'email_unverified',
+      'key_limit',
+      'too_many_attempts',
+      'offline',
+      'unavailable'
+    ])
   })
 ])
 

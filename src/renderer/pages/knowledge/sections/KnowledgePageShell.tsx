@@ -1,25 +1,26 @@
-import { type PropsWithChildren } from 'react'
+import { LibraryBig } from 'lucide-react'
+import type { PropsWithChildren, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Navbar, NavbarCenter } from '@renderer/components/Navbar'
-
+import '../../libraryWorkbench.css'
 import { useKnowledgePage } from '../KnowledgePageProvider'
 
-const KnowledgePageShell = ({ children }: PropsWithChildren) => {
+const KnowledgePageShell = ({ children, controls }: PropsWithChildren<{ controls?: ReactNode }>) => {
   const { t } = useTranslation()
-  const { contentRef } = useKnowledgePage()
-
+  const { contentRef, bases, selectedBase } = useKnowledgePage()
   return (
-    <div data-ui="knowledge.view" className="flex min-h-0 flex-1 flex-col">
-      <Navbar>
-        <NavbarCenter className="border-r-0">{t('knowledge.title')}</NavbarCenter>
-      </Navbar>
-
-      <div ref={contentRef} className="flex h-[calc(100vh-var(--navbar-height))] min-h-0 flex-1 overflow-hidden">
+    <section data-ui="knowledge.view" className="prism-library-desk">
+      <header className="prism-library-toolbar">
+        <LibraryBig size={16} aria-hidden />
+        <h1>{t('knowledge.title')}</h1>
+        <span className="prism-library-count">{bases.length}</span>
+        {selectedBase && <span className="prism-library-context">{selectedBase.name}</span>}
+        {controls}
+      </header>
+      <div ref={contentRef} className="prism-library-body">
         {children}
       </div>
-    </div>
+    </section>
   )
 }
-
 export default KnowledgePageShell

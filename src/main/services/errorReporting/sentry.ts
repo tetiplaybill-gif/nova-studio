@@ -3,11 +3,9 @@ import * as Sentry from '@sentry/electron/main'
 import { application } from '@application'
 import { getClientId } from '@main/utils/systemInfo'
 import { getSentryBuildContext, getSentryLogContext, sanitizeSentryEvent } from '@shared/utils/sentry'
+import { SENTRY_DSN } from '@shared/utils/sentryConfig'
 
 import { dependencies, name, version } from '../../../../package.json'
-
-// NOVA Studio sends no crash reports to the upstream project; an empty DSN disables sending.
-const SENTRY_DSN = ''
 
 // An explicit allowlist prevents SDK upgrades from adding instrumentation.
 // ErrorReportingService installs SentryMinidump after preferences are ready.
@@ -37,7 +35,7 @@ function consentGranted(): boolean {
 }
 
 export function initSentry(): void {
-  if (import.meta.env.DEV) return
+  if (import.meta.env.DEV || !SENTRY_DSN) return
   const buildContext = getSentryBuildContext(name, version, __APP_EDITION__)
 
   Sentry.init({

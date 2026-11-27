@@ -9,7 +9,6 @@ import { cacheService } from '@data/CacheService'
 
 const { mocks, updateState } = vi.hoisted(() => ({
   mocks: {
-    openSettingsTab: vi.fn(),
     showSearchPopup: vi.fn(),
     showUpdatePopup: vi.fn()
   },
@@ -33,10 +32,6 @@ vi.unmock('@data/hooks/useCache')
 
 vi.mock('@renderer/hooks/useAppUpdateState', () => ({
   useAppUpdateState: () => ({ appUpdateState: updateState, updateAppUpdateState: vi.fn() })
-}))
-
-vi.mock('@renderer/services/mainWindowNavigation', () => ({
-  openSettingsTab: mocks.openSettingsTab
 }))
 
 vi.mock('@renderer/components/GlobalSearch/GlobalSearchPopup', () => ({
@@ -123,25 +118,14 @@ describe('ShellTabBarActions', () => {
     expect(screen.queryByRole('button', { name: 'Found new version' })).not.toBeInTheDocument()
   })
 
-  it('keeps the ready update out of the tab bar when the full sidebar owns it', () => {
+  it('shows a ready update in the title bar even with a full-width saved sidebar', async () => {
     cacheService.setPersist('ui.sidebar.width', 180)
     updateState.available = true
     updateState.downloaded = true
     updateState.info = { version: '2.0.0' }
 
     render(<ShellTabBarActions />)
-
-    expect(screen.queryByRole('button', { name: 'Found new version' })).not.toBeInTheDocument()
-  })
-
-  it('opens settings from the right action area when the sidebar is hidden', async () => {
-    cacheService.setPersist('ui.sidebar.width', 0)
-    const user = userEvent.setup()
-    render(<ShellTabBarActions />)
-
-    await user.click(screen.getByRole('button', { name: 'Settings' }))
-
-    expect(mocks.openSettingsTab).toHaveBeenCalledWith()
-    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Found new version' }))
+    await waitFor(() => expect(mocks.showUpdatePopup).toHaveBeenCalledWith({ releaseInfo: updateState.info }))
   })
 })

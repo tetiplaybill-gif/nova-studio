@@ -18,14 +18,28 @@ import {
   LatestTopicQuerySchema,
   ListTopicsQuerySchema,
   MoveTopicSchema,
+  MoveTopicsToFolderSchema,
   ReuseOrCreateTopicSchema,
   SetActiveNodeSchema,
+  TopicFolderNameSchema,
+  type TopicFolderSchemas,
   type TopicSchemas,
   UpdateTopicSchema
 } from '@shared/data/api/schemas/topics'
 import type { HandlersFor } from '@shared/data/api/types'
 
-export const topicHandlers: HandlersFor<TopicSchemas> = {
+export const topicHandlers: HandlersFor<TopicSchemas & TopicFolderSchemas> = {
+  '/topic-folders': {
+    GET: async () => topicService.listFolders(),
+    POST: async ({ body }) => topicService.saveFolder(TopicFolderNameSchema.parse(body).name)
+  },
+  '/topic-folders/:id': {
+    PATCH: async ({ params, body }) => topicService.saveFolder(TopicFolderNameSchema.parse(body).name, params.id),
+    DELETE: async ({ params }) => topicService.removeFolder(params.id)
+  },
+  '/topics/folder:batch': {
+    PATCH: async ({ body }) => topicService.moveToFolder(MoveTopicsToFolderSchema.parse(body))
+  },
   '/topics': {
     GET: async ({ query }) => {
       const parsed = ListTopicsQuerySchema.parse(query ?? {})

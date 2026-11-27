@@ -15,19 +15,17 @@ import '@main/data/bootConfig'
 import { application } from '@application'
 import { serviceList } from '@main/core/application/serviceRegistry'
 // Preboot phase — order matters. See core/preboot/README.md.
-import { prepareBackupRestoreSession, runBackupRestoreGate } from '@main/core/preboot/backupRestoreGate'
+import { prepareBackupRestoreSession } from '@main/core/preboot/backupRestoreGate'
 import { configureChromiumFlags } from '@main/core/preboot/chromiumFlags'
 import { initCrashTelemetry } from '@main/core/preboot/crashTelemetry'
-import { runLegacyUpgradeGate } from '@main/core/preboot/legacyUpgradeGate'
 import { requireSingleInstance } from '@main/core/preboot/singleInstance'
+import { runStartupMigrator } from '@main/core/preboot/StartupMigrator'
 import { resolveUserDataLocation } from '@main/core/preboot/userDataLocation'
 import { installCherryServiceBlock } from '@main/core/security/cherryServiceBlocklist'
 import { MINI_APP_SCHEME_DECLARATION } from '@main/features/miniApp/runtime/protocol'
-import { runDataReset } from '@main/services/dataReset'
 import { initSentry } from '@main/services/errorReporting'
-import { CHERRY_MEDIA_SCHEME_DECLARATION } from '@main/services/mediaProtocol'
+import { CHERRY_MEDIA_SCHEME_DECLARATION, DISK_MEDIA_DECLARATION } from '@main/services/mediaProtocol'
 import { configureRemoteDebugging } from '@main/services/remoteDebugging'
-import { runUserDataRelocation } from '@main/services/userDataRelocation'
 import { getApplicationId } from '@main/utils/appEdition'
 
 // should be the first to resolveUserDataLocation()
@@ -46,7 +44,11 @@ const isolatedRestoreSession = prepareBackupRestoreSession()
 initSentry()
 // Privileged schemes must be declared before the app is ready, and only ONCE per
 // process — startApp() itself awaits app.whenReady(), so this cannot move in there.
-protocol.registerSchemesAsPrivileged([CHERRY_MEDIA_SCHEME_DECLARATION, MINI_APP_SCHEME_DECLARATION])
+protocol.registerSchemesAsPrivileged([
+  DISK_MEDIA_DECLARATION,
+  CHERRY_MEDIA_SCHEME_DECLARATION,
+  MINI_APP_SCHEME_DECLARATION
+])
 
 import { app, net, protocol } from 'electron'
 
@@ -58,23 +60,7 @@ import { versionService } from './services/VersionService'
 const logger = loggerService.withContext('MainEntry')
 
 const startApp = async () => {
-  // Reset before backup, migration, or services open user data.
-  runDataReset()
-
-  // userData relocation: a pending/failed relocation makes this a dedicated
-  // relocation launch (execute or explain, then relaunch) before any service
-  // opens files under the source tree. See services/userDataRelocation/README.md.
-  const relocationResult = await runUserDataRelocation()
-  if (relocationResult === 'handled') return
-
-  // Backup-restore gate: swap in a staged restored DB (if any) before the v2
-  // migration gate reads the DB. An isolated restore launch must relaunch
-  // before services can use the path registry's original session snapshot.
-  const restoreResult = await runBackupRestoreGate(isolatedRestoreSession)
-  if (restoreResult === 'handled') return
-
-  const upgradeResult = await runLegacyUpgradeGate()
-  if (upgradeResult === 'handled') return
+  if ((await runStartupMigrator(isolatedRestoreSession)) === 'handled') return
 
   // The toolkit uses the executable path in development, which can exceed Windows' AUMID limit.
   // Establish the edition identity before bootstrap creates windows or notifications.

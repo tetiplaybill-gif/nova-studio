@@ -13,12 +13,14 @@ type Filter = (typeof FILTERS)[number]
 
 interface Props {
   jobs: NovaVideoJob[]
+  activeId?: string
+  strip?: boolean
   onOpen: (job: NovaVideoJob) => void
   onFavorite: (job: NovaVideoJob) => void
   onDelete: (ids: string[]) => void
 }
 
-const VideoLibrary: FC<Props> = ({ jobs, onOpen, onFavorite, onDelete }) => {
+const VideoLibrary: FC<Props> = ({ jobs, activeId, strip, onOpen, onFavorite, onDelete }) => {
   const { t } = useTranslation()
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
@@ -51,7 +53,7 @@ const VideoLibrary: FC<Props> = ({ jobs, onOpen, onFavorite, onDelete }) => {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-border-subtle border-b px-4 py-3">
+      <div className="creative-video-library-toolbar flex shrink-0 flex-wrap items-center gap-2 border-border-subtle border-b px-4 py-3">
         <SegmentedControl
           size="sm"
           options={FILTERS.map((value) => ({
@@ -103,7 +105,7 @@ const VideoLibrary: FC<Props> = ({ jobs, onOpen, onFavorite, onDelete }) => {
           )}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className={strip ? 'creative-video-strip' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
         {shown.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <EmptyState
@@ -113,13 +115,17 @@ const VideoLibrary: FC<Props> = ({ jobs, onOpen, onFavorite, onDelete }) => {
             />
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+          <div
+            className={
+              strip ? 'creative-video-strip-items' : 'grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3'
+            }>
             {shown.map((job) => (
               <VideoCard
                 key={job.id}
                 job={job}
                 selecting={selecting}
                 selected={selected.has(job.id)}
+                focused={activeId === job.id}
                 onOpen={() => onOpen(job)}
                 onToggleSelect={() => toggle(job.id)}
                 onFavorite={() => onFavorite(job)}

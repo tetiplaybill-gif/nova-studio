@@ -13,3 +13,11 @@ export async function openSettings(page: Page): Promise<void> {
   await menu.getByRole('button', { name: /^(Settings|设置)$/ }).click()
   await expect(settings).toBeVisible()
 }
+
+export async function openWorkspaceTool(page: Page, name: string): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Workspaces' })
+    .getByRole('button', { name: 'All tools', exact: true })
+    .click()
+  await page.getByRole('region', { name: 'Tool directory' }).getByRole('button', { name, exact: true }).click()
+}

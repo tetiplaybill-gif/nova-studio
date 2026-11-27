@@ -48,7 +48,8 @@ export const messageHandlers: HandlersFor<MessageSchemas> = {
         nodeId: q.nodeId,
         cursor: q.cursor,
         limit: q.limit,
-        includeSiblings: q.includeSiblings
+        includeSiblings: q.includeSiblings,
+        inTrash: q.inTrash
       })
     },
 

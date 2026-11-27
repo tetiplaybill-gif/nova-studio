@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 
+import { assembleNovaRelease } from '../release/assemble-nova-release'
 import { mergeMacManifests } from '../release/merge-mac-manifests'
 import { selectReleaseUpload } from '../release/select-release-upload'
 
@@ -102,6 +103,79 @@ describe('release target uploads', () => {
         distDirectory: target.directory
       })
     ).rejects.toThrow('Missing global release artifact')
+  })
+})
+
+describe('NOVA Studio installer drafts', () => {
+  function novaArtifacts(releaseVersion = '2.3.1') {
+    const artifactsDir = mkdtempSync(path.join(tmpdir(), 'nova-release-'))
+    roots.push(artifactsDir)
+    const outputDir = path.join(artifactsDir, 'out')
+    const targets = [
+      { name: 'windows-x64', artifact: 'win-x64', extensions: ['-setup.exe', '-portable.exe', '-setup.exe.blockmap'] },
+      { name: 'mac-x64', artifact: 'mac-x64', extensions: ['.zip', '.dmg', '.zip.blockmap'] },
+      { name: 'mac-arm64', artifact: 'mac-arm64', extensions: ['.zip', '.dmg', '.zip.blockmap'] }
+    ]
+    for (const { name, artifact, extensions } of targets) {
+      const directory = path.join(artifactsDir, `NOVA-Studio-${name}`)
+      mkdirSync(directory)
+      const basename = `NOVA-Studio-${releaseVersion}-${artifact}`
+      for (const extension of extensions) {
+        const file = `${basename}${extension}`
+        writeFileSync(path.join(directory, file), file)
+      }
+      const url = `${basename}${extensions[0]}`
+      const sha512 = createHash('sha512').update(url).digest('base64')
+      const manifest = { version: releaseVersion, files: [{ url, sha512, size: url.length }], path: url, sha512 }
+      writeFileSync(path.join(directory, name.startsWith('mac') ? 'latest-mac.yml' : 'latest.yml'), stringify(manifest))
+    }
+    return { artifactsDir, outputDir, releaseVersion }
+  }
+
+  it('retains both architecture ZIPs and validates every checksum against the draft files', async () => {
+    const inputs = novaArtifacts()
+    await assembleNovaRelease(inputs)
+
+    const mac = parse(readFileSync(path.join(inputs.outputDir, 'latest-mac.yml'), 'utf8'))
+    expect(mac.files.map(({ url }: { url: string }) => url)).toEqual([
+      'NOVA-Studio-2.3.1-mac-x64.zip',
+      'NOVA-Studio-2.3.1-mac-arm64.zip'
+    ])
+    expect(mac.path).toBe(mac.files[0].url)
+    const windows = parse(readFileSync(path.join(inputs.outputDir, 'latest.yml'), 'utf8'))
+    expect(windows.path).toBe('NOVA-Studio-2.3.1-win-x64-setup.exe')
+    for (const file of [...mac.files, ...windows.files]) {
+      expect(existsSync(path.join(inputs.outputDir, `${file.url}.blockmap`))).toBe(true)
+    }
+    const checksums = readFileSync(path.join(inputs.outputDir, 'SHA256SUMS.txt'), 'utf8').trim().split('\n')
+    expect(checksums).toHaveLength(6)
+    for (const line of checksums) {
+      const [checksum, file] = line.split('  ')
+      expect(
+        createHash('sha256')
+          .update(readFileSync(path.join(inputs.outputDir, file)))
+          .digest('hex')
+      ).toBe(checksum)
+    }
+  })
+
+  it('rejects a modified updater payload before producing a draft directory', async () => {
+    const inputs = novaArtifacts()
+    const zip = path.join(inputs.artifactsDir, 'NOVA-Studio-mac-arm64', 'NOVA-Studio-2.3.1-mac-arm64.zip')
+    writeFileSync(zip, readFileSync(zip, 'utf8').replace('NOVA', 'FAKE'))
+    await expect(assembleNovaRelease(inputs)).rejects.toThrow(/hash or size mismatch/)
+    expect(existsSync(inputs.outputDir)).toBe(false)
+  })
+
+  it('rejects a missing architecture manifest or installer blockmap', async () => {
+    const missingManifest = novaArtifacts()
+    rmSync(path.join(missingManifest.artifactsDir, 'NOVA-Studio-mac-arm64', 'latest-mac.yml'))
+    await expect(assembleNovaRelease(missingManifest)).rejects.toThrow(/latest-mac\.yml/)
+    const missingBlockmap = novaArtifacts()
+    rmSync(
+      path.join(missingBlockmap.artifactsDir, 'NOVA-Studio-windows-x64', 'NOVA-Studio-2.3.1-win-x64-setup.exe.blockmap')
+    )
+    await expect(assembleNovaRelease(missingBlockmap)).rejects.toThrow(/setup\.exe\.blockmap/)
   })
 })
 

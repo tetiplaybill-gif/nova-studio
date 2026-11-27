@@ -1,3 +1,4 @@
+import '../libraryWorkbench.css'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { lazy, Suspense, useMemo, useRef, useState } from 'react'
@@ -131,11 +132,11 @@ export default function ScheduledTasksPage() {
   )
   const selectedRun = conversation.result?.selectedRun
   const toolbar = (
-    <div className="flex min-h-(--navbar-height) flex-wrap items-center gap-2 px-3 py-1.5">
+    <div className="flex min-h-8 flex-wrap items-center gap-2">
       <ConversationSidebarToggleButton sidebarOpen={shell.shellPaneOpen} onSidebarToggle={shell.toggleShellPane} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+      <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={selectedTask?.name}>
         {selectedTask?.name ?? t('settings.scheduledTasks.title')}
-      </span>
+      </h1>
       {selectedTask?.runSummary && (
         <Tooltip content={resultError} placement="bottom" asChild>
           <span className="text-xs" tabIndex={resultError ? 0 : undefined}>
@@ -253,7 +254,8 @@ export default function ScheduledTasksPage() {
       empty
     )
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <section className="prism-library-desk" data-ui="schedule.view">
+      <header className="prism-library-toolbar prism-run-toolbar">{toolbar}</header>
       <AgentChat
         conversationBootstrap={bootstrap}
         locateMessageId={locateMessageId}
@@ -266,7 +268,7 @@ export default function ScheduledTasksPage() {
         onPaneAutoCollapseChange={shell.handlePaneAutoCollapseChange}
         paneManualToggle={shell.paneManualToggle}
         showResourceListControls={false}
-        conversationToolbar={toolbar}
+        conversationToolbar={false}
         centerSurface={!conversation.session ? { content: storedResult } : null}
       />
       {conversation.session && !!error && (
@@ -311,6 +313,6 @@ export default function ScheduledTasksPage() {
           />
         </Suspense>
       )}
-    </div>
+    </section>
   )
 }

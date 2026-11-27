@@ -2,6 +2,7 @@ import React, { useCallback } from 'react'
 
 import { ConversationTopBarPortal } from '@renderer/components/chat/shell/ConversationTopBarPortal'
 import type ComposerSurface from '@renderer/components/composer/ComposerSurface'
+import { ComposerActiveToolControls, ComposerToolMenu } from '@renderer/components/composer/ComposerToolRuntime'
 
 import {
   COMPOSER_TOOLBAR_CLASS,
@@ -15,6 +16,7 @@ type ChatComposerControlProps = Omit<ChatConversationControlsProps, 'side'> & {
   topBarPortalAvailable: boolean
   topBarPortalIconOnly: boolean
   leadingControl?: React.ReactNode
+  modelAccessory?: React.ReactNode
   renderPersistentToolShortcuts?: (args: {
     inputAdapter?: ComposerInputAdapter
     unifiedPanelControl?: ComposerUnifiedPanelControl
@@ -27,7 +29,9 @@ export type ComposerUnifiedPanelControl = Parameters<NonNullable<ComposerSurface
 type ChatComposerControlSlots = Pick<
   ComposerSurfaceProps,
   'renderLeftControls' | 'renderBelowControls' | 'renderCompactControls'
->
+> & {
+  renderModelBesideSend?: (inputAdapter: ComposerInputAdapter) => React.ReactNode
+}
 export type ChatComposerControlsRenderer = (props: ChatComposerControlProps) => ChatComposerControlSlots
 
 const renderChatPersistentCompactControls = (
@@ -90,18 +94,40 @@ export const renderChatInputControls: ChatComposerControlsRenderer = (props) => 
   renderLeftControls: (inputAdapter, unifiedPanelControl) => (
     <ComposerToolbarControls
       inputAdapter={inputAdapter}
-      leading={
+      trailing={
         <>
           {props.leadingControl}
           {props.renderPersistentToolShortcuts?.({ inputAdapter, unifiedPanelControl })}
         </>
       }
       unifiedPanelControl={unifiedPanelControl}
-      renderContextControls={() => null}
+      toolMenuPlacement="beforeContext"
+      renderContextControls={(placement) => (
+        <>
+          <ChatComposerContextControlsWithAutoFocus
+            {...props}
+            {...placement}
+            showAssistant={false}
+            inputAdapter={inputAdapter}
+          />
+          {props.modelAccessory}
+        </>
+      )}
     />
   ),
-  renderCompactControls: (inputAdapter, unifiedPanelControl) =>
-    renderChatPersistentCompactControls(props, inputAdapter, unifiedPanelControl)
+  renderCompactControls: (inputAdapter, unifiedPanelControl) => (
+    <>
+      <ChatComposerContextControlsWithAutoFocus
+        {...props}
+        side="top"
+        iconOnly
+        showAssistant={false}
+        inputAdapter={inputAdapter}
+      />
+      {props.modelAccessory}
+      {renderChatPersistentCompactControls(props, inputAdapter, unifiedPanelControl)}
+    </>
+  )
 })
 
 export const renderChatHomeControls: ChatComposerControlsRenderer = (props) => ({
@@ -135,10 +161,22 @@ export const renderChatHomeControls: ChatComposerControlsRenderer = (props) => (
 export const renderChatHomeInputControls: ChatComposerControlsRenderer = (props) => ({
   renderLeftControls: (inputAdapter, unifiedPanelControl) => (
     <div className={COMPOSER_TOOLBAR_CLASS}>
+      <ComposerToolMenu inputAdapter={inputAdapter} unifiedPanelControl={unifiedPanelControl} />
+      <ComposerActiveToolControls inputAdapter={inputAdapter} />
       {props.leadingControl}
       {props.renderPersistentToolShortcuts?.({ inputAdapter, unifiedPanelControl })}
-      <ComposerToolMenuControls inputAdapter={inputAdapter} unifiedPanelControl={unifiedPanelControl} />
     </div>
+  ),
+  renderModelBesideSend: (inputAdapter) => (
+    <>
+      <ChatComposerContextControlsWithAutoFocus
+        {...props}
+        side="top"
+        showAssistant={false}
+        inputAdapter={inputAdapter}
+      />
+      {props.modelAccessory}
+    </>
   ),
   renderCompactControls: (inputAdapter, unifiedPanelControl) =>
     renderChatPersistentCompactControls(props, inputAdapter, unifiedPanelControl)

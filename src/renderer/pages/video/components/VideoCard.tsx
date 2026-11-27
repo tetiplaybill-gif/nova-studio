@@ -38,12 +38,13 @@ interface Props {
   job: NovaVideoJob
   selecting: boolean
   selected: boolean
+  focused?: boolean
   onOpen: () => void
   onToggleSelect: () => void
   onFavorite: () => void
 }
 
-const VideoCard: FC<Props> = ({ job, selecting, selected, onOpen, onToggleSelect, onFavorite }) => {
+const VideoCard: FC<Props> = ({ job, selecting, selected, focused, onOpen, onToggleSelect, onFavorite }) => {
   const { t } = useTranslation()
   const running = RUNNING_STATUSES.includes(job.status)
   const done = job.status === 'completed'
@@ -56,12 +57,13 @@ const VideoCard: FC<Props> = ({ job, selecting, selected, onOpen, onToggleSelect
     <div
       className={cn(
         'group relative overflow-hidden rounded-lg border bg-card transition-colors',
-        selected ? 'border-border-selected' : 'border-border-subtle hover:border-border'
+        selected || focused ? 'border-border-selected' : 'border-border-subtle hover:border-border'
       )}>
       <button
         type="button"
         onClick={selecting ? onToggleSelect : onOpen}
         aria-label={job.request.prompt || job.request.modelName}
+        aria-current={!selecting && focused ? 'true' : undefined}
         onMouseEnter={() => void video.current?.play().catch(() => {})}
         onMouseLeave={() => {
           video.current?.pause()
@@ -70,7 +72,16 @@ const VideoCard: FC<Props> = ({ job, selecting, selected, onOpen, onToggleSelect
         className="relative block w-full bg-background-subtle focus-visible:outline-none"
         style={{ aspectRatio: `${w || 16} / ${h || 9}` }}>
         {url && (
-          <video ref={video} src={url} muted loop playsInline preload="metadata" className="size-full object-cover" />
+          <video
+            crossOrigin="anonymous"
+            ref={video}
+            src={url}
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            className="size-full object-cover"
+          />
         )}
         {running && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-muted-foreground text-xs">

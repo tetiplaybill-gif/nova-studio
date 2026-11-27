@@ -194,9 +194,13 @@ vi.mock('@renderer/components/composer/variants/agent/AgentConversationControls'
         <button type="button" onClick={() => void props.onWorkspaceChange?.('workspace-next')}>
           change topbar workspace
         </button>
-        <button type="button" onClick={() => void props.onModelSelect?.({ id: 'provider::model-2', name: 'Model 2' })}>
-          change topbar model
-        </button>
+        {props.showModel !== false && (
+          <button
+            type="button"
+            onClick={() => void props.onModelSelect?.({ id: 'provider::model-2', name: 'Model 2' })}>
+            change topbar model
+          </button>
+        )}
       </div>
     )
   }
@@ -290,8 +294,15 @@ vi.mock('@renderer/components/composer/variants/AgentComposer', () => ({
         data-testid="agent-composer"
         data-external-context-controls={String(Boolean(props.externalContextControls))}
         data-resolved-agent-id={props.resolvedAgent?.id}
-        data-resolved-model-id={props.resolvedModel?.id}
-      />
+        data-resolved-model-id={props.resolvedModel?.id}>
+        {props.canChangeModel && (
+          <button
+            type="button"
+            onClick={() => void props.onModelChange?.({ id: 'provider::model-2', name: 'Model 2' })}>
+            change composer model
+          </button>
+        )}
+      </div>
     )
   },
   AgentHomeComposer: () => <div data-testid="agent-home-composer" />,
@@ -542,10 +553,13 @@ describe('AgentChat settings panel', () => {
     expect(screen.getByTestId('agent-conversation-controls')).toHaveAttribute('data-can-change-workspace', 'false')
   })
 
-  it('switches the model directly when the session has no messages', async () => {
+  it('switches the model directly from the centered composer when the session has no messages', async () => {
     renderAgentChat()
 
-    fireEvent.click(screen.getByRole('button', { name: 'change topbar model' }))
+    expect(screen.queryByRole('button', { name: 'change topbar model' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('composer-dock-frame')).toHaveAttribute('data-placement', 'home')
+
+    fireEvent.click(screen.getByRole('button', { name: 'change composer model' }))
 
     await waitFor(() =>
       expect(updateSessionMock.updateSession).toHaveBeenCalledWith(
@@ -566,7 +580,7 @@ describe('AgentChat settings panel', () => {
 
     renderAgentChat()
 
-    fireEvent.click(screen.getByRole('button', { name: 'change topbar model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'change composer model' }))
 
     expect(screen.getByRole('dialog')).toHaveTextContent('agent.session.model_switch_confirm.description')
     expect(updateSessionMock.updateSession).not.toHaveBeenCalled()
@@ -576,7 +590,7 @@ describe('AgentChat settings panel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(updateSessionMock.updateSession).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'change topbar model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'change composer model' }))
     expect(
       screen.getByRole('checkbox', { name: 'agent.session.model_switch_confirm.skip_for_app_run' })
     ).not.toBeChecked()
@@ -600,7 +614,7 @@ describe('AgentChat settings panel', () => {
 
     renderAgentChat()
 
-    fireEvent.click(screen.getByRole('button', { name: 'change topbar model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'change composer model' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'agent.session.model_switch_confirm.skip_for_app_run' }))
     fireEvent.click(screen.getByRole('button', { name: 'agent.session.model_switch_confirm.confirm' }))
 
@@ -615,7 +629,7 @@ describe('AgentChat settings panel', () => {
 
     renderAgentChat()
 
-    fireEvent.click(screen.getByRole('button', { name: 'change topbar model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'change composer model' }))
 
     await waitFor(() => expect(updateSessionMock.updateSession).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

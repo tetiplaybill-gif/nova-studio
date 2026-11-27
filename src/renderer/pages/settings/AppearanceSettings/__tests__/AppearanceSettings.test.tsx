@@ -1,5 +1,5 @@
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { popup } from '@renderer/services/popup'
@@ -7,6 +7,7 @@ import { toast } from '@renderer/services/toast'
 import { type MenuPresentationMode, ThemeMode } from '@shared/data/preference/preferenceTypes'
 import { V1_CUSTOM_CSS_MARKER } from '@shared/utils/customCssMigration'
 
+import { setPendingFocus } from '../../settingsSearch/store'
 import AppearanceSettings, { confirmMenuPresentationModeChange } from '../AppearanceSettings'
 
 const t = (key: string) => key
@@ -266,6 +267,7 @@ describe('AppearanceSettings menu presentation mode', () => {
 describe('AppearanceSettings selectors', () => {
   beforeEach(() => {
     MockUsePreferenceUtils.resetMocks()
+    setPendingFocus(undefined)
     mocks.request.mockReset()
     themeMocks.setTheme.mockReset()
     mocks.request.mockImplementation((route: string) => {
@@ -324,6 +326,20 @@ describe('AppearanceSettings selectors', () => {
     await waitFor(() => {
       expect(MockUsePreferenceUtils.getPreferenceValue('agent.session.position')).toBe('right')
     })
+  })
+
+  it('reveals a search jump to a setting hidden by an appearance section filter', async () => {
+    render(<AppearanceSettings />)
+    const filters = screen.getByRole('radiogroup', { name: 'settings.appearance.title' })
+    fireEvent.click(within(filters).getByRole('radio', { name: 'settings.general.common.sections.display' }))
+
+    expect(screen.queryByRole('button', { name: 'settings.theme.dark' })).not.toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'settings.display.list_position.chat' })).toBeVisible()
+
+    act(() => setPendingFocus('setting-appearance-theme-mode'))
+    expect(screen.getByRole('button', { name: 'settings.theme.dark' })).toBeVisible()
+    act(() => setPendingFocus(undefined))
+    expect(screen.getByRole('button', { name: 'settings.theme.dark' })).toBeVisible()
   })
 
   it('shows migration guidance for marked v1 custom CSS', () => {

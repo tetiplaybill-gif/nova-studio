@@ -1,4 +1,7 @@
 {
+  "nova_media.voice.camera": "拍攝照片",
+  "nova_media.voice.allowCamera": "允許 NOVA Studio 拍攝一張照片嗎？你可以先預覽，再決定是否用於語音對話。",
+  "nova_media.voice.cancel": "取消",
   "agent.builtin.cherry_assistant.description": "NOVA Studio 內建使用顧問。診斷問題、引導操作、搜尋和建立 Skills",
   "agent.builtin.cherry_doctor.description": "內建系統診斷分析員。讀取診斷報告和執行階段狀態，解釋根因並提出有限範圍的修復",
   "agent.builtin.cherry_support.description": "NOVA Studio 官方支援智能體，提供設定引導、問題診斷、FAQ 與意見回饋",

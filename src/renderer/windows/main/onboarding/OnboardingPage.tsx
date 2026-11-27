@@ -1,5 +1,7 @@
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { ArrowLeft, Check, KeyRound, Languages, LogIn } from 'lucide-react'
+
+import './OnboardingPage.css'
+import { ArrowLeft, Check, KeyRound, Languages, LogIn, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -31,11 +33,11 @@ import { appLanguageOptions, isAppLanguage } from '@renderer/i18n/languages'
 import i18n from '@renderer/i18n/resolver'
 import { ipcApi } from '@renderer/ipc'
 import ModelSettings from '@renderer/pages/settings/ModelSettings/ModelSettings'
-import { ProviderSettingsPage, useProviderModelSync } from '@renderer/pages/settings/ProviderSettings'
+import { ProviderSetting, ProviderSettingsPage, useProviderModelSync } from '@renderer/pages/settings/ProviderSettings'
 import { oauthWithCherryIn } from '@renderer/services/oauth'
 import { toast } from '@renderer/services/toast'
 import { getAppEdition } from '@renderer/utils/appEdition'
-import { isWin } from '@renderer/utils/platform'
+import { isMac, isWin } from '@renderer/utils/platform'
 import { isProtectedBuiltinAgentRole } from '@shared/ai/builtinAgent'
 import type { OnboardingProviderSetupStatus } from '@shared/data/preference/preferenceTypes'
 import { isManagedCherryProviderId } from '@shared/data/presets/cherryai'
@@ -64,7 +66,8 @@ const ENABLE_CHERRY_ACCOUNT_LOGIN = false
 const CHERRYIN_OAUTH_SERVER = 'https://open.cherryin.ai'
 const CHERRYIN_LOGIN_LOADING_TIMEOUT_MS = 10_000
 const PESSIMISTIC_PREFERENCE_OPTIONS = { optimistic: false } as const
-const isOnboardingModel = (model: Model) => !isManagedCherryProviderId(model.providerId) && !isNonChatModel(model)
+const isOnboardingModel = (model: Model) =>
+  model.isEnabled && !isManagedCherryProviderId(model.providerId) && !isNonChatModel(model)
 const ONBOARDING_PREFERENCE_KEYS = {
   providerSetupStatus: 'app.onboarding.provider_setup.status',
   dataCollectionEnabled: 'app.privacy.data_collection.enabled',
@@ -86,6 +89,7 @@ export default function OnboardingPage({
 }: OnboardingPageProps) {
   const { t } = useTranslation()
   const appEdition = getAppEdition()
+  const isNovaOnboarding = !cherryServices.enabled
   const [language, setLanguage] = usePreference('app.language')
   const [{ policyVersion, providerSetupStatus }, updateOnboardingPreferences] = useMultiplePreferences(
     ONBOARDING_PREFERENCE_KEYS,
@@ -94,6 +98,8 @@ export default function OnboardingPage({
   const { addApiKey, updateProvider } = useProvider('cherryin')
   const { syncProviderModels } = useProviderModelSync('cherryin')
   const { providers: enabledProviders, isLoading: isProvidersLoading } = useProviders({ enabled: true })
+  const { provider: novaProvider } = useProvider(NOVA_PROVIDER_ID)
+  const hasEnabledNovaKey = novaProvider?.apiKeys.some((key) => key.isEnabled) ?? false
   const { models: enabledModels, isLoading: isModelsLoading } = useModels({ enabled: true })
   const { defaultModel, quickModel, translateModel } = useDefaultModel()
   const [step, setStep] = useState<OnboardingStep>('welcome')
@@ -118,7 +124,11 @@ export default function OnboardingPage({
   } = useCherryAccountSession(shouldUseCherryAccountLogin)
   cloudStatusRef.current = cloudStatus
   const eligibleProviderIds = new Set(
-    enabledProviders.filter((provider) => !isManagedCherryProviderId(provider.id)).map((provider) => provider.id)
+    enabledProviders
+      .filter(
+        (provider) => !isManagedCherryProviderId(provider.id) && (provider.id !== NOVA_PROVIDER_ID || hasEnabledNovaKey)
+      )
+      .map((provider) => provider.id)
   )
   const canCompleteModelSetup = [defaultModel, quickModel, translateModel].every(
     (model) => model && eligibleProviderIds.has(model.providerId) && isOnboardingModel(model)
@@ -130,11 +140,13 @@ export default function OnboardingPage({
   const isProviderSetupLoading = isProvidersLoading || isModelsLoading
   const canContinueProviderSetup = !isProviderSetupLoading && hasEligibleProvider && hasEligibleModel
   const providerSetupHint = !isProviderSetupLoading
-    ? !hasEligibleProvider
-      ? t('onboarding.provider_setup.missing_provider')
-      : !hasEligibleModel
-        ? t('onboarding.provider_setup.missing_model')
-        : null
+    ? isNovaOnboarding && !hasEnabledNovaKey
+      ? t('nova_ui.settings.connect')
+      : !hasEligibleProvider
+        ? t('onboarding.provider_setup.missing_provider')
+        : !hasEligibleModel
+          ? t('onboarding.provider_setup.missing_model')
+          : null
     : null
   const resolvedLanguage = i18n.resolvedLanguage ?? i18n.language
   const displayLanguage = isAppLanguage(language)
@@ -244,14 +256,16 @@ export default function OnboardingPage({
       setIsCompleting(true)
       try {
         if (!(await persistPrivacyChoice())) {
-          return
+          return false
         }
         if (status === 'completed' && defaultModel) {
           await updateSeededResourceModels(defaultModel)
         }
         await updateOnboardingPreferences({ providerSetupStatus: status })
+        return true
       } catch {
         toast.error(t('onboarding.toast.complete_failed'))
+        return false
       } finally {
         setIsCompleting(false)
       }
@@ -261,14 +275,21 @@ export default function OnboardingPage({
 
   // A user who signed out of NOVA comes back here; once they sign in again their models are still
   // configured, so the app reopens as they left it instead of asking them to set it up again.
-  const { provider: novaProvider } = useProvider(NOVA_PROVIDER_ID)
-  const hasNovaSignIn = novaProvider?.apiKeys.some((key) => key.label === NOVA_KEY_LABEL) ?? false
+  const novaKeyId = novaProvider?.apiKeys.find((key) => key.isEnabled && key.label === NOVA_KEY_LABEL)?.id
   const resumedRef = useRef(false)
   useEffect(() => {
-    if (providerSetupStatus !== 'signed_out' || !hasNovaSignIn || !canCompleteModelSetup || resumedRef.current) return
-    resumedRef.current = true
-    void complete('completed')
-  }, [canCompleteModelSetup, complete, hasNovaSignIn, providerSetupStatus])
+    if (providerSetupStatus !== 'signed_out' || !novaKeyId || !canCompleteModelSetup || resumedRef.current) return
+    let cancelled = false
+    void (async () => {
+      const summary = await ipcApi.request('nova.summary').catch(() => null)
+      if (cancelled || !summary?.keyActive) return
+      resumedRef.current = true
+      if (!(await complete('completed'))) setStep('select-model')
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [canCompleteModelSetup, complete, novaKeyId, providerSetupStatus])
 
   const completeWithCloudAgentModel = useCallback(
     async (modelId: UniqueModelId, expectedStatus: CherryCloudStatus) => {
@@ -405,8 +426,6 @@ export default function OnboardingPage({
     }
   }, [addApiKey, syncProviderModels, t, updateProvider])
 
-  // NOVA Studio: the only sign-in is the NOVA account, which lives on the provider step's NOVA card.
-  const isNovaOnboarding = !cherryServices.enabled
   const isPrimaryLoginPending = isNovaOnboarding
     ? false
     : shouldUseCherryAccountLogin
@@ -422,11 +441,25 @@ export default function OnboardingPage({
           : t('onboarding.welcome.login_cherry_cloud')
       : t('onboarding.welcome.login_cherryin')
 
+  const steps = [
+    { id: 'welcome', label: t('onboarding.welcome.title'), icon: Sparkles },
+    {
+      id: 'provider',
+      label: t(isNovaOnboarding ? 'settings.provider.nova.title' : 'onboarding.provider_setup.title'),
+      icon: KeyRound
+    },
+    { id: 'select-model', label: t('onboarding.select_model.title'), icon: SlidersHorizontal }
+  ] as const
+  const current = steps.find((entry) => entry.id === step)!
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground">
-      <div
-        className="drag flex h-[var(--app-top-chrome-height)] shrink-0 items-stretch justify-end"
+    <main className="optical-setup" data-ui="onboarding.view" data-mac={isMac}>
+      <header
+        className="drag optical-setup-chrome"
         style={isWin ? { minHeight: 'env(titlebar-area-height, 0px)' } : undefined}>
+        <div className="optical-setup-brand">
+          <img src={AppLogo} alt="" />
+          NOVA Studio
+        </div>
         <div className="nodrag mr-2 flex items-center gap-1">
           <div data-onboarding-language-select="" className="nodrag">
             <Select value={displayLanguage} onValueChange={handleLanguageChange}>
@@ -458,176 +491,162 @@ export default function OnboardingPage({
           </Button>
         </div>
         <WindowControls />
-      </div>
-
-      <div className="flex min-h-0 flex-1 px-2 pb-2">
-        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border-[0.5px] border-border bg-background">
-          <div className="relative min-h-0 flex-1 overflow-hidden">
-            {step === 'welcome' && (
-              <div className="flex h-full w-full items-center justify-center px-6 pb-20">
-                <div className="flex w-full max-w-[420px] flex-col items-center">
-                  <img src={AppLogo} alt="NOVA Studio" className="size-16 rounded-xl" />
-                  <div className="mt-5 flex flex-col gap-2 text-center">
-                    <h1 className="m-0 font-semibold text-2xl text-foreground">{t('onboarding.welcome.title')}</h1>
-                    <p className="m-0 text-muted-foreground text-sm">{t('onboarding.welcome.subtitle')}</p>
-                  </div>
-                  <div className="mt-8 flex w-full flex-col gap-3">
-                    <Button
-                      type="button"
-                      size="lg"
-                      className="h-11 w-full rounded-xl"
-                      loading={isPrimaryLoginPending}
-                      disabled={
-                        isUpdatingPrivacy || (shouldUseCherryAccountLogin && cloudStatus?.phase === 'signed-in')
-                      }
-                      onClick={() =>
-                        void runAfterPrivacyChoice(
-                          isNovaOnboarding
-                            ? () => setStep('provider')
-                            : shouldUseCherryAccountLogin
-                              ? handleCherryCloudLogin
-                              : handleCherryInLogin
-                        )
-                      }>
-                      {!isPrimaryLoginPending && <LogIn size={16} />}
-                      {primaryLoginLabel}
-                    </Button>
-                    {shouldUseCherryAccountLogin && cloudStatus?.phase === 'authorizing' ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="lg"
-                        className="h-11 w-full rounded-xl"
-                        loading={isCancellingCloudLogin}
-                        onClick={() => void handleCherryCloudLoginCancel()}>
-                        {t('common.cancel')}
-                      </Button>
-                    ) : null}
-                    {isNovaOnboarding ? null : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="lg"
-                        className="h-11 w-full rounded-xl"
-                        disabled={isUpdatingPrivacy}
-                        onClick={() => void runAfterPrivacyChoice(() => setStep('provider'))}>
-                        <KeyRound size={16} />
-                        {t('onboarding.welcome.other_provider')}
-                      </Button>
-                    )}
-                  </div>
-                  <p className="mt-4 mb-0 text-center text-muted-foreground text-xs">
-                    {isNovaOnboarding ? t('onboarding.welcome.nova_hint') : t('onboarding.welcome.setup_hint')}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {step === 'provider' && (
-              <div className="flex h-full min-h-0 w-full flex-col">
-                <OnboardingHeader
-                  title={t('onboarding.provider_setup.title')}
-                  onBack={() => setStep('welcome')}
-                  padded
-                />
-                <div className="min-h-0 flex-1 border-border border-y">
-                  <OnboardingProviderSettings />
-                </div>
-                <div className="flex shrink-0 justify-end gap-2 px-5 py-3">
-                  <Button type="button" variant="outline" onClick={() => setStep('welcome')}>
-                    {t('common.back')}
-                  </Button>
-                  <Tooltip
-                    content={providerSetupHint}
-                    placement="top"
-                    classNames={{
-                      content:
-                        'dark:bg-neutral-100 dark:text-neutral-900 dark:[&_svg]:fill-neutral-100! dark:[&_svg]:stroke-neutral-100!'
-                    }}>
-                    <Button
-                      type="button"
-                      aria-disabled={!canContinueProviderSetup}
-                      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                      onClick={() => canContinueProviderSetup && setStep('select-model')}>
-                      {t('onboarding.provider_setup.next')}
-                    </Button>
-                  </Tooltip>
-                </div>
-              </div>
-            )}
-
-            {step === 'select-model' && (
-              <div className="flex h-full min-h-0 w-full flex-col">
-                <OnboardingHeader
-                  title={t('onboarding.select_model.title')}
-                  onBack={() => setStep('provider')}
-                  padded
-                />
-                <ScrollArea
-                  contentProps={{ className: 'flex justify-center px-6 py-8' }}
-                  className="min-h-0 flex-1 border-border border-t">
-                  <div className="my-auto w-full max-w-[440px]">
-                    <div className="w-full">
-                      <ModelSettings
-                        autoFillEmptyModels
-                        onDefaultModelSelected={updateSeededResourceModels}
-                        showSettingsButton={false}
-                        showDescription={false}
-                        showDividers={false}
-                        showPaintingModel={false}
-                        modelFilter={isOnboardingModel}
-                        compact
-                        className="mt-4 min-h-0 w-full flex-none overflow-visible"
-                      />
-                      <div className="mt-5 flex flex-col items-center gap-3">
-                        <Button
-                          type="button"
-                          size="lg"
-                          className="w-full"
-                          loading={isCompleting}
-                          disabled={!canCompleteModelSetup || isUpdatingPrivacy}
-                          onClick={() => void complete('completed')}>
-                          <Check size={16} />
-                          {t('onboarding.select_model.start')}
-                        </Button>
-                        <p className="m-0 text-center text-muted-foreground text-xs">
-                          {t('onboarding.select_model.change_later')}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </ScrollArea>
-              </div>
-            )}
-          </div>
-
+      </header>
+      <div className="optical-setup-workspace">
+        <aside className="optical-setup-index">
+          <ol aria-label={t('onboarding.welcome.title')}>
+            {steps.map(({ id, label, icon: Icon }) => (
+              <li key={id} aria-current={id === step ? 'step' : undefined}>
+                <Icon size={16} aria-hidden />
+                <span>{label}</span>
+              </li>
+            ))}
+          </ol>
           {step === 'welcome' && (
-            <div className="nodrag flex shrink-0 justify-center px-6 py-3">
-              <div className="flex max-w-full items-center gap-2 text-center text-muted-foreground text-xs leading-relaxed">
-                <Checkbox
-                  id="onboarding-privacy-policy"
-                  size="sm"
-                  checked={privacyAccepted}
-                  disabled={isUpdatingPrivacy}
-                  aria-label={t('onboarding.privacy.accept_policy')}
-                  onCheckedChange={(checked) => void updatePrivacyAcceptance(checked === true)}
-                />
-                <div>
-                  <span>{t('onboarding.privacy.notice')}</span>
-                  <button
-                    type="button"
-                    className="ml-1 cursor-pointer border-0 bg-transparent p-0 text-link text-xs hover:underline"
-                    onClick={() => setShowPrivacyPolicy(true)}>
-                    {t('onboarding.privacy.policy')}
-                  </button>
-                  <span>{t('onboarding.privacy.period')}</span>
-                </div>
+            <div className="optical-setup-privacy">
+              <Checkbox
+                id="onboarding-privacy-policy"
+                size="sm"
+                checked={privacyAccepted}
+                disabled={isUpdatingPrivacy}
+                aria-label={t('onboarding.privacy.accept_policy')}
+                onCheckedChange={(checked) => void updatePrivacyAcceptance(checked === true)}
+              />
+              <div>
+                <span>{t('onboarding.privacy.notice')}</span>
+                <button
+                  type="button"
+                  className="ml-1 cursor-pointer border-0 bg-transparent p-0 text-link text-xs hover:underline"
+                  onClick={() => setShowPrivacyPolicy(true)}>
+                  {t('onboarding.privacy.policy')}
+                </button>
+                <span>{t('onboarding.privacy.period')}</span>
               </div>
             </div>
           )}
+        </aside>
+        <section className="optical-setup-stage" aria-labelledby="studio-setup-title">
+          <header className="optical-setup-stage-header">
+            {step !== 'welcome' && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('common.back')}
+                onClick={() => setStep(step === 'provider' ? 'welcome' : 'provider')}>
+                <ArrowLeft size={16} />
+              </Button>
+            )}
+            <h1 id="studio-setup-title">{current.label}</h1>
+          </header>
+          {step === 'welcome' && (
+            <div className="optical-setup-welcome">
+              <p>{t('onboarding.welcome.subtitle')}</p>
+              <div className="optical-setup-auth">
+                <Button
+                  type="button"
+                  size="lg"
+                  className="h-11 w-full rounded-xl"
+                  loading={isPrimaryLoginPending}
+                  disabled={isUpdatingPrivacy || (shouldUseCherryAccountLogin && cloudStatus?.phase === 'signed-in')}
+                  onClick={() =>
+                    void runAfterPrivacyChoice(
+                      isNovaOnboarding
+                        ? () => setStep('provider')
+                        : shouldUseCherryAccountLogin
+                          ? handleCherryCloudLogin
+                          : handleCherryInLogin
+                    )
+                  }>
+                  {!isPrimaryLoginPending && <LogIn size={16} />}
+                  {primaryLoginLabel}
+                </Button>
+                {shouldUseCherryAccountLogin && cloudStatus?.phase === 'authorizing' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    className="h-11 w-full rounded-xl"
+                    loading={isCancellingCloudLogin}
+                    onClick={() => void handleCherryCloudLoginCancel()}>
+                    {t('common.cancel')}
+                  </Button>
+                ) : null}
+                {isNovaOnboarding ? null : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    className="h-11 w-full rounded-xl"
+                    disabled={isUpdatingPrivacy}
+                    onClick={() => void runAfterPrivacyChoice(() => setStep('provider'))}>
+                    <KeyRound size={16} />
+                    {t('onboarding.welcome.other_provider')}
+                  </Button>
+                )}
+              </div>
+              <small>{isNovaOnboarding ? t('onboarding.welcome.nova_hint') : t('onboarding.welcome.setup_hint')}</small>
+            </div>
+          )}
+          {step === 'provider' && (
+            <>
+              <div className="optical-setup-provider">
+                {isNovaOnboarding ? <ProviderSetting providerId={NOVA_PROVIDER_ID} /> : <OnboardingProviderSettings />}
+              </div>
+              <footer className="optical-setup-footer">
+                <Button type="button" variant="outline" onClick={() => setStep('welcome')}>
+                  {t('common.back')}
+                </Button>
+                <Tooltip
+                  content={providerSetupHint}
+                  placement="top"
+                  classNames={{
+                    content:
+                      'dark:bg-neutral-100 dark:text-neutral-900 dark:[&_svg]:fill-neutral-100! dark:[&_svg]:stroke-neutral-100!'
+                  }}>
+                  <Button
+                    type="button"
+                    aria-disabled={!canContinueProviderSetup}
+                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    onClick={() => canContinueProviderSetup && setStep('select-model')}>
+                    {t('onboarding.provider_setup.next')}
+                  </Button>
+                </Tooltip>
+              </footer>
+            </>
+          )}
+          {step === 'select-model' && (
+            <>
+              <ScrollArea className="min-h-0 flex-1" contentProps={{ className: 'optical-setup-models' }}>
+                <ModelSettings
+                  autoFillEmptyModels
+                  onDefaultModelSelected={updateSeededResourceModels}
+                  showSettingsButton={false}
+                  showDescription={false}
+                  showDividers={false}
+                  showPaintingModel={false}
+                  modelFilter={isOnboardingModel}
+                  compact
+                  className="mt-4 min-h-0 w-full flex-none overflow-visible"
+                />
+              </ScrollArea>
+              <footer className="optical-setup-footer">
+                <small>{t('onboarding.select_model.change_later')}</small>
+                <Button
+                  type="button"
+                  size="lg"
+                  className="w-full"
+                  loading={isCompleting}
+                  disabled={!canCompleteModelSetup || isUpdatingPrivacy}
+                  onClick={() => void complete('completed')}>
+                  <Check size={16} />
+                  {t('onboarding.select_model.start')}
+                </Button>
+              </footer>
+            </>
+          )}
         </section>
       </div>
-
       <PrivacyPolicyDialog
         open={showPrivacyPolicy}
         onAccept={() => handlePrivacyPolicyChoice(true)}
@@ -648,25 +667,6 @@ export default function OnboardingPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-interface OnboardingHeaderProps {
-  title: string
-  onBack: () => void
-  padded?: boolean
-}
-
-function OnboardingHeader({ title, onBack, padded = false }: OnboardingHeaderProps) {
-  return (
-    <div className={padded ? 'flex shrink-0 items-center gap-3 px-5 py-4' : 'flex shrink-0 items-center gap-3 py-4'}>
-      <Button type="button" variant="outline" size="icon-sm" className="shrink-0" onClick={onBack} aria-label={title}>
-        <ArrowLeft size={15} />
-      </Button>
-      <div className="flex min-w-0 flex-1 items-center">
-        <h2 className="m-0 truncate font-semibold text-base text-foreground">{title}</h2>
-      </div>
-    </div>
+    </main>
   )
 }

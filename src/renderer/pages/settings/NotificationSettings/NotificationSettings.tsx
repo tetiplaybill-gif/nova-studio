@@ -54,13 +54,14 @@ const NotificationSettings: FC = () => {
 
   return (
     <SettingsContentColumn theme={theme}>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.notification.center')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.notification.center')}</SettingTitle>}>
         <SettingDivider />
         {(['system', 'usage', 'official'] as const).map((category) => (
           <Fragment key={category}>
-            <SettingRow id={`setting-notifications-${category}-center`} className="scroll-mt-6">
-              <SettingRowTitle>{categoryLabels[category]}</SettingRowTitle>
+            <SettingRow
+              id={`setting-notifications-${category}-center`}
+              className="scroll-mt-6"
+              label={<SettingRowTitle>{categoryLabels[category]}</SettingRowTitle>}>
               <Switch
                 aria-label={categoryLabels[category]}
                 checked={notificationSettings[category]}
@@ -70,8 +71,10 @@ const NotificationSettings: FC = () => {
             <SettingDivider />
           </Fragment>
         ))}
-        <SettingRow id="setting-notifications-completion-sound" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.completion_sound')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-completion-sound"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.completion_sound')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.completion_sound')}
             checked={notificationSettings.completionSound}
@@ -79,14 +82,17 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('notification.center.usage')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('notification.center.usage')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-notifications-daily-budget" className="scroll-mt-6">
-          <SettingRowTitle className="gap-1">
-            <span>{t('settings.notification.daily_budget')}</span>
-            <HelpTooltip content={t('settings.notification.daily_budget_hint')} placement="right" />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-daily-budget"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle className="gap-1">
+              <span>{t('settings.notification.daily_budget')}</span>
+              <HelpTooltip content={t('settings.notification.daily_budget_hint')} placement="right" />
+            </SettingRowTitle>
+          }>
           <div className="relative w-28">
             <InputNumber
               className="w-full pr-7"
@@ -109,8 +115,10 @@ const NotificationSettings: FC = () => {
           </div>
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-daily-threshold" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.daily_threshold')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-daily-threshold"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.daily_threshold')}</SettingRowTitle>}>
           <InputNumber
             className="w-28"
             aria-label={t('settings.notification.daily_threshold')}
@@ -126,11 +134,12 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.notification.popups')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.notification.popups')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-notifications-system-popups" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.system_popups')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-system-popups"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.system_popups')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.system_popups')}
             checked={notificationSettings.assistant || notificationSettings.backup || notificationSettings.knowledge}
@@ -138,15 +147,19 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-assistant-notification" className="scroll-mt-6">
-          <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span>{t('settings.notification.assistant')}</span>
-            <InfoTooltip
-              content={t('notification.tip')}
-              placement="right"
-              iconProps={{ className: 'cursor-pointer' }}
-            />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-assistant-notification"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span>{t('settings.notification.assistant')}</span>
+              <InfoTooltip
+                content={t('notification.tip')}
+                placement="right"
+                iconProps={{ className: 'cursor-pointer' }}
+              />
+            </SettingRowTitle>
+          }>
           <Switch
             aria-label={t('settings.notification.assistant')}
             checked={notificationSettings.assistant}
@@ -154,8 +167,10 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-backup-notification" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.backup')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-backup-notification"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.backup')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.backup')}
             checked={notificationSettings.backup}
@@ -163,8 +178,10 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-knowledge-embed-notification" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.knowledge_embed')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-knowledge-embed-notification"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.knowledge_embed')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.knowledge_embed')}
             checked={notificationSettings.knowledge}
@@ -172,8 +189,10 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-usage-popups" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.usage_popups')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-usage-popups"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.usage_popups')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.usage_popups')}
             checked={notificationSettings.usagePopups}
@@ -181,8 +200,10 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-update-notification" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.update')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-update-notification"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.update')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.update')}
             checked={notificationSettings.update}
@@ -190,8 +211,10 @@ const NotificationSettings: FC = () => {
           />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-notifications-mini-app-notification" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.notification.mini_app')}</SettingRowTitle>
+        <SettingRow
+          id="setting-notifications-mini-app-notification"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.notification.mini_app')}</SettingRowTitle>}>
           <Switch
             aria-label={t('settings.notification.mini_app')}
             checked={notificationSettings['mini-app']}

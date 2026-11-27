@@ -7,6 +7,7 @@ import { Button, Input, Skeleton } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import NovaLogo from '@renderer/assets/images/logo.png'
+import { notifyNovaAccountChanged } from '@renderer/hooks/useNovaMedia'
 import { useProvider } from '@renderer/hooks/useProvider'
 import { ipcApi } from '@renderer/ipc'
 import { oauthCardClasses } from '@renderer/pages/settings/ProviderSettings/primitives/ProviderSettingsPrimitives'
@@ -19,7 +20,7 @@ import type { NovaAccountSummary, NovaKeyResult, NovaSignInResult } from '@share
 
 const logger = loggerService.withContext('NovaAccount')
 
-type SignInError = Extract<NovaSignInResult, { ok: false }>['error']
+type SignInError = Extract<NovaSignInResult, { ok: false }>['error'] | 'signed_out' | 'studio_session_inactive'
 type KeyError = Extract<NovaKeyResult, { ok: false }>['error']
 
 /** Written out in full so the translation tools can see every key. */
@@ -32,7 +33,8 @@ const ERROR_MESSAGES: Record<SignInError | KeyError, string> = {
   unavailable: 'settings.provider.nova.error.unavailable',
   email_unverified: 'settings.provider.nova.error.email_unverified',
   key_limit: 'settings.provider.nova.error.key_limit',
-  signed_out: 'settings.provider.nova.error.signed_out'
+  signed_out: 'settings.provider.nova.error.signed_out',
+  studio_session_inactive: 'settings.provider.nova.error.studio_session_inactive'
 }
 
 interface NovaAccountProps {
@@ -50,6 +52,7 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
   const [account, setAccount] = useState<{ email: string; name: string } | null | undefined>(undefined)
   const [summary, setSummary] = useState<NovaAccountSummary | null>(null)
   const [loadingSummary, setLoadingSummary] = useState(false)
+  const [summaryUnavailable, setSummaryUnavailable] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [otp, setOtp] = useState('')
@@ -57,9 +60,12 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
   const [signInError, setSignInError] = useState<SignInError | null>(null)
   const [keyError, setKeyError] = useState<KeyError | null>(null)
   const [busy, setBusy] = useState(false)
+  const [isInstallingKey, setIsInstallingKey] = useState(false)
   const syncing = useRef(false)
+  const signingOut = useRef(false)
   const installedHere = useRef(false)
   const toppingUp = useRef(false)
+  const summaryRevision = useRef(0)
 
   const novaKeys = provider?.apiKeys.filter((key) => key.label === NOVA_KEY_LABEL) ?? []
 
@@ -72,36 +78,55 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
 
   /** Gets a fresh key for this computer and stores it in place of any earlier NOVA Studio key. */
   const installKey = useCallback(async (): Promise<boolean> => {
-    if (syncing.current) return false
+    if (syncing.current || signingOut.current) return false
     syncing.current = true
+    setIsInstallingKey(true)
     try {
       const result = await ipcApi.request('nova.create_key')
       if (!result.ok) {
-        setKeyError(result.error)
-        if (result.error === 'signed_out') setAccount(null)
+        if (result.error === 'signed_out' || result.error === 'studio_session_inactive') {
+          setSignInError(result.error)
+          notifyNovaAccountChanged()
+          setAccount(null)
+          setSummary(null)
+        } else {
+          setKeyError(result.error)
+        }
         return false
       }
       setKeyError(null)
       const stale = provider?.apiKeys.filter((key) => key.label === NOVA_KEY_LABEL) ?? []
+      installedHere.current = true
       await addApiKey(result.key, NOVA_KEY_LABEL)
       await Promise.allSettled(stale.map((key) => deleteApiKey(key.id)))
       await updateProvider({ isEnabled: true })
-      installedHere.current = true
+      notifyNovaAccountChanged()
       return true
     } catch (error) {
       logger.error('Could not store the NOVA key', error as Error)
+      installedHere.current = false
       setKeyError('unavailable')
       return false
     } finally {
       syncing.current = false
+      setIsInstallingKey(false)
     }
   }, [addApiKey, deleteApiKey, provider?.apiKeys, updateProvider])
 
   const refresh = useCallback(async () => {
+    const revision = ++summaryRevision.current
     setLoadingSummary(true)
+    setSummaryUnavailable(false)
     try {
       const next = await ipcApi.request('nova.summary')
+      if (revision !== summaryRevision.current) return null
       if (!next) {
+        const status = await ipcApi.request('nova.status').catch(() => undefined)
+        if (revision !== summaryRevision.current) return null
+        if (status && !status.signedIn && status.studioSessionInactive) {
+          setSignInError('studio_session_inactive')
+          notifyNovaAccountChanged()
+        }
         setAccount(null)
         setSummary(null)
         return null
@@ -110,9 +135,10 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
       return next
     } catch (error) {
       logger.warn('Could not load the NOVA balance', error as Error)
+      if (revision === summaryRevision.current) setSummaryUnavailable(true)
       return null
     } finally {
-      setLoadingSummary(false)
+      if (revision === summaryRevision.current) setLoadingSummary(false)
     }
   }, [])
 
@@ -123,6 +149,8 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
         const status = await ipcApi.request('nova.status')
         if (cancelled) return
         setAccount(status.signedIn ? { email: status.email, name: status.name } : null)
+        if (status.signedIn) setEmail(status.email)
+        else if (status.studioSessionInactive) setSignInError('studio_session_inactive')
       } catch (error) {
         logger.warn('Could not read the NOVA sign-in status', error as Error)
         if (!cancelled) setAccount(null)
@@ -133,36 +161,49 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
     }
   }, [])
 
-  // Once signed in: load the balance, and get a new key if this computer's key was revoked on the website.
+  // Only provision a missing key. An inactive key needs a fresh authenticated login.
+  const hasNovaKey = novaKeys.length > 0
+  const checkConnection = useCallback(async () => {
+    const next = await refresh()
+    if (next && !next.keyActive && !installedHere.current && !keyError) {
+      if (hasNovaKey) {
+        setSignInError('signed_out')
+        setAccount(null)
+      } else if (await installKey()) await refresh()
+    }
+  }, [hasNovaKey, installKey, keyError, refresh])
+
   useEffect(() => {
-    if (!account) return
-    void (async () => {
-      const next = await refresh()
-      if (next && !next.keyActive && !installedHere.current) {
-        if (await installKey()) await refresh()
-      }
-    })()
+    if (!account || busy) return
+    void checkConnection()
     // Runs when the signed-in account changes, not on every key-list update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account?.email])
+  }, [account?.email, busy])
 
-  // The key was deleted from the list on this computer while still signed in: get a new one.
-  const hasNovaKey = novaKeys.length > 0
+  const novaKeyIds = novaKeys.map((key) => key.id).join(',')
   useEffect(() => {
-    if (account && summary?.keyActive && !hasNovaKey && !installedHere.current && !keyError) void installKey()
-  }, [account, hasNovaKey, installKey, keyError, summary?.keyActive])
+    if (novaKeyIds) installedHere.current = false
+  }, [novaKeyIds])
+
+  useEffect(() => {
+    if (!account || busy) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh()
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [account, busy, refresh])
 
   // Top-ups happen in the browser, so refresh the balance when the user comes back.
   useEffect(() => {
     const onFocus = () => {
       if (toppingUp.current) {
         toppingUp.current = false
-        void refresh()
+        void checkConnection()
       }
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [refresh])
+  }, [checkConnection])
 
   const handleSignIn = useCallback(
     async (event: FormEvent) => {
@@ -185,8 +226,10 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
         setOtp('')
         setNeedsOtp(false)
         setKeyError(null)
-        if (await installKey()) toast.success(t('settings.provider.nova.key_ready'))
+        setEmail(result.email)
         setAccount({ email: result.email, name: result.name })
+        if (await installKey()) toast.success(t('settings.provider.nova.key_ready'))
+        else notifyNovaAccountChanged()
       } catch (error) {
         logger.error('NOVA sign-in failed', error as Error)
         setSignInError('unavailable')
@@ -198,7 +241,6 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
   )
 
   const handleRetryKey = useCallback(async () => {
-    setKeyError(null)
     if (await installKey()) {
       toast.success(t('settings.provider.nova.key_ready'))
       await refresh()
@@ -211,11 +253,16 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
       content: t('settings.provider.nova.sign_out_confirm'),
       centered: true
     })
-    if (!confirmed) return
+    if (!confirmed || syncing.current || signingOut.current) return
+    signingOut.current = true
     setBusy(true)
     try {
+      for (const key of novaKeys) await deleteApiKey(key.id)
       await ipcApi.request('nova.sign_out')
-      await Promise.allSettled(novaKeys.map((key) => deleteApiKey(key.id)))
+      notifyNovaAccountChanged()
+      summaryRevision.current += 1
+      setLoadingSummary(false)
+      setSummaryUnavailable(false)
       setAccount(null)
       setSummary(null)
       setKeyError(null)
@@ -226,6 +273,7 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
       logger.error('NOVA sign-out failed', error as Error)
       toast.warning(t('settings.provider.nova.error.unavailable'))
     } finally {
+      signingOut.current = false
       setBusy(false)
     }
   }, [deleteApiKey, novaKeys, setProviderSetupStatus, t])
@@ -343,7 +391,7 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
               <div className={cn(oauthCardClasses.inlineBalanceValue, 'text-foreground')}>
                 {loadingSummary && !summary ? (
                   <Skeleton className={`${oauthCardClasses.balanceValueSkeleton} h-5`} />
-                ) : summary ? (
+                ) : summary?.keyActive ? (
                   `$${summary.balanceUsd.toFixed(2)}`
                 ) : (
                   '-'
@@ -359,7 +407,7 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
             </Button>
             <Button
               className={cn(oauthCardClasses.logoutCompact, 'h-7 px-2 py-0 text-muted-foreground')}
-              disabled={busy}
+              disabled={busy || isInstallingKey}
               onClick={handleSignOut}
               variant="ghost">
               {t('settings.provider.nova.sign_out')}
@@ -369,7 +417,7 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
         {keyError ? (
           <div role="alert" className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-destructive">
             <span>{t(ERROR_MESSAGES[keyError])}</span>
-            <Button variant="link" className="h-auto p-0 text-xs" onClick={handleRetryKey}>
+            <Button variant="link" className="h-auto p-0 text-xs" disabled={isInstallingKey} onClick={handleRetryKey}>
               {t('settings.provider.nova.retry')}
             </Button>
             {keyError === 'email_unverified' || keyError === 'key_limit' ? (
@@ -377,6 +425,18 @@ const NovaAccount: FC<NovaAccountProps> = ({ providerId }) => {
                 {t('settings.provider.nova.open_site')}
               </Button>
             ) : null}
+          </div>
+        ) : null}
+        {summaryUnavailable && !keyError ? (
+          <div role="alert" className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-destructive">
+            <span>{t('settings.provider.nova.error.unavailable')}</span>
+            <Button
+              variant="link"
+              className="h-auto p-0 text-xs"
+              disabled={isInstallingKey || loadingSummary}
+              onClick={() => void checkConnection()}>
+              {t('settings.provider.nova.retry')}
+            </Button>
           </div>
         ) : null}
       </div>

@@ -64,10 +64,18 @@ const sourceEntityId = z
 const sessionAdmission = request.extend({ sourceEntityId: sourceEntityId.optional() })
 const abort = session.extend({ requestId: z.uuid() })
 const modelId = z.enum(LOCAL_VOICE_MODEL_IDS)
-const asrModelId = z.enum([APPLE_ASR_MODEL_ID, WINDOWS_ASR_MODEL_ID, FUNASR_MODEL_ID, QWEN3_ASR_MODEL_ID, NOVA_ASR_MODEL_ID])
+const asrModelId = z.enum([
+  APPLE_ASR_MODEL_ID,
+  WINDOWS_ASR_MODEL_ID,
+  FUNASR_MODEL_ID,
+  QWEN3_ASR_MODEL_ID,
+  NOVA_ASR_MODEL_ID
+])
 const speechInput = sessionAdmission
   .extend({
-    modelId: z.enum([APPLE_TTS_MODEL_ID, WINDOWS_TTS_MODEL_ID, QWEN3_TTS_MODEL_ID, KOKORO_TTS_MODEL_ID, NOVA_TTS_MODEL_ID]).optional(),
+    modelId: z
+      .enum([APPLE_TTS_MODEL_ID, WINDOWS_TTS_MODEL_ID, QWEN3_TTS_MODEL_ID, KOKORO_TTS_MODEL_ID, NOVA_TTS_MODEL_ID])
+      .optional(),
     text: z.string().trim().min(1).max(10_000),
     preferStream: z.boolean().optional(),
     textStream: z.literal(true).optional(),
@@ -170,7 +178,13 @@ const voiceStatus = z.strictObject({
     .enum(Object.keys(voiceErrorCodes) as [keyof typeof voiceErrorCodes, ...Array<keyof typeof voiceErrorCodes>])
     .optional()
 })
-const speechModelId = z.enum([APPLE_TTS_MODEL_ID, WINDOWS_TTS_MODEL_ID, QWEN3_TTS_MODEL_ID, KOKORO_TTS_MODEL_ID, NOVA_TTS_MODEL_ID])
+const speechModelId = z.enum([
+  APPLE_TTS_MODEL_ID,
+  WINDOWS_TTS_MODEL_ID,
+  QWEN3_TTS_MODEL_ID,
+  KOKORO_TTS_MODEL_ID,
+  NOVA_TTS_MODEL_ID
+])
 
 export const voiceRequestSchemas = {
   'ai.voice.resources.open_settings': defineRoute({ input: z.void(), output: z.void() }),
@@ -298,6 +312,38 @@ export const voiceRequestSchemas = {
   }),
   'ai.transcription.abort': defineRoute({ input: abort, output: z.void() }),
   'ai.voice.session.state': defineRoute({ input: z.void(), output: voiceSessionStateSchema }),
+  'ai.voice.connector.status': defineRoute({ input: z.enum(['openai', 'elevenlabs']), output: z.boolean() }),
+  'ai.voice.connector.save': defineRoute({
+    input: z.object({
+      connector: z.enum(['openai', 'elevenlabs']),
+      key: z
+        .string()
+        .trim()
+        .min(8)
+        .max(2048)
+        .regex(/^[!-~]+$/)
+    }),
+    output: z.void()
+  }),
+  'ai.voice.connector.forget': defineRoute({ input: z.enum(['openai', 'elevenlabs']), output: z.void() }),
+  'ai.voice.realtime.providers': defineRoute({
+    input: z.void(),
+    output: z.array(z.object({ id: z.string(), name: z.string() }))
+  }),
+  'ai.voice.realtime.models': defineRoute({
+    input: z.object({ providerId: z.string().min(1).max(150) }),
+    output: z.array(z.string())
+  }),
+  'ai.voice.realtime.connect': defineRoute({
+    input: session.extend({
+      providerId: z.string().min(1).max(150),
+      model: z.string().max(128),
+      sdp: z.string().min(1).max(120000)
+    }),
+    output: z.string()
+  }),
+  'ai.voice.context.camera': defineRoute({ input: z.void(), output: z.boolean() }),
+  'ai.voice.context.screen': defineRoute({ input: z.void(), output: z.instanceof(Uint8Array).nullable() }),
   'ai.voice.recording.start': defineRoute({ input: sessionAdmission, output: voiceSessionStateSchema }),
   'ai.voice.output.release': defineRoute({ input: session.extend({ outputId: z.uuid() }), output: z.void() }),
   'ai.voice.playback.report': defineRoute({

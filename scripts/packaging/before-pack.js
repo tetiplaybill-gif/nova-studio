@@ -210,7 +210,11 @@ const getNativeModuleFilters = (platform, arch) => {
   return [
     ...packages.filter((name) => !keptPackages.includes(name)).map((name) => `!**/node_modules/${name}/**`),
     `!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}.node)`,
-    `!**/node_modules/selection-hook/prebuilds/!(${platform}-${arch})/**`
+    `!**/node_modules/selection-hook/prebuilds/!(${platform}-${arch})/**`,
+    `!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**`,
+    '!**/node_modules/node-pty/{src,deps,third_party,typings,scripts}/**',
+    '!**/node_modules/node-pty/**/*.pdb',
+    ...(platform === 'linux' ? [] : ['!**/node_modules/node-pty/build/**'])
   ]
 }
 exports.getNativeModuleFilters = getNativeModuleFilters

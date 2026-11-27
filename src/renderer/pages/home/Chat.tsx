@@ -53,7 +53,7 @@ type ChatTopBarControlsProps = Omit<ChatConversationControlsProps, 'iconOnly' | 
 function ChatTopBarControls(props: ChatTopBarControlsProps) {
   const { iconOnly } = useConversationTopBarPortalLayout()
 
-  return <ChatConversationControls {...props} side="bottom" iconOnly={iconOnly} />
+  return <ChatConversationControls {...props} side="bottom" iconOnly={iconOnly} showModel={false} />
 }
 
 interface Props {
@@ -313,6 +313,7 @@ const Chat: FC<Props> = (props) => {
                 />
               ) : undefined
             }
+            conversationTitle={activeTopic?.name}
             showSidebarControls={props.showResourceListControls}
             sidebarOpen={props.sidebarOpen}
             onSidebarToggle={props.onSidebarToggle}

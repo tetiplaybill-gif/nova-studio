@@ -2,11 +2,9 @@
 # ("Run workflow"). Installers land in the run's artifacts and, by default, in a DRAFT GitHub
 # release for the package.json version; nothing becomes public until the draft is published.
 #
-# Signing: without certificates the builds are unsigned (Windows SmartScreen and macOS Gatekeeper
-# warn on first launch). To sign the macOS build, add these repository secrets: CSC_LINK (base64
-# Developer ID .p12), CSC_KEY_PASSWORD, and for notarization APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,
-# APPLE_TEAM_ID. Windows signing goes through scripts/packaging/win-sign.js (WIN_SIGN plus a
-# certificate available to signtool), which needs a runner that holds the certificate.
+# Preview builds use ad-hoc macOS signatures and unsigned Windows installers. For a signed
+# customer candidate, configure the Apple credentials below and set NOVA_WINDOWS_SIGNING_RUNNER
+# to an interactive Windows runner label with SignTool, the certificate, and access to its signing key.
 name: NOVA Studio release build
 
 on:
@@ -16,6 +14,10 @@ on:
         description: Also attach the installers to a draft GitHub release (vVERSION). Publish it by hand.
         type: boolean
         default: true
+      signed_release:
+        description: Require a Developer ID and notarization on macOS, and Authenticode on Windows.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +55,7 @@ jobs:
       matrix:
         include:
           - platform: windows
-            os: windows-latest
+            os: ${{ inputs.signed_release && vars.NOVA_WINDOWS_SIGNING_RUNNER || 'windows-latest' }}
             arch: x64
             builder: --win --x64
           - platform: mac
@@ -66,6 +68,13 @@ jobs:
             builder: --mac --x64
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Require the configured Windows signing runner
+        if: inputs.signed_release && matrix.platform == 'windows' && vars.NOVA_WINDOWS_SIGNING_RUNNER == ''
+        shell: bash
+        run: |
+          echo "::error::Set NOVA_WINDOWS_SIGNING_RUNNER to the runner label with the Windows signing key."
+          exit 1
+
       - uses: actions/checkout@v6
 
       - uses: actions/setup-node@v7
@@ -124,7 +133,10 @@ jobs:
         run: pnpm test
 
       - name: Type-check and build
-        run: pnpm run build
+        shell: bash
+        run: |
+          node -e "require('electron-updater')"
+          pnpm run build
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 
@@ -134,22 +146,78 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          if [ -z "$CSC_LINK" ]; then
-            # No certificate: an empty CSC_LINK would be read as a file path, so remove it entirely.
+          extra=()
+          if [[ "$SIGNED_RELEASE" == true && "$RELEASE_PLATFORM" == mac ]]; then
+            : "${CSC_LINK:?Configure CSC_LINK}" "${CSC_KEY_PASSWORD:?Configure CSC_KEY_PASSWORD}"
+            : "${APPLE_ID:?Configure APPLE_ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Configure APPLE_APP_SPECIFIC_PASSWORD}" "${APPLE_TEAM_ID:?Configure APPLE_TEAM_ID}"
+          else
+            # An empty CSC_LINK would be read as a file path.
             unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
-            # macOS without a Developer ID: ad-hoc sign so the app runs on Apple Silicon.
-            if [ "${{ matrix.platform }}" = mac ]; then extra="-c.mac.identity=-"; fi
+            if [[ "$RELEASE_PLATFORM" == mac ]]; then extra+=("-c.mac.identity=-"); fi
           fi
-          pnpm exec electron-builder ${{ matrix.builder }} --publish never $extra
+          if [[ "$SIGNED_RELEASE" == true && "$RELEASE_PLATFORM" == windows ]]; then
+            : "${CHERRY_CERT_PATH:?Configure CHERRY_CERT_PATH}" "${CHERRY_CERT_KEY:?Configure CHERRY_CERT_KEY}" "${CHERRY_CERT_CSP:?Configure CHERRY_CERT_CSP}"
+            : "${WIN_SIGN_PUBLISHER:?Set NOVA_WINDOWS_SIGNING_PUBLISHER to the certificate common name}"
+            export WIN_SIGN=true
+            extra+=("-c.forceCodeSigning=true" "-c.win.signtoolOptions.publisherName=$WIN_SIGN_PUBLISHER")
+          else
+            unset WIN_SIGN
+          fi
+          pnpm exec electron-builder ${{ matrix.builder }} --publish never "${extra[@]}"
         env:
+          SIGNED_RELEASE: ${{ inputs.signed_release }}
+          RELEASE_PLATFORM: ${{ matrix.platform }}
           ELECTRON_BUILDER_7Z_FILTER: BCJ
           NODE_OPTIONS: --max-old-space-size=8192
-          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.CSC_KEY_PASSWORD || '' }}
+          CSC_LINK: ${{ inputs.signed_release && matrix.platform == 'mac' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ inputs.signed_release && matrix.platform == 'mac' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.signed_release && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.signed_release && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.signed_release && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          CHERRY_CERT_PATH: ${{ inputs.signed_release && matrix.platform == 'windows' && secrets.CHERRY_CERT_PATH || '' }}
+          CHERRY_CERT_KEY: ${{ inputs.signed_release && matrix.platform == 'windows' && secrets.CHERRY_CERT_KEY || '' }}
+          CHERRY_CERT_CSP: ${{ inputs.signed_release && matrix.platform == 'windows' && secrets.CHERRY_CERT_CSP || '' }}
+          WIN_SIGN_PUBLISHER: ${{ vars.NOVA_WINDOWS_SIGNING_PUBLISHER }}
+
+      - name: Verify Windows signatures and updater publisher
+        if: inputs.signed_release && matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          WIN_SIGN_PUBLISHER: ${{ vars.NOVA_WINDOWS_SIGNING_PUBLISHER }}
+        run: |
+          $artifacts = @(Get-ChildItem dist -Filter 'NOVA-Studio-*.exe')
+          if ($artifacts.Count -ne 2) { throw 'Expected the signed installer and portable executable' }
+          $app = Get-Item -LiteralPath 'dist/win-unpacked/NOVA Studio.exe'
+          foreach ($artifact in ($artifacts + $app)) {
+            $signature = Get-AuthenticodeSignature -FilePath $artifact.FullName
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) {
+              throw "Invalid or missing timestamped signature on $($artifact.Name)"
+            }
+            if ($signature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:WIN_SIGN_PUBLISHER) {
+              throw "Unexpected signature publisher on $($artifact.Name)"
+            }
+          }
+          node -e "const {readFileSync}=require('node:fs'); const {parse}=require('yaml'); const config=parse(readFileSync('dist/win-unpacked/resources/app-update.yml','utf8')); if (![].concat(config.publisherName).includes(process.env.WIN_SIGN_PUBLISHER)) throw Error('Missing update publisher')"
+
+      - name: Verify Developer ID and staple the macOS disk image
+        if: inputs.signed_release && matrix.platform == 'mac'
+        shell: bash
+        env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          app=(dist/mac*/"NOVA Studio.app")
+          dmg=(dist/NOVA-Studio-*.dmg)
+          [[ ${#app[@]} -eq 1 && -d "${app[0]}" && ${#dmg[@]} -eq 1 && -f "${dmg[0]}" ]]
+          codesign --verify --deep --strict "${app[0]}"
+          codesign --verify --strict "${dmg[0]}"
+          xcrun stapler validate "${app[0]}"
+          xcrun notarytool submit "${dmg[0]}" --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "${dmg[0]}"
+          xcrun stapler validate "${dmg[0]}"
 
       - name: Install the generated package and verify note persistence
         if: matrix.platform == 'windows'
@@ -208,27 +276,54 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: nova-studio-draft-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v6
         with:
-          path: out
-          merge-multiple: true
-      - name: Checksums
-        run: cd out && sha256sum *.exe *.dmg *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+          pattern: NOVA-Studio-*
+          path: release-inputs
+      - name: Assemble and verify release assets
+        run: node scripts/release/assemble-nova-release.js release-inputs out
       - name: Create or update draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED_RELEASE: ${{ inputs.signed_release }}
         run: |
           tag="v$(node -p "require('./package.json').version")"
-          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
+          if [[ "$SIGNED_RELEASE" == true ]]; then
+            notes="NOVA Studio ${tag#v}. Windows installers use Authenticode. macOS packages use Developer ID and Apple notarization."
+          else
+            notes="NOVA Studio ${tag#v} preview. Windows SmartScreen and macOS Gatekeeper may warn on first launch."
+          fi
+          notes="$notes Checksums are in SHA256SUMS.txt."
+          if tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha' 2>/dev/null) && [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::This tag targets a different commit. Use a new version."
+            exit 1
+          fi
+          if existing=$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null); then
+            draft=$(jq -r '.isDraft' <<< "$existing")
             if [ "$draft" != true ]; then
               echo "::error::This version has already been published. Use a new version."
               exit 1
             fi
+            if [[ "$(jq -r '.targetCommitish' <<< "$existing")" != "$GITHUB_SHA" ]]; then
+              echo "::error::This draft targets a different commit. Use a new version."
+              exit 1
+            fi
             gh release upload "$tag" out/* --clobber
+            gh release edit "$tag" --notes "$notes"
           else
             gh release create "$tag" out/* --draft --target "$GITHUB_SHA" \
               --title "NOVA Studio ${tag#v}" \
-              --notes "NOVA Studio ${tag#v}. Unsigned builds: on first launch Windows SmartScreen and macOS Gatekeeper will warn. Checksums are in SHA256SUMS.txt."
+              --notes "$notes"
           fi

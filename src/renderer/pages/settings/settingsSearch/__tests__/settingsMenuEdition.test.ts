@@ -9,6 +9,8 @@ describe('settings menu edition', () => {
 
     const { settingsMenu } = await import('@renderer/components/settingsMenu')
 
+    expect(new Set(settingsMenu.map((entry) => entry.groupKey)).size).toBe(6)
+    expect(new Set(settingsMenu.map((entry) => entry.route)).size).toBe(settingsMenu.length)
     expect(settingsMenu.some(({ route }) => route === '/settings/profile')).toBe(true)
     expect(settingsMenu.some(({ route }) => route === '/settings/scheduled-tasks')).toBe(false)
     // Its phone app is Cherry Studio's own.

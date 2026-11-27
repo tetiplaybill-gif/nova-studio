@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-import type { Page, TestInfo } from '@playwright/test'
+import type { ElectronApplication, Page, TestInfo } from '@playwright/test'
 import { _electron as electron } from '@playwright/test'
 
 import { closeElectronApp, expect, test as base } from './fixtures/electron.fixture'
@@ -88,7 +88,14 @@ function diskEvidence(profile: NotesProfile, small: boolean) {
   )
 }
 
-async function runCase(page: Page, profile: NotesProfile, info: TestInfo, bodies: Bodies, edit = false) {
+async function runCase(
+  page: Page,
+  profile: NotesProfile,
+  info: TestInfo,
+  bodies: Bodies,
+  edit = false,
+  quitAfterEdit?: ElectronApplication
+) {
   test.setTimeout(180_000)
   for (const name of ['A', 'B'] as const) {
     writeFileSync(join(profile.notesPath, `${name}.md`), bodies[name])
@@ -108,9 +115,12 @@ async function runCase(page: Page, profile: NotesProfile, info: TestInfo, bodies
     }, profile.notesPath)
     await page.reload()
     await waitForStickyShell(page)
-    await page.getByRole('button', { name: 'Launchpad', exact: true }).last().click()
-    await expect(page.getByRole('heading', { name: 'Apps', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Notes', exact: true }).last().click()
+    const rail = page.getByRole('navigation', { name: 'Workspaces' })
+    await rail.getByRole('button', { name: 'All tools', exact: true }).click()
+    await page
+      .getByRole('region', { name: 'Tool directory' })
+      .getByRole('button', { name: 'Notes', exact: true })
+      .click()
     const view = uiLocator(page, 'notes.view')
     await expect(view).toBeVisible()
     const navigation = uiLocator(page, 'notes.navigation')
@@ -169,6 +179,12 @@ async function runCase(page: Page, profile: NotesProfile, info: TestInfo, bodies
       await surface.click()
       await surface.press('ControlOrMeta+End')
       await surface.press('x')
+      if (quitAfterEdit) {
+        // Quit while the edit can still be inside the autosave delay.
+        await quitAfterEdit.evaluate(({ app }) => {
+          setImmediate(() => app.quit())
+        })
+      }
       const expectedText = 'Bx'
       evidence.editExpectedText = expectedText
       await expect.soft
@@ -181,8 +197,10 @@ async function runCase(page: Page, profile: NotesProfile, info: TestInfo, bodies
           { timeout: 10_000 }
         )
         .toContain(expectedText)
-      evidence.editedMountedText = await surface.textContent()
-      expect.soft(evidence.editedMountedText).toBe(expectedText)
+      if (!quitAfterEdit) {
+        evidence.editedMountedText = await surface.textContent()
+        expect.soft(evidence.editedMountedText).toBe(expectedText)
+      }
     } else {
       await page.waitForTimeout(2_000)
     }
@@ -192,6 +210,7 @@ async function runCase(page: Page, profile: NotesProfile, info: TestInfo, bodies
     expect
       .soft(files.B.equals, edit ? 'deliberate B edit reaches disk' : 'B disk bytes equal the untouched baseline')
       .toBe(!edit)
+    if (quitAfterEdit) return
     await expect(row('B')).toHaveAttribute('aria-selected', 'true')
     await expect(row('B')).toBeVisible()
     await expect(surface).toBeVisible()
@@ -212,6 +231,14 @@ test('cached B mounts its own document and preserves both small files', async ({
 
 test('deliberate B edit autosaves without changing A', async ({ mainWindow, notesProfile }, info) => {
   await runCase(mainWindow, notesProfile, info, smallBodies, true)
+})
+
+test('quitting immediately after editing flushes only the active note to disk', async ({
+  mainWindow,
+  notesProfile,
+  electronApp
+}, info) => {
+  await runCase(mainWindow, notesProfile, info, smallBodies, true, electronApp)
 })
 
 test('cached B preserves both large files byte-for-byte', async ({ mainWindow, notesProfile }, info) => {

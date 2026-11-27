@@ -28,6 +28,7 @@ import { TRANSLATE_PROMPT } from '@shared/ai/prompts'
 import type { Model } from '@shared/data/types/model'
 import { isGenerateImageModel, isNonChatModel } from '@shared/utils/model'
 
+const WorkstationDefaults = lazy(() => import('./WorkstationDefaults'))
 const TopicNamingSettings = lazy(() =>
   import('./TopicNamingSettings').then((module) => ({ default: module.TopicNamingSettings }))
 )
@@ -50,6 +51,7 @@ interface ModelSettingsProps {
   autoFillEmptyModels?: boolean
   onDefaultModelSelected?: (model: Model) => void | Promise<void>
   compact?: boolean
+  workstationDefaults?: boolean
   focus?: 'default' | 'translate'
   className?: string
 }
@@ -131,6 +133,7 @@ const ModelSettings: FC<ModelSettingsProps> = ({
   onDefaultModelSelected,
   compact = false,
   focus,
+  workstationDefaults = false,
   className
 }) => {
   const {
@@ -238,13 +241,11 @@ const ModelSettings: FC<ModelSettingsProps> = ({
   return (
     <div className={cn('relative flex min-h-0 flex-1', className)}>
       <ContainerComponent theme={theme} {...containerProps}>
-        <SettingGroup theme={theme} style={groupStyle} className={compact ? 'space-y-3' : undefined}>
-          {!compact && (
-            <>
-              <SettingTitle>{t('settings.model')}</SettingTitle>
-              <SettingDivider />
-            </>
-          )}
+        <SettingGroup
+          theme={theme}
+          style={groupStyle}
+          className={compact ? 'space-y-3' : undefined}
+          heading={!compact && <SettingTitle>{t('settings.model')}</SettingTitle>}>
           <ModelSettingRow
             compact={compact}
             id={compact ? undefined : 'setting-model-default-assistant-model'}
@@ -355,6 +356,11 @@ const ModelSettings: FC<ModelSettingsProps> = ({
             </>
           )}
         </SettingGroup>
+        {workstationDefaults && (
+          <Suspense fallback={null}>
+            <WorkstationDefaults />
+          </Suspense>
+        )}
       </ContainerComponent>
       {showSettingsButton && (
         <>

@@ -37,6 +37,8 @@ const {
 
 // Native instrumentation is stubbed; Dedupe stays real so regressions still
 // exercise SDK event processors before beforeSend.
+const reportingConfig = vi.hoisted(() => ({ SENTRY_DSN: 'https://public@example.invalid/1' }))
+vi.mock('@shared/utils/sentryConfig', () => reportingConfig)
 vi.mock('@sentry/electron/main', () => {
   const stub = (name: string) => () => ({ name })
   return {
@@ -142,6 +144,24 @@ afterEach(async () => {
 })
 
 describe('Sentry consent gate', () => {
+  it('skips the SDK and native crash integration when the distribution has no DSN', async () => {
+    const configured = reportingConfig.SENTRY_DSN
+    try {
+      reportingConfig.SENTRY_DSN = ''
+      await reporting._doDestroy()
+      vi.clearAllMocks()
+      BaseService.resetInstances()
+      reporting = new ErrorReportingService()
+      await reporting._doInit()
+      initSentry()
+      expect(initMock).not.toHaveBeenCalled()
+      expect((await import('@sentry/electron/main')).addIntegration).not.toHaveBeenCalled()
+      expect(reporting.enabled).toBe(false)
+    } finally {
+      reportingConfig.SENTRY_DSN = configured
+    }
+  })
+
   it('delivers distinct native dumps through the SDK up to the critical hourly budget', async () => {
     grantConsent()
     const client = sdkClient()

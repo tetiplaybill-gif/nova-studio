@@ -26,6 +26,7 @@ describe('FileEditService persistence contract', () => {
   let service: FileEditService
   let files: FileManager
   let handles: string[]
+  let prepareQuit: Parameters<typeof application.registerQuitGuard>[0]
   const owner = 'editing-window'
 
   beforeEach(async () => {
@@ -36,6 +37,10 @@ describe('FileEditService persistence contract', () => {
       return filename ? path.join(base, filename) : base
     })
     BaseService.resetInstances()
+    vi.spyOn(application, 'registerQuitGuard').mockImplementation((guard) => {
+      prepareQuit = guard
+      return { dispose: vi.fn() }
+    })
     files = new FileManager()
     MockApplicationUtils.setService('FileManager', files)
     service = new FileEditService()
@@ -63,6 +68,23 @@ describe('FileEditService persistence contract', () => {
       snapshot: await service.read(owner, resource.editId)
     }
   }
+
+  it('requires a current receipt from the editing window before approving quit', async () => {
+    expect(prepareQuit()).toBe(true)
+    await open()
+    const send = vi.mocked(application.get('IpcApiService').send)
+    const first = prepareQuit()
+    const requestId = (send.mock.lastCall?.[2] as { requestId: string }).requestId
+    service.completeNoteFlush('other-window', requestId, true)
+    service.completeNoteFlush(owner, requestId, false)
+    expect(await first).toBe(false)
+
+    const second = prepareQuit()
+    const nextId = (send.mock.lastCall?.[2] as { requestId: string }).requestId
+    service.completeNoteFlush(owner, requestId, false)
+    service.completeNoteFlush(owner, nextId, true)
+    expect(await second).toBe(true)
+  })
 
   it('reads and saves the same file as the operating system for a junction followed by a parent segment', async () => {
     await mkdir(path.join(root, 'a'))

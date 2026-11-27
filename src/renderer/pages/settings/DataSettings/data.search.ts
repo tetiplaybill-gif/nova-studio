@@ -10,6 +10,13 @@ export const route = '/settings/data'
 
 export const entries: SettingsSearchEntry[] = [
   {
+    anchorId: 'data-credential-vault',
+    titleKey: 'settings.credentialVault.title',
+    panel: 'credential_vault',
+    groupKey: 'settings.data.title',
+    aliases: ['recovery key', 'encrypted credentials', '密钥', '恢复口令', '安全存储']
+  },
+  {
     anchorId: 'data-backup-restore',
     titleKey: 'settings.general.backup.title',
     panel: 'data',

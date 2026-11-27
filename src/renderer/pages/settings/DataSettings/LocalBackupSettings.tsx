@@ -186,11 +186,12 @@ const LocalBackupSettings: React.FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.local.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.local.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-local-backup-directory" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.local.directory.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-local-backup-directory"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.local.directory.label')}</SettingRowTitle>}>
         <RowFlex className="gap-1.25">
           <Input
             value={localBackupDirDraft}
@@ -210,8 +211,7 @@ const LocalBackupSettings: React.FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.general.backup.title')}</SettingRowTitle>}>
         <RowFlex className="justify-between gap-1.25">
           <Button onClick={showBackupModal} disabled={!localBackupDir || backuping} variant="outline">
             <Save size={14} />
@@ -224,8 +224,7 @@ const LocalBackupSettings: React.FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.local.autoSync.label')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.local.autoSync.label')}</SettingRowTitle>}>
         <Selector
           aria-label={t('settings.data.local.autoSync.label')}
           size={14}
@@ -247,8 +246,7 @@ const LocalBackupSettings: React.FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.local.maxBackups.label')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.local.maxBackups.label')}</SettingRowTitle>}>
         <Selector
           aria-label={t('settings.data.local.maxBackups.label')}
           size={14}
@@ -267,11 +265,13 @@ const LocalBackupSettings: React.FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.backup.skip_file_data_title')}{' '}
-          <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.backup.skip_file_data_title')}{' '}
+            <HelpTooltip content={t('settings.data.backup.skip_file_data_help')} />
+          </SettingRowTitle>
+        }>
         <Switch
           checked={localBackupSkipBackupFile}
           onCheckedChange={(value) => void setLocalBackupSkipBackupFile(value)}
@@ -280,8 +280,7 @@ const LocalBackupSettings: React.FC = () => {
       {localBackupSync && localBackupSyncInterval > 0 && (
         <>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.local.syncStatus')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.local.syncStatus')}</SettingRowTitle>}>
             {renderSyncStatus()}
           </SettingRow>
         </>

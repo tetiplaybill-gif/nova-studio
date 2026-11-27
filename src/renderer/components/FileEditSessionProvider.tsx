@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button, ConfirmDialog } from '@cherrystudio/ui'
 import { FileEditSessionContext } from '@renderer/hooks/useFileEditSession'
+import { ipcApi } from '@renderer/ipc'
 import { FileEditSessionManager, type SessionSnapshot } from '@renderer/services/fileEdit/FileEditSessionManager'
 import { toast } from '@renderer/services/toast'
 
@@ -13,11 +14,26 @@ export function FileEditSessionProvider({ children }: { children: ReactNode }) {
       if (event.target instanceof Element && event.target.closest('[data-file-edit]'))
         manager.setComposing(event.type === 'compositionstart')
     }
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!manager.hasPendingEdits('notes')) return
+      event.preventDefault()
+      event.returnValue = ''
+      void manager.flushPendingEdits('notes').catch(() => {})
+    }
+    const removeQuitListener = ipcApi.on('file.edit.flush_notes_requested', ({ requestId }) => {
+      void manager
+        .flushPendingEdits('notes')
+        .then((saved) => ipcApi.request('file.edit.flush_notes_completed', { requestId, saved }))
+        .catch(() => {})
+    })
     document.addEventListener('compositionstart', composition, true)
     document.addEventListener('compositionend', composition, true)
+    window.addEventListener('beforeunload', beforeUnload)
     return () => {
       document.removeEventListener('compositionstart', composition, true)
       document.removeEventListener('compositionend', composition, true)
+      window.removeEventListener('beforeunload', beforeUnload)
+      removeQuitListener()
     }
   }, [manager])
   return <FileEditSessionContext value={manager}>{children}</FileEditSessionContext>

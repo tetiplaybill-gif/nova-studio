@@ -79,11 +79,12 @@ const JoplinSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.joplin.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.joplin.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-joplin-url" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.joplin.url')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-joplin-url"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.joplin.url')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -96,16 +97,20 @@ const JoplinSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-joplin-token" className="scroll-mt-6">
-        <SettingRowTitle className="flex items-center gap-1.5">
-          <span>{t('settings.data.joplin.token')}</span>
-          <HelpTooltip
-            content={t('settings.data.joplin.help')}
-            placement="left"
-            iconProps={{ className: 'text-text-2 cursor-pointer' }}
-            onClick={handleJoplinHelpClick}
-          />
-        </SettingRowTitle>
+      <SettingRow
+        id="setting-data-joplin-token"
+        className="scroll-mt-6"
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            <span>{t('settings.data.joplin.token')}</span>
+            <HelpTooltip
+              content={t('settings.data.joplin.help')}
+              placement="left"
+              iconProps={{ className: 'text-text-2 cursor-pointer' }}
+              onClick={handleJoplinHelpClick}
+            />
+          </SettingRowTitle>
+        }>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <RowFlex className="w-full min-w-0 items-center gap-2">
             <Input
@@ -123,11 +128,13 @@ const JoplinSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.joplin.export_reasoning.title')}{' '}
-          <HelpTooltip content={t('settings.data.joplin.export_reasoning.help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.joplin.export_reasoning.title')}{' '}
+            <HelpTooltip content={t('settings.data.joplin.export_reasoning.help')} />
+          </SettingRowTitle>
+        }>
         <Switch checked={joplinExportReasoning} onCheckedChange={handleToggleJoplinExportReasoning} />
       </SettingRow>
     </SettingGroup>

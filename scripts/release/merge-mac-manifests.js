@@ -10,8 +10,8 @@ const manifestSchema = z.looseObject({
   files: z.array(z.looseObject({ url: z.string(), sha512: z.string().min(1), size: z.number().positive() }))
 })
 
-function mergeMacManifests({ edition, version, manifests }) {
-  const expected = getExpectedReleaseArtifacts({ edition, platform: 'mac', productName: 'Cherry Studio', version })
+function mergeMacManifests({ edition, version, manifests, productName = 'Cherry Studio' }) {
+  const expected = getExpectedReleaseArtifacts({ edition, platform: 'mac', productName, version })
   const [target] = expected.manifests
   const allowed = new Set(expected.files.filter((file) => !file.endsWith('.blockmap')))
   const files = new Map()

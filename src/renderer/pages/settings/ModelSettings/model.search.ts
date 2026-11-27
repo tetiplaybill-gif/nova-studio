@@ -8,6 +8,11 @@ export const route = '/settings/model'
 
 export const entries: SettingsSearchEntry[] = [
   {
+    anchorId: 'workstation-defaults',
+    titleKey: 'settings.models.workstation.title',
+    groupKey: 'settings.menuGroups.defaults'
+  },
+  {
     anchorId: 'default-assistant-model',
     titleKey: 'settings.models.default_assistant_model',
     groupKey: 'settings.model',

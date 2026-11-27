@@ -11,6 +11,8 @@ await prepareWindow({
     'app.language',
     'ui.custom_css',
     'ui.theme_mode',
+    'workstation.prism_tone',
+    'workstation.reduce_motion',
     'ui.theme_user.color_primary',
     'ui.window_style',
     'feature.quick_assistant.assistant_id',

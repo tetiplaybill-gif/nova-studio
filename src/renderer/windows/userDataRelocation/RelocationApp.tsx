@@ -1,4 +1,4 @@
-import { CircleCheck, Loader2, XCircle } from 'lucide-react'
+import { ArrowRight, CircleCheck, FolderOpen, Loader2, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@cherrystudio/ui'
@@ -11,14 +11,27 @@ const RelocationApp = () => {
   const stage = progress?.stage
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-background text-foreground">
-      <header className="relative flex h-11 shrink-0 items-center justify-center border-b border-border [-webkit-app-region:drag]">
-        <h1 className="text-sm font-medium text-foreground">{t('relocation.title')}</h1>
+    <div
+      data-ui="relocation.view"
+      className="grid h-screen grid-rows-[36px_minmax(0,1fr)] bg-background text-foreground">
+      <header className="flex items-center justify-center gap-2 border-b border-border-subtle bg-background-subtle text-xs [-webkit-app-region:drag]">
+        <FolderOpen size={14} aria-hidden="true" />
+        <span>NOVA Studio</span>
       </header>
-
-      <main className="flex min-h-0 flex-1 justify-center px-8 py-6 [-webkit-app-region:no-drag]">
-        <div className="flex h-full w-full max-w-[420px] flex-col">
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
+      <main className="overflow-y-auto p-5">
+        <div className="mx-auto grid max-w-lg gap-5">
+          <h1 className="text-lg font-semibold">{t('relocation.title')}</h1>
+          {progress && (
+            <Paths
+              fromLabel={t('relocation.from')}
+              toLabel={t('relocation.to')}
+              from={progress.from}
+              to={progress.to}
+            />
+          )}
+          <section
+            aria-live="polite"
+            className="flex min-h-24 items-center justify-center border-t border-border-subtle py-3">
             {!progress && <Spinner label={t('relocation.preparing')} />}
             {stage === 'preparing' && <Spinner label={t('relocation.preparing')} />}
             {stage === 'copying' && progress && (
@@ -42,16 +55,7 @@ const RelocationApp = () => {
                 onRestart={restart}
               />
             )}
-          </div>
-
-          {progress && (
-            <Paths
-              fromLabel={t('relocation.from')}
-              toLabel={t('relocation.to')}
-              from={progress.from}
-              to={progress.to}
-            />
-          )}
+          </section>
         </div>
       </main>
     </div>
@@ -137,16 +141,17 @@ const Completion = ({
 )
 
 const Paths = ({ fromLabel, toLabel, from, to }: { fromLabel: string; toLabel: string; from: string; to: string }) => (
-  <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4 text-xs">
+  <dl className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-md border border-border-subtle bg-background-subtle p-3">
     <PathRow label={fromLabel} value={from} />
+    <ArrowRight size={14} aria-hidden="true" />
     <PathRow label={toLabel} value={to} />
-  </div>
+  </dl>
 )
 
 const PathRow = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex flex-col gap-0.5">
-    <span className="font-medium text-muted-foreground">{label}</span>
-    <span className="break-all text-foreground-tertiary">{value}</span>
+  <div className="min-w-0">
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="mt-1 break-all select-text font-mono text-xs">{value}</dd>
   </div>
 )
 

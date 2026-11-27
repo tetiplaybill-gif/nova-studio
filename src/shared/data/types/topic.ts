@@ -29,6 +29,7 @@ export const TopicSchema = z.strictObject({
   isNameManuallyEdited: z.boolean(),
   /** Last-used assistant ID (updated on message send) */
   assistantId: z.string().optional(),
+  folderId: z.uuidv4().optional(),
   /** Active node ID in the message tree */
   activeNodeId: z.string().optional(),
   /** Container-level OTel trace id */

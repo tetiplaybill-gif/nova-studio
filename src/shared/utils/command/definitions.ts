@@ -30,7 +30,7 @@ export const COMMAND_DEFINITIONS = [
     categoryKey: 'settings.shortcuts.general',
     scope: 'renderer',
     keybinding: {
-      defaultBinding: ['CommandOrControl', 'Shift', 'F']
+      defaultBinding: ['CommandOrControl', 'K']
     }
   }),
   defineCommand({
@@ -236,7 +236,7 @@ export const COMMAND_DEFINITIONS = [
     categoryKey: 'settings.shortcuts.chat',
     scope: 'renderer',
     keybinding: {
-      defaultBinding: ['CommandOrControl', 'K']
+      defaultBinding: ['CommandOrControl', 'Shift', 'K']
     }
   }),
   defineCommand({

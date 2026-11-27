@@ -6,7 +6,7 @@ export const paintingClasses = {
   tabsTrigger:
     'rounded-full px-4 py-1.5 text-xs font-medium text-muted-foreground transition data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm',
   frame: 'relative flex min-h-0 flex-1 overflow-hidden px-2 pt-2 pb-1',
-  surface: 'relative isolate flex min-w-0 flex-1 overflow-hidden rounded-none',
+  surface: 'prism-painting-surface relative isolate flex min-w-0 flex-1 overflow-hidden',
   centerPane: 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
   /** Fills space between mode tabs and prompt; keeps canvas in the flex-shrink chain. */
   centerStage: 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
@@ -17,7 +17,7 @@ export const paintingClasses = {
   promptDockToggle:
     'inline-flex h-8 items-center gap-1.5 rounded-full border border-border-subtle bg-background/90 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl hover:bg-secondary-hover hover:text-foreground',
   historyStrip:
-    'flex h-full w-[68px] shrink-0 flex-col gap-2 overflow-y-auto border-border-subtle border-r px-2 py-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+    'grid h-full w-full auto-rows-min grid-cols-[repeat(auto-fill,minmax(52px,1fr))] content-start justify-items-center gap-2 overflow-y-auto p-3',
   historyAddButton:
     'sticky top-0 z-10 mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-dashed border-border-subtle bg-background text-muted-foreground hover:bg-secondary-hover hover:text-foreground',
   historyItem:

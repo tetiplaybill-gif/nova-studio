@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { check, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
+import { protectedJson } from '@main/services/credentialVault/codec'
 import type { McpConfigSample } from '@shared/data/types/mcpServer'
 
 import { createUpdateTimestamps, uuidPrimaryKey } from './_columnHelpers'
@@ -23,8 +24,8 @@ export const mcpServerTable = sqliteTable(
     command: text(),
     registryUrl: text(),
     args: text({ mode: 'json' }).$type<string[]>(),
-    env: text({ mode: 'json' }).$type<Record<string, string>>(),
-    headers: text({ mode: 'json' }).$type<Record<string, string>>(),
+    env: protectedJson<Record<string, string>>('env', 'mcp_server.env'),
+    headers: protectedJson<Record<string, string>>('headers', 'mcp_server.headers'),
     provider: text(),
     providerUrl: text(),
     logoUrl: text(),

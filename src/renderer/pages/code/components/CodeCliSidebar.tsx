@@ -1,4 +1,4 @@
-import { Loader2, MoreHorizontal } from 'lucide-react'
+import { Loader2, MoreHorizontal, TerminalSquare } from 'lucide-react'
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -65,6 +65,10 @@ export const CodeCliSidebar: FC<CodeCliSidebarProps> = ({
 
   return (
     <div data-ui="code.navigation" className="flex h-full min-h-0 w-66 shrink-0 flex-col border-border-subtle border-r">
+      <h2 className="prism-code-nav-title">
+        <TerminalSquare size={17} aria-hidden="true" />
+        {t('code.title')}
+      </h2>
       <ScrollArea
         contentProps={{ className: 'p-2.5' }}
         viewportProps={{ className: 'overflow-x-hidden' }}
@@ -93,6 +97,7 @@ export const CodeCliSidebar: FC<CodeCliSidebarProps> = ({
               const row = (
                 <div
                   key={tool.value}
+                  data-selected={isSelected}
                   className={`group/row flex w-full items-center rounded-lg pr-1 transition-colors ${
                     isSelected ? 'bg-accent/55' : 'hover:bg-accent/30'
                   }`}>

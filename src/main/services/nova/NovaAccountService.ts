@@ -6,6 +6,7 @@ import { safeStorage } from 'electron'
 import { application } from '@application'
 import { loggerService } from '@logger'
 import { providerService } from '@main/data/services/ProviderService'
+import { NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
 import {
   NOVA_KEY_LABEL,
   NOVA_ORIGIN,
@@ -23,6 +24,7 @@ const SESSION_COOKIES = ['nova_session', 'XSRF-TOKEN'] as const
 const MAX_BODY_BYTES = 1024 * 1024
 const VERIFY_EVERY_MS = 10 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20_000
+const STUDIO_SESSION_INACTIVE = 'studio_session_inactive'
 
 type SessionCookie = (typeof SESSION_COOKIES)[number]
 
@@ -82,6 +84,7 @@ export interface NovaAccountDeps {
   now: () => number
   /** This computer's NOVA API key, which reads the balance without a website session. */
   apiKey: () => string | null
+  retireApiKey: (key: string) => void
 }
 
 /**
@@ -96,6 +99,7 @@ export class NovaAccountService {
   private account: StoredAccount | null = null
   private loaded = false
   private verifiedAt = 0
+  private studioSessionInactive = false
   private readonly deps: NovaAccountDeps
 
   constructor(deps: Partial<NovaAccountDeps> = {}) {
@@ -105,11 +109,23 @@ export class NovaAccountService {
       secretBox: deps.secretBox ?? electronSecretBox,
       hostname: deps.hostname ?? (() => os.hostname()),
       now: deps.now ?? (() => Date.now()),
+      retireApiKey:
+        deps.retireApiKey ??
+        ((key) => {
+          for (const entry of providerService.getApiKeys(NOVA_PROVIDER_ID)) {
+            if (entry.label === NOVA_KEY_LABEL && entry.key === key)
+              providerService.deleteApiKey(NOVA_PROVIDER_ID, entry.id)
+          }
+        }),
       apiKey:
         deps.apiKey ??
         (() => {
           try {
-            return providerService.getRotatedApiKey('nova') || null
+            return (
+              providerService
+                .getApiKeys(NOVA_PROVIDER_ID, { enabled: true })
+                .findLast((key) => key.label === NOVA_KEY_LABEL)?.key ?? null
+            )
           } catch {
             return null
           }
@@ -119,7 +135,8 @@ export class NovaAccountService {
 
   public async status(): Promise<NovaStatus> {
     const account = await this.load()
-    if (!account) return { signedIn: false }
+    if (!account)
+      return this.studioSessionInactive ? { signedIn: false, studioSessionInactive: true } : { signedIn: false }
     if (this.deps.now() - this.verifiedAt > VERIFY_EVERY_MS && Object.keys(account.cookies).length) {
       try {
         const user = readUser(await this.request(account, 'GET', '/api/bootstrap'))
@@ -167,6 +184,7 @@ export class NovaAccountService {
     }
     // Signing in again as the same person keeps track of this computer's key; another account starts fresh.
     const previous = await this.load()
+    this.studioSessionInactive = false
     this.account = { ...draft, keyId: previous?.email === draft.email ? previous.keyId : null }
     this.verifiedAt = this.deps.now()
     await this.save()
@@ -177,6 +195,7 @@ export class NovaAccountService {
   public async createKey(): Promise<NovaKeyResult> {
     const account = await this.load()
     if (!account) return { ok: false, error: 'signed_out' }
+    const previousKey = this.deps.apiKey()
     const name = `${NOVA_KEY_LABEL} · ${
       this.deps
         .hostname()
@@ -184,7 +203,7 @@ export class NovaAccountService {
         .slice(0, 40) || 'computer'
     }`
     try {
-      const body = await this.request(account, 'POST', '/api/platform/keys', { name })
+      const body = await this.request(account, 'POST', '/api/platform/keys', { name, client: 'nova-studio' })
       const id = body?.id
       const key = body?.key
       if (typeof id !== 'string' || typeof key !== 'string' || !key.startsWith('sk-nova-')) {
@@ -197,6 +216,10 @@ export class NovaAccountService {
       if (replaced && replaced !== id) await this.revokeKey(account, replaced)
       return { ok: true, key }
     } catch (error) {
+      if (error instanceof NovaHttpError && error.status === 401 && error.body?.code === STUDIO_SESSION_INACTIVE) {
+        await this.invalidateStudioSession(account, previousKey)
+        return { ok: false, error: STUDIO_SESSION_INACTIVE }
+      }
       return { ok: false, error: this.keyError(error) }
     }
   }
@@ -218,12 +241,22 @@ export class NovaAccountService {
     } catch (error) {
       throw new NovaOfflineError((error as Error).message)
     }
+    if (response.status === 401) {
+      const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null
+      if (body?.error?.code === STUDIO_SESSION_INACTIVE) {
+        await this.invalidateStudioSession(account, key)
+        return null
+      }
+    }
     if (response.status === 401 || response.status === 403) {
       return { email: account.email, name: account.name, balanceUsd: 0, group: null, keyActive: false }
     }
     if (!response.ok) throw new NovaHttpError(response.status, null)
     const body = (await response.json().catch(() => null)) as { data?: Record<string, unknown> } | null
-    const balance = typeof body?.data?.balance === 'number' ? body.data.balance : 0
+    const balance = body?.data?.balance
+    if (typeof balance !== 'number' || !Number.isFinite(balance)) {
+      throw new Error('NOVA key response did not contain a balance')
+    }
     const group = body?.data?.group
     return {
       email: account.email,
@@ -234,8 +267,23 @@ export class NovaAccountService {
     }
   }
 
+  private async invalidateStudioSession(account: StoredAccount, key: string | null): Promise<void> {
+    // A delayed rejection from an older connection cannot clear a newer sign-in.
+    if (this.account !== account) return
+    this.studioSessionInactive = true
+    if (key) {
+      try {
+        this.deps.retireApiKey(key)
+      } catch (error) {
+        logger.warn('Could not clear the inactive NOVA Studio key', error as Error)
+      }
+    }
+    await this.forget()
+  }
+
   /** Revokes this computer's key on cdkai.cc, ends the website session and forgets everything locally. */
   public async signOut(): Promise<void> {
+    this.studioSessionInactive = false
     const account = await this.load()
     if (account) {
       if (account.keyId) await this.revokeKey(account, account.keyId)

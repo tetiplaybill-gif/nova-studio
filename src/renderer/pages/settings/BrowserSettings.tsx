@@ -83,8 +83,7 @@ export function BrowserSettings() {
 
   return (
     <SettingsContentColumn>
-      <SettingGroup>
-        <SettingTitle>{t('settings.browser.title')}</SettingTitle>
+      <SettingGroup heading={<SettingTitle>{t('settings.browser.title')}</SettingTitle>}>
         <SettingDivider />
         <SettingRow id="setting-browser-agent-control" className="scroll-mt-6 flex-nowrap">
           <div className="min-w-0">

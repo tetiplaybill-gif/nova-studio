@@ -55,16 +55,19 @@ const BasicSettings: FC<Props> = ({ variant = 'card' }) => {
       ) : null}
       {variant === 'plain' ? <SettingDivider className="mt-0 border-border-subtle" /> : null}
       <div className="flex flex-col">
-        <SettingRow className={settingRowClassName}>
-          <SettingRowTitle className={settingLabelClassName}>
-            {t('settings.tool.websearch.search_max_result.label')}
-            {maxResults > 20 && compressionConfig?.method === 'none' && (
-              <InfoTooltip
-                content={t('settings.tool.websearch.search_max_result.tooltip')}
-                iconProps={{ size: 16, color: 'var(--muted-foreground)', className: 'ml-1 cursor-pointer' }}
-              />
-            )}
-          </SettingRowTitle>
+        <SettingRow
+          className={settingRowClassName}
+          label={
+            <SettingRowTitle className={settingLabelClassName}>
+              {t('settings.tool.websearch.search_max_result.label')}
+              {maxResults > 20 && compressionConfig?.method === 'none' && (
+                <InfoTooltip
+                  content={t('settings.tool.websearch.search_max_result.tooltip')}
+                  iconProps={{ size: 16, color: 'var(--muted-foreground)', className: 'ml-1 cursor-pointer' }}
+                />
+              )}
+            </SettingRowTitle>
+          }>
           <div className="flex shrink-0 items-center justify-end gap-2">
             {!isMaxResultsDefault && (
               <Tooltip content={t('common.reset')}>

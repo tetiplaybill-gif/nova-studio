@@ -155,6 +155,7 @@ allowBuilds:
   "@paymoapp/electron-shutdown-handler": true
   "@sentry/cli": true
   "@swc/core": true
+  node-pty: true
   better-sqlite3: true
   canvas: false
   electron: true

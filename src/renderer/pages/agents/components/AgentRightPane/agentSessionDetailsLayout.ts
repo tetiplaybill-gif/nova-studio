@@ -1,5 +1,4 @@
-export const AGENT_DETAILS_WIDTH = 280
-export const AGENT_DETAILS_INSET = AGENT_DETAILS_WIDTH + 32 + 12
+export const AGENT_DETAILS_WIDTH = 288
 
 export type AgentDetailsMode = 'inline' | 'popover'
 

@@ -388,11 +388,11 @@ type MessageContentSearchInput = {
 }
 
 export class MessageService {
-  private getActiveTopicTx(tx: DbOrTx, topicId: string): typeof topicTable.$inferSelect {
+  private getTopicTx(tx: DbOrTx, topicId: string, inTrash = false): typeof topicTable.$inferSelect {
     const [topic] = tx
       .select()
       .from(topicTable)
-      .where(and(eq(topicTable.id, topicId), isNull(topicTable.deletedAt)))
+      .where(and(eq(topicTable.id, topicId), inTrash ? isNotNull(topicTable.deletedAt) : isNull(topicTable.deletedAt)))
       .limit(1)
       .all()
     if (!topic) throw DataApiErrorFactory.notFound('Topic', topicId)
@@ -449,7 +449,7 @@ export class MessageService {
    */
   getTree(topicId: string): TreeResponse {
     const db = application.get('DbService').getDb()
-    const topic = this.getActiveTopicTx(db, topicId)
+    const topic = this.getTopicTx(db, topicId)
     const activeNodeId = topic.activeNodeId
 
     const rows = db
@@ -586,13 +586,19 @@ export class MessageService {
    */
   getBranchMessages(
     topicId: string,
-    options: { nodeId?: string; cursor?: string; limit?: number; includeSiblings?: boolean } = {}
+    options: {
+      nodeId?: string
+      cursor?: string
+      limit?: number
+      includeSiblings?: boolean
+      inTrash?: true
+    } = {}
   ): BranchMessagesResponse {
     const db = application.get('DbService').getDb()
     const { cursor, limit = DEFAULT_LIMIT, includeSiblings = true } = options
 
     // Get topic
-    const topic = this.getActiveTopicTx(db, topicId)
+    const topic = this.getTopicTx(db, topicId, options.inTrash)
 
     // Authoritative first-turn signal for renderers (pagination-independent): a message is a
     // first turn iff its parentId === this root id. Looked up once, returned in the response.
@@ -1018,7 +1024,7 @@ export class MessageService {
     const message = application.get('DbService').withWriteTx((tx) => {
       // Step 1: Verify topic exists and fetch its current state.
       // We need the topic to check activeNodeId for parentId auto-resolution.
-      const topic = this.getActiveTopicTx(tx, topicId)
+      const topic = this.getTopicTx(tx, topicId)
 
       // Step 2: Resolve parentId based on the three possible input states:
       // - undefined: auto-resolve based on topic state
@@ -1170,7 +1176,7 @@ export class MessageService {
     let activityChanged = false
     const result = application.get('DbService').withWriteTx((tx) => {
       // Validate topic
-      this.getActiveTopicTx(tx, input.topicId)
+      this.getTopicTx(tx, input.topicId)
       let latestActivityAt: number | null = null
 
       // 1. Resolve user message — insert new, or fetch existing
@@ -1688,7 +1694,7 @@ export class MessageService {
 
       const targetIds = targets.map((message) => message.id)
 
-      const topic = this.getActiveTopicTx(tx, target.topicId)
+      const topic = this.getTopicTx(tx, target.topicId)
 
       const contextChangedIds = targets.flatMap((message) => this.getDescendantIdsTx(tx, message.id))
       this.clearContextAnchorsTx(tx, contextChangedIds)
@@ -1780,7 +1786,7 @@ export class MessageService {
       const messageRow = this.getAddressableMessageRowTx(tx, id)
       const message = rowToMessage(messageRow)
 
-      const topic = this.getActiveTopicTx(tx, message.topicId)
+      const topic = this.getTopicTx(tx, message.topicId)
 
       // The virtual root is structural — deleting it would orphan first-turn children
       // or leave a rootless topic. It is removable only via topic deletion (FK cascade).
@@ -1979,7 +1985,7 @@ export class MessageService {
         }
       }
 
-      const topic = this.getActiveTopicTx(tx, expectedTopicId)
+      const topic = this.getTopicTx(tx, expectedTopicId)
       const deletedIds = [candidate.id, ...descendantIds]
       for (let i = 0; i < descendantIds.length; i += SQLITE_INARRAY_CHUNK) {
         const chunk = descendantIds.slice(i, i + SQLITE_INARRAY_CHUNK)
@@ -2138,7 +2144,7 @@ export class MessageService {
    */
   clearTopicMessages(topicId: string): { deletedIds: string[] } {
     const result = application.get('DbService').withWriteTx((tx) => {
-      this.getActiveTopicTx(tx, topicId)
+      this.getTopicTx(tx, topicId)
       const rootId = this.getRootMessageIdTx(tx, topicId)
 
       const rows = tx
@@ -2372,7 +2378,7 @@ export class MessageService {
    */
   getPathThrough(topicId: string, nodeId: string): Message[] {
     const db = application.get('DbService').getDb()
-    this.getActiveTopicTx(db, topicId)
+    this.getTopicTx(db, topicId)
 
     const [node] = db
       .select()

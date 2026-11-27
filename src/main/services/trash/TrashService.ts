@@ -111,6 +111,19 @@ export class TrashService extends BaseService {
     })
   }
 
+  async manageTopics(topicIds: string[], operation: 'archive' | 'delete'): Promise<DeleteTopicsResult> {
+    const ids = [...new Set(topicIds)].sort()
+    return this.withTopicLocks(ids, () => {
+      const streamManager = application.get('AiStreamManager')
+      const eligible = ids.filter((id) => !streamManager.hasUnsettledTopicWork(id))
+      return topicService.deleteByIds(eligible, {
+        permanent: operation === 'delete',
+        targetState: 'active',
+        skipUnavailable: true
+      })
+    })
+  }
+
   async archiveAssistantTopics(assistantId: string): Promise<DeleteTopicsResult> {
     return this.withStableAssistantTopics(assistantId, () => topicService.deleteByAssistantId(assistantId))
   }

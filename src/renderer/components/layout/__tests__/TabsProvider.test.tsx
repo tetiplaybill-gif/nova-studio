@@ -108,6 +108,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 vi.mock('@renderer/utils/routeTitle', async () => {
   const actual = await vi.importActual<typeof RouteTitle>('@renderer/utils/routeTitle')
   const titles: Record<string, Record<string, string>> = {
+    '/app/home': { en: 'Home', zh: '主页' },
     '/app/agents': { en: 'Agent', zh: '代理' },
     '/app/chat': { en: 'Chat', zh: '聊天' },
     '/app/files': { en: 'Files', zh: '文件' },
@@ -830,15 +831,15 @@ describe('TabsProvider', () => {
     expect(next.find((tab) => tab.id === 'files')?.isDormant).toBe(false)
   })
 
-  it('opens launchpad when closing the only tab', async () => {
+  it('opens the workstation dashboard when closing the only tab', async () => {
     render(
       <TabsProvider initialDefaultTab={HOME_TAB} includePinnedTabs={false}>
         <CloseTabOnMount tabId="home" />
       </TabsProvider>
     )
 
-    await waitFor(() => expect(screen.getByTestId('tab-urls')).toHaveTextContent('/app/launchpad'))
-    expect(screen.getByTestId('tab-titles')).toHaveTextContent('Launchpad')
+    await waitFor(() => expect(screen.getByTestId('tab-urls')).toHaveTextContent('/app/home'))
+    expect(screen.getByTestId('tab-titles')).toHaveTextContent('Home')
     expect(screen.getByTestId('active-tab-id')).not.toHaveTextContent('home')
   })
 

@@ -105,6 +105,23 @@ export class FileEditSessionManager {
     else await this.flush(session)
   }
 
+  hasPendingEdits(ownerId: string): boolean {
+    return [...this.sessions.values()].some(
+      ({ snapshot }) => snapshot.ownerId === ownerId && (this.composing || snapshot.isDirty || snapshot.isSaving)
+    )
+  }
+
+  async flushPendingEdits(ownerId: string): Promise<boolean> {
+    if (!this.hasPendingEdits(ownerId)) return true
+    if (this.composing) return false
+    const sessions = [...this.sessions.values()].filter(
+      ({ snapshot }) => snapshot.ownerId === ownerId && (snapshot.isDirty || snapshot.isSaving)
+    )
+    await Promise.allSettled(sessions.map((session) => this.flush(session)))
+    await Promise.all(sessions.map((session) => session.queue))
+    return !this.hasPendingEdits(ownerId)
+  }
+
   async prepareMutation(): Promise<PreparedFileMutation> {
     if (this.composing || this.mutationSettled) throw new Error('File editing is not ready for a transition')
     const affected = [...this.sessions.values()]

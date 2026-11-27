@@ -104,23 +104,28 @@ const S3Settings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle className="justify-start gap-1.5">
-        {t('settings.data.s3.title.label')}
-        <HelpTooltip
-          content={
-            <div className="space-y-2">
-              <p>{t('settings.data.s3.title.help')}</p>
-              <p>{t('settings.data.s3.title.tooltip')}</p>
-            </div>
-          }
-          ariaLabel={t('settings.data.s3.title.tooltip')}
-          onClick={handleTitleClick}
-        />
-      </SettingTitle>
+    <SettingGroup
+      theme={theme}
+      heading={
+        <SettingTitle className="justify-start gap-1.5">
+          {t('settings.data.s3.title.label')}
+          <HelpTooltip
+            content={
+              <div className="space-y-2">
+                <p>{t('settings.data.s3.title.help')}</p>
+                <p>{t('settings.data.s3.title.tooltip')}</p>
+              </div>
+            }
+            ariaLabel={t('settings.data.s3.title.tooltip')}
+            onClick={handleTitleClick}
+          />
+        </SettingTitle>
+      }>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-endpoint" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.endpoint.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-endpoint"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.endpoint.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.s3.endpoint.placeholder')}
           value={s3Endpoint}
@@ -131,8 +136,10 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-region" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.region.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-region"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.region.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.s3.region.placeholder')}
           value={s3Region}
@@ -142,8 +149,10 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-bucket" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.bucket.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-bucket"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.bucket.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.s3.bucket.placeholder')}
           value={s3Bucket}
@@ -153,8 +162,10 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-access-key" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.accessKeyId.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-access-key"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.accessKeyId.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.s3.accessKeyId.placeholder')}
           value={s3AccessKeyId}
@@ -164,8 +175,7 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.s3.secretAccessKey.label')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.s3.secretAccessKey.label')}</SettingRowTitle>}>
         <Input
           type="password"
           placeholder={t('settings.data.s3.secretAccessKey.placeholder')}
@@ -176,8 +186,7 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.s3.root.label')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.s3.root.label')}</SettingRowTitle>}>
         <Input
           placeholder={t('settings.data.s3.root.placeholder')}
           value={s3Root}
@@ -187,8 +196,7 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.s3.backup.operation')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.s3.backup.operation')}</SettingRowTitle>}>
         <RowFlex className="flex-wrap items-center justify-end gap-2">
           <Button
             onClick={showBackupModal}
@@ -207,8 +215,10 @@ const S3Settings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-auto-sync" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.autoSync.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-auto-sync"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.autoSync.label')}</SettingRowTitle>}>
         <Selector
           size={14}
           value={s3SyncInterval}
@@ -229,8 +239,10 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-s3-max-backups" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.s3.maxBackups.label')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-s3-max-backups"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.s3.maxBackups.label')}</SettingRowTitle>}>
         <Selector
           size={14}
           value={s3MaxBackups}
@@ -248,18 +260,19 @@ const S3Settings: FC = () => {
         />
       </SettingRow>
       <SettingDivider />
-      <SettingRow>
-        <SettingRowTitle className="flex items-center gap-1.5">
-          {t('settings.data.s3.skipBackupFile.label')}{' '}
-          <HelpTooltip content={t('settings.data.s3.skipBackupFile.help')} />
-        </SettingRowTitle>
+      <SettingRow
+        label={
+          <SettingRowTitle className="flex items-center gap-1.5">
+            {t('settings.data.s3.skipBackupFile.label')}{' '}
+            <HelpTooltip content={t('settings.data.s3.skipBackupFile.help')} />
+          </SettingRowTitle>
+        }>
         <Switch checked={s3SkipBackupFile} onCheckedChange={(value) => void setS3SkipBackupFile(value)} />
       </SettingRow>
       {s3SyncInterval > 0 && (
         <>
           <SettingDivider />
-          <SettingRow>
-            <SettingRowTitle>{t('settings.data.s3.syncStatus.label')}</SettingRowTitle>
+          <SettingRow label={<SettingRowTitle>{t('settings.data.s3.syncStatus.label')}</SettingRowTitle>}>
             {renderSyncStatus()}
           </SettingRow>
         </>

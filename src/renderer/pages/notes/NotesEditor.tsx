@@ -1,3 +1,4 @@
+import { NotebookPen } from 'lucide-react'
 import { SpellCheck, Volume2 } from 'lucide-react'
 import type { FC, RefObject } from 'react'
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react'
@@ -205,7 +206,13 @@ const NotesEditor: FC<NotesEditorProps> = memo(
     if (!activeNodeId) {
       return (
         <div data-ui="notes.editor" className="flex h-full w-full flex-1 items-center justify-center">
-          <EmptyState title={t('notes.empty')} actionLabel={t('notes.new_note')} onAction={onCreateNote} />
+          <EmptyState
+            className="prism-library-empty"
+            icon={NotebookPen}
+            title={t('notes.empty')}
+            actionLabel={t('notes.new_note')}
+            onAction={onCreateNote}
+          />
         </div>
       )
     }
@@ -237,7 +244,7 @@ const NotesEditor: FC<NotesEditorProps> = memo(
           <ErrorBoundary>
             <Suspense fallback={<NotesEditorLoading label={t('common.loading')} />}>
               {tmpViewMode === 'source' ? (
-                <div className={`h-full ${settings.isFullWidth ? 'w-full' : 'mx-auto w-[60%]'}`}>
+                <div className={`h-full ${settings.isFullWidth ? 'w-full' : 'prism-reading-column'}`}>
                   <CodeEditor
                     ref={setSourceEditorRef}
                     value={currentContent}

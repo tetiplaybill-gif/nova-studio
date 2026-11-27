@@ -478,8 +478,6 @@ export function useChatRuntimeState({
   )
   finishRef.current = handleExecutionFinish
 
-  const shouldRenderHomeComposer = false
-
   const { actions: chatWriteActions, retryFailedMessage } = useChatWriteActions({
     topic,
     uiMessages: messages,
@@ -530,7 +528,6 @@ export function useChatRuntimeState({
     messages: displayMessages,
     partsByMessageId,
     streamingLayers,
-    shouldRenderHomeComposer,
     chatWriteActions,
     bindMessageListRuntime,
     locateMessage,

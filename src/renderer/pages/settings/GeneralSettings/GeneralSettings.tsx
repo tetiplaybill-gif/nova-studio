@@ -96,6 +96,8 @@ const GeneralSettings: FC = () => {
   const { theme } = useTheme()
   const { setTimeoutTimer } = useTimer()
 
+  const [workers, setWorkers] = usePreference('workstation.render_workers')
+  const [lod, setLod] = usePreference('workstation.lod_percent')
   const [language, setLanguage] = usePreference('app.language')
   const [disableHardwareAcceleration, setDisableHardwareAcceleration] = usePreference(
     'BootConfig.app.disable_hardware_acceleration'
@@ -378,11 +380,12 @@ const GeneralSettings: FC = () => {
 
   return (
     <SettingsContentColumn theme={theme}>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('common.language')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('common.language')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-general-display-language" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.general.interface_language')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-display-language"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.general.interface_language')}</SettingRowTitle>}>
           <div className="w-full max-w-60 min-w-0">
             <Select value={displayLanguage} onValueChange={onSelectLanguage}>
               <SelectTrigger
@@ -407,34 +410,69 @@ const GeneralSettings: FC = () => {
           </div>
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.sections.startup')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.workstation.performance')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-general-launch-onboot" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.launch.onboot')}</SettingRowTitle>
+        {[
+          { key: 'workers', value: workers, options: [1, 2, 3, 4], save: setWorkers },
+          { key: 'lod', value: lod, options: [30, 40, 50, 60], save: setLod }
+        ].map((item) => (
+          <SettingRow
+            key={item.key}
+            id={`setting-general-workstation-${item.key}`}
+            label={<SettingRowTitle>{t('settings.workstation.' + item.key)}</SettingRowTitle>}>
+            <select
+              aria-label={t('settings.workstation.' + item.key)}
+              className="rounded-md border border-border bg-background p-1"
+              value={item.value}
+              onChange={(e) =>
+                void item.save(Number(e.target.value)).catch(() => toast.error(t('settings.workstation.saveError')))
+              }>
+              {item.options.map((n) => (
+                <option value={n} key={n}>
+                  {n}
+                  {item.key === 'lod' ? '%' : ''}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+        ))}
+      </SettingGroup>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.general.sections.startup')}</SettingTitle>}>
+        <SettingDivider />
+        <SettingRow
+          id="setting-general-launch-onboot"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.launch.onboot')}</SettingRowTitle>}>
           <Switch checked={launchOnBoot} onCheckedChange={(checked) => void setLaunchOnBoot(checked)} />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-general-tray-show" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.tray.show')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-tray-show"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.tray.show')}</SettingRowTitle>}>
           <Switch checked={tray} onCheckedChange={(checked) => updateTray(checked)} />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-general-launch-totray" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.launch.totray')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-launch-totray"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.launch.totray')}</SettingRowTitle>}>
           <Switch checked={launchToTray} onCheckedChange={(checked) => updateLaunchToTray(checked)} />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-general-tray-onclose" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.tray.onclose')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-tray-onclose"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.tray.onclose')}</SettingRowTitle>}>
           <Switch checked={trayOnClose} onCheckedChange={(checked) => updateTrayOnClose(checked)} />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.sections.network')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.general.sections.network')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-general-proxy-mode" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.proxy.mode.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-proxy-mode"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.proxy.mode.title')}</SettingRowTitle>}>
           <div className="flex items-center gap-2">
             <Button
               ref={proxyTestButtonRef}
@@ -468,8 +506,7 @@ const GeneralSettings: FC = () => {
         {storeProxyMode === 'custom' && (
           <>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.proxy.address')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.proxy.address')}</SettingRowTitle>}>
               <Input
                 spellCheck={false}
                 placeholder="socks5://127.0.0.1:6153"
@@ -484,15 +521,17 @@ const GeneralSettings: FC = () => {
               />
             </SettingRow>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span>{t('settings.proxy.bypass')}</span>
-                <InfoTooltip
-                  content={t('settings.proxy.tip')}
-                  placement="right"
-                  iconProps={{ className: 'cursor-pointer' }}
-                />
-              </SettingRowTitle>
+            <SettingRow
+              label={
+                <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span>{t('settings.proxy.bypass')}</span>
+                  <InfoTooltip
+                    content={t('settings.proxy.tip')}
+                    placement="right"
+                    iconProps={{ className: 'cursor-pointer' }}
+                  />
+                </SettingRowTitle>
+              }>
               <Input
                 spellCheck={false}
                 placeholder={defaultByPassRules}
@@ -508,45 +547,59 @@ const GeneralSettings: FC = () => {
           </>
         )}
         <SettingDivider />
-        <SettingRow id="setting-general-allow-private-network" className="scroll-mt-6">
-          <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span>{t('settings.fetch.allow_private_network')}</span>
-            <InfoTooltip
-              content={t('settings.fetch.allow_private_network_tip')}
-              placement="right"
-              iconProps={{ className: 'cursor-pointer' }}
-            />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-general-allow-private-network"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span>{t('settings.fetch.allow_private_network')}</span>
+              <InfoTooltip
+                content={t('settings.fetch.allow_private_network_tip')}
+                placement="right"
+                iconProps={{ className: 'cursor-pointer' }}
+              />
+            </SettingRowTitle>
+          }>
           <Switch
             checked={allowPrivateNetworkFetch}
             onCheckedChange={(checked) => void setAllowPrivateNetworkFetch(checked)}
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.sections.runtime')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.general.sections.runtime')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-general-hardware-acceleration" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.hardware_acceleration.title')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-hardware-acceleration"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.hardware_acceleration.title')}</SettingRowTitle>}>
           <Switch checked={disableHardwareAcceleration} onCheckedChange={handleHardwareAccelerationChange} />
         </SettingRow>
         <SettingDivider />
-        <SettingRow id="setting-general-prevent-sleep-when-busy" className="scroll-mt-6">
-          <SettingRowTitle>{t('settings.power.prevent_sleep_when_busy')}</SettingRowTitle>
+        <SettingRow
+          id="setting-general-prevent-sleep-when-busy"
+          className="scroll-mt-6"
+          label={<SettingRowTitle>{t('settings.power.prevent_sleep_when_busy')}</SettingRowTitle>}>
           <Switch checked={preventSleepWhenBusy} onCheckedChange={(checked) => void setPreventSleepWhenBusy(checked)} />
         </SettingRow>
       </SettingGroup>
       <ContextManagementSettings />
-      <SettingGroup theme={theme}>
-        <SettingTitle className="justify-start gap-1.5">
-          {t('settings.general.sections.retry')} <HelpTooltip content={t('settings.models.retry.description')} />
-        </SettingTitle>
+      <SettingGroup
+        theme={theme}
+        heading={
+          <SettingTitle className="justify-start gap-1.5">
+            {t('settings.general.sections.retry')} <HelpTooltip content={t('settings.models.retry.description')} />
+          </SettingTitle>
+        }>
         <SettingDivider />
-        <SettingRow id="setting-general-retry-enabled" className="scroll-mt-6">
-          <SettingRowTitle className="gap-1">
-            {t('settings.general.retry.enabled')}
-            <InfoTooltip content={t('settings.models.retry.tooltip')} />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-general-retry-enabled"
+          className="scroll-mt-6"
+          label={
+            <SettingRowTitle className="gap-1">
+              {t('settings.general.retry.enabled')}
+              <InfoTooltip content={t('settings.models.retry.tooltip')} />
+            </SettingRowTitle>
+          }>
           <Switch
             checked={retryEnabled}
             onCheckedChange={(checked) => void setRetryEnabled(checked)}
@@ -556,8 +609,7 @@ const GeneralSettings: FC = () => {
         {retryEnabled && (
           <>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.models.retry.max_attempts')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.models.retry.max_attempts')}</SettingRowTitle>}>
               <div className={settingsControlClasses.field}>
                 <InputNumber
                   min={1}
@@ -571,8 +623,7 @@ const GeneralSettings: FC = () => {
               </div>
             </SettingRow>
             <SettingDivider />
-            <SettingRow>
-              <SettingRowTitle>{t('settings.models.retry.backoff')}</SettingRowTitle>
+            <SettingRow label={<SettingRowTitle>{t('settings.models.retry.backoff')}</SettingRowTitle>}>
               <Switch
                 checked={retryBackoffEnabled}
                 onCheckedChange={(checked) => void setRetryBackoffEnabled(checked)}
@@ -614,14 +665,17 @@ const GeneralSettings: FC = () => {
           </>
         )}
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.sections.agent')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.general.sections.agent')}</SettingTitle>}>
         <SettingDivider />
-        <SettingRow id="setting-general-agent-language" className="scroll-mt-6 gap-x-6">
-          <SettingRowTitle className="gap-1">
-            {t('settings.agent.language.label')}
-            <InfoTooltip content={t('settings.agent.language.description')} />
-          </SettingRowTitle>
+        <SettingRow
+          id="setting-general-agent-language"
+          className="scroll-mt-6 gap-x-6"
+          label={
+            <SettingRowTitle className="gap-1">
+              {t('settings.agent.language.label')}
+              <InfoTooltip content={t('settings.agent.language.description')} />
+            </SettingRowTitle>
+          }>
           <div className="w-[448px] max-w-full min-w-0">
             <AgentLanguageField
               className="grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))]"
@@ -649,8 +703,7 @@ const GeneralSettings: FC = () => {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup theme={theme}>
-        <SettingTitle>{t('settings.general.sections.developer')}</SettingTitle>
+      <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.general.sections.developer')}</SettingTitle>}>
         <SettingDivider />
         <SettingRow id="setting-general-enable-developer-mode" className="scroll-mt-6">
           <Flex className="items-center gap-1">
@@ -682,8 +735,10 @@ const GeneralSettings: FC = () => {
               />
             </SettingRow>
             <SettingDivider />
-            <SettingRow id="setting-general-remote-debugging-port" className="scroll-mt-6">
-              <SettingRowTitle>{t('settings.developer.cdp.port')}</SettingRowTitle>
+            <SettingRow
+              id="setting-general-remote-debugging-port"
+              className="scroll-mt-6"
+              label={<SettingRowTitle>{t('settings.developer.cdp.port')}</SettingRowTitle>}>
               <div className="w-28 shrink-0">
                 <InputNumber
                   value={remoteDebuggingPort}
@@ -698,8 +753,9 @@ const GeneralSettings: FC = () => {
         {enableDeveloperMode && clientId ? (
           <>
             <SettingDivider />
-            <SettingRow className="gap-3">
-              <SettingRowTitle>{t('settings.developer.client_id')}</SettingRowTitle>
+            <SettingRow
+              className="gap-3"
+              label={<SettingRowTitle>{t('settings.developer.client_id')}</SettingRowTitle>}>
               <div className="flex min-w-0 items-center gap-2">
                 <span className="select-text break-all text-right font-mono text-foreground-tertiary text-xs">
                   {clientId}

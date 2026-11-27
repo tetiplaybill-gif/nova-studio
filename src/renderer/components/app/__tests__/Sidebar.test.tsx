@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
   sidebarWidth: 170,
   subscribePromptSeen: true,
   shortcuts: [] as any[],
-  showUpdatePopup: vi.fn(),
   openSettingsTab: vi.fn()
 }))
 
@@ -67,13 +66,6 @@ vi.mock('../../UserAccountPanel', () => ({
       </button>
       {children}
     </>
-  )
-}))
-vi.mock('../../layout/ShellTabBarActions', () => ({
-  AppUpdateButton: () => (
-    <button type="button" aria-label="Install update" onClick={mocks.showUpdatePopup}>
-      update
-    </button>
   )
 }))
 vi.mock('../../NotificationCenter', () => ({
@@ -371,16 +363,6 @@ describe('app Sidebar', () => {
     expect(screen.queryByTestId('floating-sidebar')).not.toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByTestId('docked-sidebar'))
     expect(screen.getByTestId('floating-sidebar')).toBeVisible()
-  })
-
-  it('keeps the update action independent from the account menu', async () => {
-    const user = userEvent.setup()
-    render(<Sidebar />)
-
-    await user.click(screen.getByRole('button', { name: 'Install update' }))
-
-    expect(mocks.showUpdatePopup).toHaveBeenCalledOnce()
-    expect(screen.queryByTestId('account-menu')).not.toBeInTheDocument()
   })
 
   it.each([170, 50, 0])('moves help into the account menu at sidebar width %s', async (width) => {

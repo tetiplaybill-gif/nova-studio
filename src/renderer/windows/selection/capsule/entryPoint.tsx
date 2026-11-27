@@ -6,7 +6,14 @@ import { prepareWindow } from '@renderer/windows/prepareWindow'
 import SelectionCapsuleApp from './SelectionCapsuleApp'
 
 await prepareWindow({
-  preference: ['app.language', 'ui.custom_css', 'ui.theme_mode', 'ui.theme_user.color_primary']
+  preference: [
+    'app.language',
+    'ui.custom_css',
+    'ui.theme_mode',
+    'workstation.prism_tone',
+    'workstation.reduce_motion',
+    'ui.theme_user.color_primary'
+  ]
 })
 
 const root = createRoot(document.getElementById('root') as HTMLElement)

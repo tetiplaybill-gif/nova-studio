@@ -1,4 +1,8 @@
+import { Globe } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 
 import { WebviewNavigation } from './WebviewNavigation'
 
@@ -8,11 +12,15 @@ type Props = ComponentProps<typeof WebviewNavigation> & {
 }
 
 export function BrowserChrome({ banner, children, ...navigation }: Props) {
+  const { t } = useTranslation()
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <WebviewNavigation {...navigation} />
+    <ToolWorkbench
+      surface="browser.view"
+      title={t('settings.browser.title')}
+      icon={Globe}
+      actions={<WebviewNavigation {...navigation} />}>
       {banner}
-      <div className="relative min-h-0 flex-1 bg-white">{children}</div>
-    </div>
+      <div className="optical-browser-document">{children}</div>
+    </ToolWorkbench>
   )
 }

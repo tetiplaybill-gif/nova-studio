@@ -10,6 +10,7 @@ export {
 } from './constants'
 export { UserAvatar } from './primitives'
 export { Sidebar, type SidebarProps } from './Sidebar'
+export { useSidebarResize } from './useSidebarResize'
 export type {
   ResolvedSidebarEntry,
   SidebarIconPresentation,

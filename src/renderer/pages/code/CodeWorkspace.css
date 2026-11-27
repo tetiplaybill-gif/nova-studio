@@ -1,0 +1,79 @@
+.obs-code-workspace {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.obs-code-workspace .optical-scene-switch {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+}
+.obs-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.obs-code-actions [aria-pressed='true'] {
+  background: var(--prism-wash);
+  color: var(--prism-accent);
+}
+.obs-code-overview {
+  width: min(288px, calc(100vw - 38px));
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+}
+.obs-code-overview-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.obs-code-overview button {
+  justify-content: start;
+}
+.obs-code-terminal-dock {
+  min-width: 0;
+  overflow: auto;
+  max-height: 40vh;
+  padding: 0 10px 8px;
+  border-top: 1px solid var(--prism-line);
+  background: var(--prism-panel);
+  color: var(--prism-ink);
+}
+.obs-code-terminal-dock > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.obs-code-terminal-dock .nova-repo-controls {
+  margin: 4px 0;
+}
+.obs-code-terminal-dock .nova-repo-controls button {
+  padding: 3px 8px;
+  border: 1px solid var(--prism-line);
+  border-radius: 5px;
+  color: var(--prism-ink);
+}
+.obs-code-terminal-dock .nova-repo-controls button:disabled {
+  opacity: 0.5;
+}
+.obs-code-terminal-dock .nova-repo-terminal {
+  height: clamp(115px, 25vh, 220px);
+  color: var(--prism-ink);
+  border: 1px solid var(--prism-line);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--prism-canvas);
+  padding: 5px;
+}

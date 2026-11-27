@@ -9,6 +9,7 @@ import {
   type LaunchResolutionCache,
   resolveLaunchCommand
 } from './mcpLaunch'
+import { isolatedStdioLaunch, stdioHostMode } from './stdioHost'
 
 export interface ResolvedStdioLaunch {
   readonly launch: LaunchCommand
@@ -30,6 +31,15 @@ export async function resolveStdioLaunch({
   signal?: AbortSignal
   resolutionCache?: LaunchResolutionCache
 }): Promise<ResolvedStdioLaunch> {
+  // Diagnostics must apply the same isolation policy before any shell lookup or package resolution.
+  if (stdioHostMode(server) !== 'trusted') {
+    const isolated = isolatedStdioLaunch(server)
+    return {
+      launch: { command: isolated.command, args: isolated.args, env: {}, resolution: 'system' },
+      loginShellEnv: {},
+      serverEnv: {}
+    }
+  }
   let command = server.command ?? ''
   signal?.throwIfAborted()
   let launchArgs = args
@@ -43,7 +53,7 @@ export async function resolveStdioLaunch({
       command = resolvedConfig.command
       launchArgs = resolvedConfig.args
       Object.assign(serverEnv, resolvedConfig.env)
-      logger.debug('Using resolved package config', { command, args: launchArgs })
+      logger.debug('Using resolved package config', { command, argumentCount: launchArgs.length })
     } else {
       logger.warn('Failed to resolve package config, falling back to manifest values')
     }

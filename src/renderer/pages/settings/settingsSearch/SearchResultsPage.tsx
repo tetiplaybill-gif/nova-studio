@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import HighlightText from '@renderer/components/HighlightText'
+import { settingsMenu } from '@renderer/components/settingsMenu'
 import { SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
-import { cn } from '@renderer/utils/style'
 
 import { settingsSearchSections } from './aggregate'
 import { rankEntries } from './searchEngine'
@@ -75,6 +75,10 @@ const SearchResultsPage = () => {
 
   return (
     <SettingsContentColumn>
+      <header className="nova-control-match-header">
+        <h2>{t('settings.search.results')}</h2>
+        <output>{results.length}</output>
+      </header>
       <div
         ref={listRef}
         role="listbox"
@@ -92,20 +96,21 @@ const SearchResultsPage = () => {
             // pointer-reachable but must not join the tab order
             tabIndex={-1}
             aria-selected={index === activeIndex}
-            className={cn(
-              'flex flex-col items-start gap-0.5 rounded-[10px] border border-transparent px-3 py-2 text-left hover:bg-muted',
-              index === activeIndex && 'border-transparent bg-muted'
-            )}
+            className="nova-control-match"
             onClick={() => goTo(index)}>
-            <span className="flex w-full items-baseline justify-between gap-2">
+            <span className="nova-control-match-icon" aria-hidden="true">
+              {settingsMenu.find((item) => item.route === result.route)?.icon}
+            </span>
+            <span className="nova-control-match-text">
+              <small>{result.breadcrumb.join(' › ')}</small>
               <span className="truncate font-medium text-sm">
                 <HighlightText text={result.title} keyword={query} />
               </span>
-              <span className="shrink-0 text-muted-foreground text-xs">{result.breadcrumb.join(' › ')}</span>
+
+              {result.description && (
+                <span className="w-full truncate text-muted-foreground text-xs">{result.description}</span>
+              )}
             </span>
-            {result.description && (
-              <span className="w-full truncate text-muted-foreground text-xs">{result.description}</span>
-            )}
           </button>
         ))}
       </div>

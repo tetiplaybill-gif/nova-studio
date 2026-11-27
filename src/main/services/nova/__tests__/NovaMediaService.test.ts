@@ -99,3 +99,19 @@ describe('NovaMediaService video polling', () => {
     expect(old.status).toBe('expired')
   })
 })
+
+it('does not present cached models after the NOVA API rejects authentication', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ data: [{ id: 'a-text-model', type: 'chat' }] }))
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    expect(await service.catalog()).toMatchObject({ ok: true, data: [{ id: 'a-text-model' }] })
+    expect(await service.catalog(true)).toEqual({ ok: false, error: 'no_key' })
+    expect(await service.catalog()).toEqual({ ok: false, error: 'no_key' })
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

@@ -1,43 +1,70 @@
 import type { TFunction } from 'i18next'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { usePreference } from '@data/hooks/usePreference'
 import { useProviderById } from '@renderer/hooks/useProvider'
 import { ipcApi } from '@renderer/ipc'
 import { NOVA_KEY_LABEL, NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
-import type { NovaAccountSummary } from '@shared/ipc/schemas/nova'
+import type { NovaAccountSummary, NovaStatus } from '@shared/ipc/schemas/nova'
 import type { NovaMediaError, NovaMediaModel, NovaMediaModelType } from '@shared/ipc/schemas/novaMedia'
+import { preferredForType } from '@shared/types/workstationDefaults'
 
 let cached: NovaMediaModel[] | null = null
+const NOVA_ACCOUNT_CHANGED_EVENT = 'nova-account-changed'
 
-const byType = (type: NovaMediaModelType) => (m: NovaMediaModel) => m.type === type
+export function notifyNovaAccountChanged(): void {
+  cached = null
+  window.dispatchEvent(new Event(NOVA_ACCOUNT_CHANGED_EVENT))
+}
+
 /** Models serving one NOVA endpoint, whatever their main type (decision models also extract). */
 export const byEndpoint = (endpoint: string) => (m: NovaMediaModel) => m.endpoints.includes(endpoint)
 
 /** NOVA's model catalog for the media pages, filtered to one type. Shared across pages for the session. */
 export function useNovaCatalog(filter: NovaMediaModelType | ((model: NovaMediaModel) => boolean)) {
-  const [select] = useState(() => (typeof filter === 'function' ? filter : byType(filter)))
-  const [models, setModels] = useState<NovaMediaModel[]>(() => cached?.filter(select) ?? [])
+  const [defaults] = usePreference('workstation.model_defaults')
+  const [catalog, setModels] = useState<NovaMediaModel[]>(() => cached ?? [])
+  const [predicate] = useState(() => (typeof filter === 'function' ? filter : undefined))
+  const type = typeof filter === 'string' ? filter : undefined
+  const models = useMemo(() => {
+    const available = type ? catalog.filter((m) => m.type === type) : catalog.filter(predicate ?? (() => true))
+    const preferred = type && preferredForType(defaults ?? {}, type)
+    const index = preferred ? available.findIndex((m) => m.id === preferred) : -1
+    if (index > 0) available.unshift(...available.splice(index, 1))
+    return available
+  }, [catalog, defaults, predicate, type])
   const [loading, setLoading] = useState(!cached)
   const [error, setError] = useState<NovaMediaError | null>(null)
 
-  const load = useCallback(
-    async (refresh = false) => {
-      setLoading(true)
-      const result = await ipcApi.request('nova.media.catalog', { refresh })
-      if (result.ok) {
-        cached = result.data
-        setModels(result.data.filter(select))
-        setError(null)
-      } else {
-        setError(result)
-      }
-      setLoading(false)
-    },
-    [select]
-  )
+  const catalogRevision = useRef(0)
+  const load = useCallback(async (refresh = false) => {
+    const request = ++catalogRevision.current
+    setLoading(true)
+    const result = await ipcApi
+      .request('nova.media.catalog', { refresh })
+      .catch((): NovaMediaError => ({ ok: false, error: 'unavailable' }))
+    if (request !== catalogRevision.current) return
+    if (result.ok) {
+      cached = result.data
+      setModels(result.data)
+      setError(null)
+    } else {
+      setError(result)
+    }
+    setLoading(false)
+  }, [])
 
   useEffect(() => {
+    const reconnect = () => {
+      setModels([])
+      void load(true)
+    }
+    window.addEventListener(NOVA_ACCOUNT_CHANGED_EVENT, reconnect)
     void load()
+    return () => {
+      catalogRevision.current++
+      window.removeEventListener(NOVA_ACCOUNT_CHANGED_EVENT, reconnect)
+    }
   }, [load])
 
   return { models, loading, error, refresh: () => load(true) }
@@ -50,17 +77,46 @@ export function useNovaCatalog(filter: NovaMediaModelType | ((model: NovaMediaMo
 export function useNovaSummary() {
   const { provider } = useProviderById(NOVA_PROVIDER_ID)
   const keyIds = (provider?.apiKeys ?? [])
-    .filter((key) => key.label === NOVA_KEY_LABEL)
+    .filter((key) => key.isEnabled && key.label === NOVA_KEY_LABEL)
     .map((key) => key.id)
     .join(',')
-  const [summary, setSummary] = useState<NovaAccountSummary | null | undefined>(undefined)
+  const [state, setState] = useState<{
+    summary?: NovaAccountSummary | null
+    status?: NovaStatus
+    unavailable?: boolean
+  }>({})
+  const revision = useRef(0)
   const refresh = useCallback(async () => {
-    setSummary(await ipcApi.request('nova.summary').catch(() => null))
+    const request = ++revision.current
+    try {
+      const summary = await ipcApi.request('nova.summary')
+      const status = summary
+        ? ({ signedIn: true, email: summary.email, name: summary.name } as const)
+        : await ipcApi.request('nova.status').catch(() => ({ signedIn: false }) as const)
+      if (request !== revision.current) return
+      setState({ summary, status })
+    } catch {
+      const status = await ipcApi.request('nova.status').catch(() => undefined)
+      if (request !== revision.current) return
+      setState((previous) => ({
+        summary: null,
+        status: status ?? previous.status,
+        unavailable: status?.signedIn !== false
+      }))
+    }
   }, [])
   useEffect(() => {
     void refresh()
   }, [refresh, keyIds])
-  return { summary, refresh }
+  useEffect(() => {
+    window.addEventListener(NOVA_ACCOUNT_CHANGED_EVENT, refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener(NOVA_ACCOUNT_CHANGED_EVENT, refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [refresh])
+  return { ...state, refresh }
 }
 
 /** The NOVA balance in USD, refreshed on demand (after each paid job). */

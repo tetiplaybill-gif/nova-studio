@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight, ListTree } from 'lucide-react'
 import {
   type FC,
   memo,
@@ -13,6 +14,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
 import { classNames } from '@renderer/utils/style'
 import type { CherryMessagePart } from '@shared/data/types/message'
 
@@ -95,6 +97,8 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
 
   /** Rail height in px; drives every tick position so they never depend on DOM reads. */
   const [railHeight, setRailHeight] = useState(0)
+  const [overviewOpen, setOverviewOpen] = useState(false)
+  const [overviewPage, setOverviewPage] = useState(0)
   /** The rail's own scroll offset (only moves when the user wheels the rail itself). */
   const [scrollTop, setScrollTop] = useState(0)
   /** Cursor Y relative to the rail's top; null when not hovering. */
@@ -338,93 +342,161 @@ const MessageAnchorLine = memo(function MessageAnchorLine({
       ? `linear-gradient(to bottom, ${fadeTop ? 'transparent' : 'black'} 0%, black ${fadeTop ? RAIL_FADE_PX : 0}px, black calc(100% - ${fadeBottom ? RAIL_FADE_PX : 0}px), ${fadeBottom ? 'transparent' : 'black'} 100%)`
       : undefined
 
+  const pageSize = 30
+  const pageCount = Math.ceil(turns.length / pageSize)
+  const pageEnd = turns.length - Math.min(overviewPage, pageCount - 1) * pageSize
+  const pageStart = Math.max(0, pageEnd - pageSize)
+
   return (
-    <div
-      ref={wrapperRef}
-      className={classNames(
-        // Keep the tick hit strip clear of the shared overlay scrollbar.
-        'group absolute top-2.5 right-4 bottom-8 z-20 select-none',
-        !visible && 'pointer-events-none'
-      )}
-      // inert keeps the hidden rail out of the Tab order and the accessibility
-      // tree — an invisible layer must not take keyboard focus.
-      inert={!visible}
-      role="navigation"
-      aria-label={t('chat.navigation.anchor.label')}
-      style={{ width: hitStripWidth }}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={clearPointerState}>
+    <>
       <div
-        ref={railScrollRef}
-        onScroll={handleScroll}
-        onKeyDown={handleKeyDown}
+        ref={wrapperRef}
         className={classNames(
-          // The scroll viewport is inset by the fixed edge margins (top/bottom),
-          // so those margins sit OUTSIDE the scroll and never move while the strip
-          // scrolls. Ticks fill the viewport (centred when few) and scroll only
-          // once they overflow it. It never auto-follows the conversation.
-          'absolute inset-x-0 flex flex-col items-end overflow-y-auto transition-opacity duration-150 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+          // Keep the tick hit strip clear of the shared overlay scrollbar.
+          'group absolute top-2.5 right-4 bottom-8 z-20 select-none',
+          !visible && 'pointer-events-none'
         )}
-        style={{
-          top: RAIL_MIN_EDGE_MARGIN_PX,
-          bottom: RAIL_MIN_EDGE_MARGIN_PX,
-          // Resting ticks stay visible at every width; hover lifts the dimming.
-          opacity: visible ? (isHovering ? 1 : 0.7) : 0,
-          maskImage: railMask,
-          WebkitMaskImage: railMask
-        }}>
+        // inert keeps the hidden rail out of the Tab order and the accessibility
+        // tree — an invisible layer must not take keyboard focus.
+        inert={!visible}
+        role="navigation"
+        aria-label={t('chat.navigation.anchor.label')}
+        style={{ width: hitStripWidth }}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={clearPointerState}>
         <div
-          className="flex w-full flex-col items-end"
-          style={{ paddingTop: geometry.padTop, paddingBottom: geometry.padBottom }}>
-          {turns.map((turn, index) => {
-            const isActive = index === activeTurnIndex
-            const isFocused = index === focusedIndex
-            // The active turn is marked by color only — every tick keeps the same
-            // length at rest; length changes belong to the hover wave.
-            const width = isHovering
-              ? isFocused
-                ? TICK_PEAK_WIDTH
-                : TICK_BASE_WIDTH + waveBonus(index)
-              : TICK_BASE_WIDTH
-            const emphasized = focusedIndex !== null ? isFocused : isActive
-            return (
-              <button
-                key={turn.anchorId}
-                type="button"
-                data-message-anchor-tick
-                data-active={isActive}
-                aria-label={t('chat.navigation.anchor.jump_to_turn', { number: index + 1 })}
-                aria-current={isActive ? 'true' : undefined}
-                // Preflight already zeroes button padding/background/border, so
-                // the layout classes alone keep the visuals unchanged.
-                className="flex w-full shrink-0 cursor-pointer items-center justify-end rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                style={{ height: RAIL_TICK_PITCH_PX }}
-                onFocus={() => setKeyboardAnchorId(turn.anchorId)}
-                onBlur={() => setKeyboardAnchorId((current) => (current === turn.anchorId ? null : current))}
-                onClick={() => scrollToMessageId?.(turn.anchorId)}>
-                <div
-                  className={classNames(
-                    'rounded-full',
-                    tickTransitionClassName,
-                    isFocused ? 'h-0.5' : 'h-[1.5px]',
-                    emphasized ? 'bg-foreground' : 'bg-border-strong'
-                  )}
-                  style={{ width }}
-                />
-              </button>
-            )
-          })}
+          ref={railScrollRef}
+          onScroll={handleScroll}
+          onKeyDown={handleKeyDown}
+          className={classNames(
+            // The scroll viewport is inset by the fixed edge margins (top/bottom),
+            // so those margins sit OUTSIDE the scroll and never move while the strip
+            // scrolls. Ticks fill the viewport (centred when few) and scroll only
+            // once they overflow it. It never auto-follows the conversation.
+            'absolute inset-x-0 flex flex-col items-end overflow-y-auto transition-opacity duration-150 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+          )}
+          style={{
+            top: RAIL_MIN_EDGE_MARGIN_PX,
+            bottom: RAIL_MIN_EDGE_MARGIN_PX,
+            // Resting ticks stay visible at every width; hover lifts the dimming.
+            opacity: visible ? (isHovering ? 1 : 0.7) : 0,
+            maskImage: railMask,
+            WebkitMaskImage: railMask
+          }}>
+          <div
+            className="flex w-full flex-col items-end"
+            style={{ paddingTop: geometry.padTop, paddingBottom: geometry.padBottom }}>
+            {turns.map((turn, index) => {
+              const isActive = index === activeTurnIndex
+              const isFocused = index === focusedIndex
+              // The active turn is marked by color only — every tick keeps the same
+              // length at rest; length changes belong to the hover wave.
+              const width = isHovering
+                ? isFocused
+                  ? TICK_PEAK_WIDTH
+                  : TICK_BASE_WIDTH + waveBonus(index)
+                : TICK_BASE_WIDTH
+              const emphasized = focusedIndex !== null ? isFocused : isActive
+              return (
+                <button
+                  key={turn.anchorId}
+                  type="button"
+                  data-message-anchor-tick
+                  data-active={isActive}
+                  aria-label={t('chat.navigation.anchor.jump_to_turn', { number: index + 1 })}
+                  aria-current={isActive ? 'true' : undefined}
+                  // Preflight already zeroes button padding/background/border, so
+                  // the layout classes alone keep the visuals unchanged.
+                  className="flex w-full shrink-0 cursor-pointer items-center justify-end rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  style={{ height: RAIL_TICK_PITCH_PX }}
+                  onFocus={() => setKeyboardAnchorId(turn.anchorId)}
+                  onBlur={() => setKeyboardAnchorId((current) => (current === turn.anchorId ? null : current))}
+                  onClick={() => scrollToMessageId?.(turn.anchorId)}>
+                  <div
+                    className={classNames(
+                      'rounded-full',
+                      tickTransitionClassName,
+                      isFocused ? 'h-0.5' : 'h-[1.5px]',
+                      emphasized ? 'bg-foreground' : 'bg-border-strong'
+                    )}
+                    style={{ width }}
+                  />
+                </button>
+              )
+            })}
+          </div>
         </div>
+        {focusedTurn && (
+          <MessageAnchorPreviewCard
+            turn={focusedTurn}
+            top={cardTop}
+            historyPartsByMessageId={historyPartsByMessageId}
+            liveMessageIdSet={liveMessageIdSet}
+          />
+        )}
       </div>
-      {focusedTurn && (
-        <MessageAnchorPreviewCard
-          turn={focusedTurn}
-          top={cardTop}
-          historyPartsByMessageId={historyPartsByMessageId}
-          liveMessageIdSet={liveMessageIdSet}
-        />
+      {visible && turns.length > 1 && (
+        <Popover
+          open={overviewOpen}
+          onOpenChange={(open) => {
+            setOverviewOpen(open)
+            if (open) setOverviewPage(0)
+          }}>
+          <PopoverTrigger asChild>
+            <button type="button" className="prism-turn-trigger" aria-label={t('chat.navigation.anchor.label')}>
+              <ListTree size={15} aria-hidden />
+              <span>{turns.length}</span>
+            </button>
+          </PopoverTrigger>
+          {overviewOpen && (
+            <PopoverContent align="end" sideOffset={6} className="prism-turn-inspector">
+              <header>
+                <h2>{t('chat.navigation.anchor.label')}</h2>
+                {pageCount > 1 && (
+                  <div>
+                    <button
+                      type="button"
+                      disabled={pageEnd === turns.length}
+                      aria-label={t('common.next')}
+                      onClick={() => setOverviewPage(Math.max(0, overviewPage - 1))}>
+                      <ChevronRight size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pageStart === 0}
+                      aria-label={t('common.previous')}
+                      onClick={() => setOverviewPage(Math.min(pageCount - 1, overviewPage + 1))}>
+                      <ChevronLeft size={16} />
+                    </button>
+                  </div>
+                )}
+              </header>
+              <ol>
+                {turns.slice(pageStart, pageEnd).map((turn, index) => (
+                  <li key={turn.anchorId}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOverviewOpen(false)
+                        scrollToMessageId?.(turn.anchorId)
+                      }}
+                      aria-label={t('chat.navigation.anchor.jump_to_turn', { number: pageStart + index + 1 })}>
+                      <span>{pageStart + index + 1}</span>
+                      <AnchorPreviewLine
+                        messageId={turn.userMessageId ?? turn.anchorId}
+                        historyPartsByMessageId={historyPartsByMessageId}
+                        liveMessageIdSet={liveMessageIdSet}
+                        className="line-clamp-1 min-w-0 break-all"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </PopoverContent>
+          )}
+        </Popover>
       )}
-    </div>
+    </>
   )
 })
 

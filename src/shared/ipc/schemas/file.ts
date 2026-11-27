@@ -219,4 +219,5 @@ export const fileRequestSchemas = {
  */
 export type FileEventSchemas = {
   'file.tree.mutation': TreeMutationPushPayload
+  'file.edit.flush_notes_requested': { requestId: string }
 }

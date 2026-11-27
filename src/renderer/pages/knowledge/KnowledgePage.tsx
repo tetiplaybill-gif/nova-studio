@@ -1,3 +1,5 @@
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { KnowledgePageProvider, useKnowledgePage } from './KnowledgePageProvider'
@@ -11,19 +13,37 @@ const KnowledgePageContent = () => {
   const { t } = useTranslation()
   const { bases, filePreview, isLoading, selectedBase } = useKnowledgePage()
 
-  // No knowledge bases yet → a dedicated full-screen empty page (no navigator) that
-  // guides the user to create their first base. The create dialog still mounts via
-  // KnowledgePageDialogSection below.
-  if (!isLoading && bases.length === 0) {
-    return <KnowledgePageEmptyStateSection />
-  }
+  const [navigatorOpen, setNavigatorOpen] = useState(true)
+  const navigatorId = useId()
+  const empty = !isLoading && bases.length === 0
 
   return (
-    <KnowledgePageShell>
-      <div className={filePreview ? 'hidden' : 'contents'} hidden={Boolean(filePreview)}>
-        <KnowledgePageNavigatorSection />
-      </div>
-      {selectedBase ? (
+    <KnowledgePageShell
+      controls={
+        !empty &&
+        !filePreview && (
+          <button
+            type="button"
+            className="prism-library-icon"
+            aria-label={t(navigatorOpen ? 'navbar.hide_sidebar' : 'navbar.show_sidebar')}
+            aria-controls={navigatorId}
+            aria-expanded={navigatorOpen}
+            onClick={() => setNavigatorOpen((value) => !value)}>
+            {navigatorOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+          </button>
+        )
+      }>
+      {!empty && (
+        <div
+          id={navigatorId}
+          className={filePreview || !navigatorOpen ? 'hidden' : 'contents'}
+          hidden={Boolean(filePreview) || !navigatorOpen}>
+          <KnowledgePageNavigatorSection />
+        </div>
+      )}
+      {empty ? (
+        <KnowledgePageEmptyStateSection />
+      ) : selectedBase ? (
         <KnowledgePageDetailSection />
       ) : (
         <main

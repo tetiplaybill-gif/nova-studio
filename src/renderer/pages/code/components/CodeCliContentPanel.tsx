@@ -100,8 +100,8 @@ export const CodeCliContentPanel: FC<CodeCliContentPanelProps> = ({
   useEffect(() => setShowInstallError(false), [selectedCliTool])
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <div className="mx-auto max-w-2xl space-y-5">
+    <div className="prism-code-sheet">
+      <div className="prism-code-sheet-inner">
         {selectedCliTool === CodeCli.GEMINI_CLI && (
           <Alert type="warning" showIcon description={t('code.gemini_cli_discontinued')} className="shadow-none" />
         )}

@@ -16,7 +16,6 @@ import { isSettingsPath } from '@shared/data/types/settingsPath'
 import { AbsoluteFilePathSchema } from '@shared/types/file'
 import { MIN_WINDOW_HEIGHT, SECOND_MIN_WINDOW_WIDTH } from '@shared/utils/window'
 
-import Sidebar from '../app/Sidebar'
 import { createRecentRouteEntryFromTab, recordGlobalSearchRecentEntry } from '../GlobalSearch/globalSearchGroups'
 import GlobalSearchPopup from '../GlobalSearch/GlobalSearchPopup'
 import MiniAppTabsPool from '../MiniApp/MiniAppTabsPool'
@@ -24,6 +23,7 @@ import { NotificationCenterProvider } from '../NotificationCenter'
 import { ResourceViewSourceProvider } from '../ResourceViewSourceProvider'
 import { AppShellTabBar } from './AppShellTabBar'
 import { TabRouter } from './TabRouter'
+import { WorkstationRail } from './WorkstationRail'
 
 // Routes whose pages stay usable below the global minimum window width.
 const isCompactMinWidthRoute = (url?: string): boolean =>
@@ -116,9 +116,8 @@ const AppShellContent = () => {
   )
 
   const handleOpenGlobalSearch = useCallback(() => {
-    if (isSettingsTabActive) return
     void GlobalSearchPopup.show()
-  }, [isSettingsTabActive])
+  }, [])
 
   // Pinned tabs join the same flat cycle, matching Chrome / VS Code Ctrl+Tab.
   const cycleTab = useCallback(
@@ -173,12 +172,6 @@ const AppShellContent = () => {
   useCommandHandler('tab.next', () => cycleTab('next'), { enabled: canCycleTabs, allowInKeyboardLayer: true })
   useCommandHandler('tab.prev', () => cycleTab('prev'), { enabled: canCycleTabs, allowInKeyboardLayer: true })
 
-  useEffect(() => {
-    if (isSettingsTabActive) {
-      GlobalSearchPopup.hide()
-    }
-  }, [isSettingsTabActive])
-
   // The compact minimum tracks the active tab's route here, at window level.
   // It must not live in the pages themselves: they sit inside <Activity>, whose
   // hide/show re-runs mount effects, so a per-page []-dep effect re-issues this
@@ -218,7 +211,7 @@ const AppShellContent = () => {
           lastAccessTime: Date.now(),
           metadata: undefined
         }
-    updateTab(tabId, patch)
+    updateTab(tabId, { ...patch, type: 'route' })
 
     if (tab) {
       recordRouteVisit({ ...tab, ...patch }, Date.now())
@@ -243,16 +236,34 @@ const AppShellContent = () => {
     />
   )
 
-  const contentArea = (
-    <>
-      <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col pr-1.5 pb-1.5', isSettingsTabActive && 'pl-1.5')}>
-        <main
-          data-ui="app.content"
-          className="relative min-h-0 flex-1 overflow-hidden rounded-[12px] border-[0.5px] border-border bg-background">
-          {/* Route Tabs: Only render non-dormant tabs */}
+  useEffect(() => {
+    if (isSettingsTabActive) document.documentElement.style.setProperty('--notification-left', '6px')
+  }, [isSettingsTabActive])
+
+  const leftControls = (isMac || hasLeadingWindowControls) && !isFullscreen
+  return (
+    <div data-ui="app.shell" className={cn('obs-workbench', isMacTransparentWindow && 'obs-window-translucent')}>
+      <div className="obs-title-strip">
+        {leftControls && (
+          <div className="obs-traffic" data-testid="macos-traffic-light-spacer" aria-hidden="true">
+            <div
+              data-testid="macos-traffic-light-drag-region"
+              className="h-full w-[env(titlebar-area-x)] [-webkit-app-region:drag]"
+            />
+          </div>
+        )}
+        <span className="obs-wordmark" aria-hidden="true">
+          <i />
+          NOVA Studio
+        </span>
+        {tabBar}
+      </div>
+      <div className="obs-workbench-body">
+        <WorkstationRail isFullscreen={isFullscreen} />
+        <main data-ui="app.content" className="obs-document-stage">
           <ResourceViewSourceProvider>
             {tabs
-              .filter((t) => t.type === 'route' && !t.isDormant)
+              .filter((tab) => !tab.isDormant)
               .map((tab) => (
                 <TabRouter
                   key={tab.id}
@@ -262,67 +273,9 @@ const AppShellContent = () => {
                 />
               ))}
           </ResourceViewSourceProvider>
-
-          {/* MiniApp keep-alive WebView pool — global, shared across modes */}
           <MiniAppTabsPool />
         </main>
       </div>
-    </>
-  )
-
-  useEffect(() => {
-    if (isSettingsTabActive) document.documentElement.style.setProperty('--notification-left', '6px')
-  }, [isSettingsTabActive])
-
-  const contentColumn = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {tabBar}
-      {contentArea}
-    </div>
-  )
-
-  // Leading Linux WCO controls take the top-left corner like macOS traffic lights do.
-  if (!isMac && !hasLeadingWindowControls) {
-    return (
-      <div
-        data-ui="app.shell"
-        className={cn(
-          'flex h-screen w-screen flex-row overflow-hidden text-foreground',
-          isMacTransparentWindow ? 'bg-transparent' : 'bg-sidebar'
-        )}>
-        {!isSettingsTabActive && <Sidebar isFullscreen={isFullscreen} />}
-        {contentColumn}
-      </div>
-    )
-  }
-
-  return (
-    <div
-      data-ui="app.shell"
-      className={cn(
-        'relative flex h-screen w-screen flex-row overflow-hidden text-foreground',
-        isMacTransparentWindow ? 'bg-transparent' : 'bg-sidebar'
-      )}>
-      {!isFullscreen && (
-        <div
-          aria-hidden="true"
-          data-testid="macos-traffic-light-drag-region"
-          className="pointer-events-none absolute top-0 left-0 h-11 w-[env(titlebar-area-x)] [-webkit-app-region:drag]"
-        />
-      )}
-      {!isSettingsTabActive && (
-        <div className="flex h-full min-h-0 shrink-0 flex-col [&>#app-sidebar]:min-h-0 [&>#app-sidebar]:flex-1">
-          {!isFullscreen && (
-            <div
-              aria-hidden="true"
-              data-testid="macos-traffic-light-spacer"
-              className="h-11 shrink-0 [-webkit-app-region:drag]"
-            />
-          )}
-          <Sidebar isFullscreen={isFullscreen} />
-        </div>
-      )}
-      {contentColumn}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { popup } from '@renderer/services/popup'
@@ -29,14 +29,11 @@ vi.mock('@renderer/hooks/useProvider', () => ({
 vi.mock('@renderer/services/website', () => ({ openExternalWebsite: openWebsite }))
 vi.mock('@renderer/assets/images/logo.png', () => ({ default: 'logo.png' }))
 vi.mock('@cherrystudio/ui', () => ({
-  Button: ({ children, type = 'button', ...props }: ComponentProps<'button'> & { variant?: string; size?: string }) => {
-    const { variant: _variant, size: _size, ...rest } = props as Record<string, unknown>
-    return (
-      <button type={type} {...(rest as ComponentProps<'button'>)}>
-        {children as ReactNode}
-      </button>
-    )
-  },
+  Button: ({ children, type = 'button', disabled, onClick }: ComponentProps<'button'>) => (
+    <button type={type} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  ),
   Input: (props: ComponentProps<'input'>) => <input {...props} />,
   Skeleton: () => <div data-testid="skeleton" />
 }))
@@ -110,21 +107,24 @@ describe('NovaAccount', () => {
     expect(addApiKey).not.toHaveBeenCalled()
   })
 
-  it('replaces this computer’s key when it was revoked on the website, keeping the user’s own keys', async () => {
+  it('requests a fresh sign-in after another device takes over without provisioning in the background', async () => {
     provider.apiKeys = [
       { id: 'old-nova', label: 'NOVA Studio', isEnabled: true },
       { id: 'manual', label: 'mine', isEnabled: true }
     ]
     site({
-      'nova.status': { signedIn: true, email: 'buyer@example.com', name: 'Buyer' },
-      'nova.summary': summary({ keyActive: false }),
-      'nova.create_key': { ok: true, key: 'sk-nova-new' }
+      'nova.status': vi
+        .fn()
+        .mockResolvedValueOnce({ signedIn: true, email: 'buyer@example.com', name: 'Buyer' })
+        .mockResolvedValue({ signedIn: false, studioSessionInactive: true }),
+      'nova.summary': null
     })
     render(<NovaAccount providerId="nova" />)
 
-    await waitFor(() => expect(addApiKey).toHaveBeenCalledWith('sk-nova-new', 'NOVA Studio'))
-    await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('old-nova'))
-    expect(deleteApiKey).not.toHaveBeenCalledWith('manual')
+    expect(await screen.findByRole('alert')).toHaveTextContent('settings.provider.nova.error.studio_session_inactive')
+    expect(addApiKey).not.toHaveBeenCalled()
+    expect(deleteApiKey).not.toHaveBeenCalled()
+    expect(requestMock.mock.calls.some(([channel]) => channel === 'nova.create_key')).toBe(false)
   })
 
   it('asks the user to verify their email and lets them retry', async () => {
@@ -146,6 +146,49 @@ describe('NovaAccount', () => {
 
     await user.click(screen.getByText('settings.provider.nova.retry'))
     await waitFor(() => expect(addApiKey).toHaveBeenCalledWith('sk-nova-later', 'NOVA Studio'))
+  })
+
+  it('explains an expired website session and restores the account after signing in again', async () => {
+    const createKey = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'signed_out' })
+      .mockResolvedValueOnce({ ok: true, key: 'sk-nova-reconnected' })
+    site({
+      'nova.status': { signedIn: true, email: 'buyer@example.com', name: 'Buyer' },
+      'nova.summary': vi
+        .fn()
+        .mockResolvedValueOnce(summary({ keyActive: false }))
+        .mockResolvedValue(summary()),
+      'nova.sign_in': { ok: true, email: 'buyer@example.com', name: 'Buyer' },
+      'nova.create_key': createKey
+    })
+    const user = userEvent.setup()
+    render(<NovaAccount providerId="nova" />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('settings.provider.nova.error.signed_out')
+    expect(screen.getByLabelText('settings.provider.nova.email')).toHaveValue('buyer@example.com')
+    await user.type(screen.getByLabelText('settings.provider.nova.password'), 'secret')
+    await user.click(screen.getByRole('button', { name: 'settings.provider.nova.sign_in' }))
+
+    expect(await screen.findByText('$12.50')).toBeInTheDocument()
+    expect(addApiKey).toHaveBeenCalledWith('sk-nova-reconnected', 'NOVA Studio')
+  })
+
+  it('lets a signed-in customer retry a failed balance read without issuing a new key', async () => {
+    provider.apiKeys = [{ id: 'nova', label: 'NOVA Studio', isEnabled: true }]
+    site({
+      'nova.status': { signedIn: true, email: 'buyer@example.com', name: 'Buyer' },
+      'nova.summary': vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(summary())
+    })
+    const user = userEvent.setup()
+    render(<NovaAccount providerId="nova" />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('settings.provider.nova.error.unavailable')
+    expect(screen.getByText('Buyer')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'settings.provider.nova.retry' }))
+
+    expect(await screen.findByText('$12.50')).toBeInTheDocument()
+    expect(requestMock).not.toHaveBeenCalledWith('nova.create_key')
   })
 
   it('opens the top-up page and refreshes the balance on return', async () => {

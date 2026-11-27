@@ -37,11 +37,20 @@ const TranscribePanel: FC<Props> = ({ settings, onSettings }) => {
   const [language, setLanguage] = useState<string>('auto')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
+  const submitting = useRef(false)
+  const alive = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const recorder = useRecorder()
 
   useEffect(() => {
-    void ipcApi.request('nova.transcription.list').then(setItems)
+    alive.current = true
+    void ipcApi
+      .request('nova.transcription.list')
+      .then(setItems)
+      .catch(() => undefined)
+    return () => {
+      alive.current = false
+    }
   }, [])
   useEffect(() => {
     if (modelId || models.length === 0) return
@@ -50,40 +59,58 @@ const TranscribePanel: FC<Props> = ({ settings, onSettings }) => {
   const model = models.find((m) => m.id === modelId)
 
   const run = async (sourceName: string, audio: Uint8Array<ArrayBuffer>) => {
-    if (!model) return
+    if (!model || !alive.current || submitting.current) return
     if (audio.byteLength === 0) return
     if (audio.byteLength > MAX_BYTES) {
       toast.error(t('nova_media.audio.too_large'))
       return
     }
+    submitting.current = true
     setBusy(true)
-    const result = await ipcApi.request('nova.transcription.run', {
-      model: model.id,
-      modelName: model.name,
-      language: language === 'auto' ? undefined : language,
-      sourceName,
-      audio
-    })
-    setBusy(false)
-    if (!result.ok) {
-      toast.error(novaErrorText(t, result))
-      return
+    try {
+      const result = await ipcApi.request('nova.transcription.run', {
+        model: model.id,
+        modelName: model.name,
+        language: language === 'auto' ? undefined : language,
+        sourceName,
+        audio
+      })
+      if (!result.ok) {
+        toast.error(novaErrorText(t, result))
+        return
+      }
+      if (alive.current) setItems((current) => [result.data, ...current])
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('nova_media.error.unavailable'))
+    } finally {
+      submitting.current = false
+      setBusy(false)
     }
-    setItems((current) => [result.data, ...current])
   }
 
   const takeFile = async (file: File | undefined) => {
-    if (!file) return
+    if (!file || busy || recorder.recording) return
+    if (file.size > MAX_BYTES) {
+      toast.error(t('nova_media.audio.too_large'))
+      return
+    }
     if (!AUDIO_TYPES.test(file.name)) {
       toast.error(t('nova_media.video.input.wrong_type'))
       return
     }
-    await run(file.name, new Uint8Array(await file.arrayBuffer()))
+    try {
+      await run(file.name, new Uint8Array(await file.arrayBuffer()))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('nova_media.error.unavailable'))
+    }
   }
 
   const toggleRecording = async () => {
     if (recorder.recording) {
-      const audio = await recorder.stop()
+      const audio = await recorder.stop().catch(() => {
+        toast.error(t('nova_media.audio.mic_denied'))
+        return new Uint8Array()
+      })
       await run(`${t('nova_media.audio.recording')} ${new Date().toLocaleTimeString()}.webm`, audio)
     } else {
       await recorder.start().catch(() => toast.error(t('nova_media.audio.mic_denied')))

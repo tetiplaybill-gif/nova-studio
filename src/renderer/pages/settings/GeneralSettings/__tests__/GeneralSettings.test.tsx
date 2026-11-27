@@ -113,9 +113,15 @@ vi.mock('../ContextManagementSettings', () => ({
 vi.mock('@renderer/components/SettingsPrimitives', () => ({
   SettingDivider: () => <hr />,
   SettingDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
-  SettingGroup: ({ children }: { children: ReactNode }) => <section>{children}</section>,
-  SettingRow: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
+  SettingGroup: ({ children, heading }: { children: ReactNode; heading?: ReactNode }) => (
+    <section>
+      {heading}
+      {children}
+    </section>
+  ),
+  SettingRow: ({ label, children, ...props }: HTMLAttributes<HTMLDivElement> & { label?: ReactNode }) => (
     <div data-testid="setting-row" {...props}>
+      {label}
       {children}
     </div>
   ),

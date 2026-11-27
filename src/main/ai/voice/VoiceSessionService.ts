@@ -1,14 +1,16 @@
 import { mkdir, rm } from 'node:fs/promises'
 
 import type { WebContents } from 'electron'
-import { session as electronSession } from 'electron'
+import { dialog, nativeImage, session as electronSession } from 'electron'
 
 import { application } from '@application'
 import { loggerService } from '@logger'
 import { BaseService, DependsOn, type Disposable, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { isAppRendererUrl } from '@main/core/security/validateSender'
 import { WindowType } from '@main/core/window/types'
+import { t } from '@main/i18n'
 import { MediaKind } from '@main/services/mediaProtocol'
+import { openRealtimeCall } from '@main/services/nova/openAiRealtimeVoice'
 import type { LocalTranscriptionModelId, LocalSpeechModelId } from '@shared/ai/localVoice'
 import { type LocalVoiceModelId, type VoiceSessionSource, type VoiceSessionTrigger } from '@shared/ai/localVoice'
 import { SpeechInputKind, SpeechOutputKind, TranscriptionInputKind, TranscriptionOutputKind } from '@shared/ai/voice'
@@ -91,6 +93,9 @@ type Session = {
   selectedModel?: LocalVoiceModelId
   resolvedAdapter?: string
   terminalStatus?: 'completed' | 'failed' | 'aborted'
+  realtimeDeadline?: ReturnType<typeof setTimeout>
+  realtimeOpening?: boolean
+  closeRealtime?: () => Promise<void>
   cleanup?: Promise<void>
   textInput?: VoiceTextInput
   inputStream?: VoiceInputStream
@@ -122,6 +127,7 @@ export class VoiceSessionService extends BaseService {
   private active?: ActiveOperation
   private lease?: Session
   private sleepHold?: Disposable
+  private readonly cameraGrants = new WeakMap<WebContents, { frame: Electron.WebFrameMain; until: number }>()
   private powerEpoch = 0
   private revision = 0
   private voiceState: VoiceSessionState = { phase: 'idle', revision: 0 }
@@ -1213,6 +1219,7 @@ export class VoiceSessionService extends BaseService {
       return terminal ? session.cleanup.catch(() => this.closeSession(session, true)) : session.cleanup
     }
     session.closed = true
+    clearTimeout(session.realtimeDeadline)
     session.inputStream?.close()
     session.textInput?.close()
     session.stream?.close()
@@ -1225,6 +1232,9 @@ export class VoiceSessionService extends BaseService {
     const execution = session.execution
     const cleanup = (async () => {
       try {
+        const stopCall = session.closeRealtime
+        session.closeRealtime = undefined
+        if (stopCall) await stopCall().catch(() => logger.warn('Realtime call hangup was not confirmed'))
         if (execution) await execution.cancel()
         await Promise.allSettled(session.pending)
         for (const id of [...session.files.keys()]) {
@@ -1325,6 +1335,102 @@ export class VoiceSessionService extends BaseService {
     }
   }
 
+  async connectRealtime(owner: VoiceOwner, input: InputFor<'ai.voice.realtime.connect'>): Promise<string> {
+    this.contextWindow(owner)
+    const session = this.requireLeaseSession(owner, input.sessionId)
+    if (
+      session.kind !== 'recording' ||
+      session.phase !== 'recording' ||
+      session.realtimeOpening ||
+      session.closeRealtime
+    )
+      throw new VoiceRuntimeError('busy')
+    session.realtimeOpening = true
+    const connection = openRealtimeCall(input.providerId, input.model, input.sdp).then(async (call) => {
+      if (session.closed) {
+        await call.close()
+        throw new VoiceRuntimeError('aborted')
+      }
+      session.closeRealtime = call.close
+      session.realtimeDeadline = setTimeout(() => {
+        if (session.closed) return
+        this.sendCommand(session, 'stop')
+        void this.closeSession(session, true).catch(() => logger.warn('Realtime session cleanup failed'))
+      }, 300_000)
+      return call.answer
+    })
+    session.pending.add(connection)
+    try {
+      return await connection
+    } finally {
+      session.pending.delete(connection)
+      session.realtimeOpening = false
+    }
+  }
+
+  private contextWindow(owner: VoiceOwner) {
+    this.requireControlOwner(owner)
+    const window = application.get('WindowManager').getWindow(owner.windowId)
+    if (!window || !window.isFocused() || !isAppRendererUrl(window.webContents.getURL()))
+      throw new VoiceRuntimeError('forbidden_owner')
+    return window
+  }
+
+  /** A native, deny-by-default prompt admits a single video-only capture request for this frame. */
+  async confirmCameraSnapshot(owner: VoiceOwner): Promise<boolean> {
+    const window = this.contextWindow(owner)
+    const frame = window.webContents.mainFrame
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question',
+      message: t('nova_media.voice.allowCamera'),
+      buttons: [t('nova_media.voice.cancel'), t('nova_media.voice.camera')],
+      cancelId: 0,
+      defaultId: 0,
+      noLink: true
+    })
+    if (response !== 1 || window.isDestroyed() || frame !== window.webContents.mainFrame) return false
+    this.contextWindow(owner)
+    this.cameraGrants.set(window.webContents, { frame, until: Date.now() + 10000 })
+    return true
+  }
+
+  async captureScreenSnapshot(owner: VoiceOwner): Promise<Uint8Array<ArrayBuffer> | null> {
+    this.contextWindow(owner)
+    const overlay = application.get('ScreenshotOverlayService')
+    return new Promise<Uint8Array<ArrayBuffer> | null>((resolve, reject) => {
+      void overlay
+        .startCapture(owner.windowId, {
+          submit: async ({ pngBytes }) => {
+            if (owner.webContents.isDestroyed()) {
+              resolve(null)
+              return
+            }
+            const image = nativeImage.createFromBuffer(Buffer.from(pngBytes))
+            const { width, height } = image.getSize()
+            if (!width || !height) throw new VoiceRuntimeError('invalid_request')
+            const ratio = Math.min(1, 1280 / Math.max(width, height))
+            resolve(
+              Uint8Array.from(
+                image
+                  .resize({
+                    width: Math.max(1, Math.round(width * ratio)),
+                    height: Math.max(1, Math.round(height * ratio))
+                  })
+                  .toJPEG(80)
+              )
+            )
+          },
+          dispose: () => resolve(null)
+        })
+        .catch(reject)
+    })
+  }
+
+  private cameraGrantIsCurrent(contents: WebContents): boolean {
+    const grant = this.cameraGrants.get(contents)
+    return !!grant && !contents.isDestroyed() && grant.frame === contents.mainFrame && grant.until > Date.now()
+  }
+
   private installMicrophonePermissionHandlers(): void {
     const check = (
       webContents: WebContents | null,
@@ -1334,7 +1440,8 @@ export class VoiceSessionService extends BaseService {
     ) => {
       if (permission === 'media') {
         return (
-          details.mediaType === 'audio' &&
+          (details.mediaType === 'audio' ||
+            (details.mediaType === 'video' && !!webContents && this.cameraGrantIsCurrent(webContents))) &&
           this.canDiscoverMicrophones(webContents, permission, details.requestingUrl, details.isMainFrame)
         )
       }
@@ -1348,7 +1455,15 @@ export class VoiceSessionService extends BaseService {
     ) => {
       if (permission === 'media') {
         const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
-        callback(this.canUseMicrophone(webContents, permission, details.requestingUrl, details.isMainFrame, mediaTypes))
+        if (mediaTypes?.length === 1 && mediaTypes[0] === 'video') {
+          const permitted = this.cameraGrantIsCurrent(webContents)
+          this.cameraGrants.delete(webContents)
+          callback(permitted && this.isTrustedLiveAppMainFrame(webContents, details.requestingUrl, details.isMainFrame))
+        } else {
+          callback(
+            this.canUseMicrophone(webContents, permission, details.requestingUrl, details.isMainFrame, mediaTypes)
+          )
+        }
         return
       }
       callback(this.canUseNonMediaPermission(webContents, permission, details.requestingUrl, details.isMainFrame))

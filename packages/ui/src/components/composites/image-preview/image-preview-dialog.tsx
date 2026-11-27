@@ -135,19 +135,55 @@ export function ImagePreviewDialog({
         }}
         overlayClassName={cn('bg-black/70', overlayClassName)}
         showCloseButton={false}>
-        <div className="relative h-full w-full">
-          <DialogTitle className="sr-only">{mergedLabels.dialogTitle ?? mergedLabels.close}</DialogTitle>
-          <Button
-            aria-label={mergedLabels.close}
-            className="absolute top-[calc(1rem+var(--image-preview-titlebar-height,0px))] right-4 z-20 size-9 rounded-none bg-transparent p-0 text-white shadow-none transition-none hover:bg-transparent hover:text-white"
-            onClick={close}
-            size="icon"
-            type="button"
-            variant="ghost">
-            <X className="size-5" />
-          </Button>
+        <section className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
+          <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 pt-[var(--image-preview-titlebar-height,0px)]">
+            <DialogTitle className="min-w-0 flex-1 truncate py-3 text-sm font-semibold">
+              {mergedLabels.dialogTitle ?? mergedLabels.close}
+            </DialogTitle>
+            {hasMultipleItems && (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {currentIndex + 1} / {items.length}
+              </span>
+            )}
+            {hasMultipleItems && (
+              <Button
+                aria-label={mergedLabels.previous}
+                className="size-8 text-muted-foreground disabled:opacity-30"
+                disabled={currentIndex === 0}
+                onClick={showPrevious}
+                size="icon"
+                type="button"
+                variant="outline">
+                <ChevronLeft className="size-5" />
+              </Button>
+            )}
+            {hasMultipleItems && (
+              <Button
+                aria-label={mergedLabels.next}
+                className="size-8 text-muted-foreground disabled:opacity-30"
+                disabled={currentIndex === items.length - 1}
+                onClick={showNext}
+                size="icon"
+                type="button"
+                variant="outline">
+                <ChevronRight className="size-5" />
+              </Button>
+            )}
+            <Button
+              aria-label={mergedLabels.close}
+              className="size-8 shrink-0 text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={close}
+              size="icon"
+              type="button"
+              variant="ghost">
+              <X className="size-5" />
+            </Button>
+          </header>
           <div
-            className={cn('absolute inset-0 px-6 pt-14 pb-20 sm:px-20 sm:pt-16 sm:pb-24', contentClassName)}
+            className={cn(
+              'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 sm:p-8',
+              contentClassName
+            )}
             onClick={(event) => {
               if (event.target === event.currentTarget) close()
             }}>
@@ -161,31 +197,7 @@ export function ImagePreviewDialog({
               transformControls={transformControls}
             />
           </div>
-          {hasMultipleItems && (
-            <Button
-              aria-label={mergedLabels.previous}
-              className="absolute top-1/2 left-4 z-10 size-10 -translate-y-1/2 rounded-full border-border bg-popover text-popover-foreground shadow-md hover:bg-accent hover:text-accent-foreground disabled:opacity-30"
-              disabled={currentIndex === 0}
-              onClick={showPrevious}
-              size="icon"
-              type="button"
-              variant="outline">
-              <ChevronLeft className="size-5" />
-            </Button>
-          )}
-          {hasMultipleItems && (
-            <Button
-              aria-label={mergedLabels.next}
-              className="absolute top-1/2 right-4 z-10 size-10 -translate-y-1/2 rounded-full border-border bg-popover text-popover-foreground shadow-md hover:bg-accent hover:text-accent-foreground disabled:opacity-30"
-              disabled={currentIndex === items.length - 1}
-              onClick={showNext}
-              size="icon"
-              type="button"
-              variant="outline">
-              <ChevronRight className="size-5" />
-            </Button>
-          )}
-          <div className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 sm:bottom-8">
+          <footer className="flex shrink-0 items-center justify-center overflow-x-auto border-t border-border bg-card px-2 py-2">
             <ImagePreviewToolbar
               actions={toolbarActions}
               context={actionContext}
@@ -194,8 +206,8 @@ export function ImagePreviewDialog({
               onActionError={onActionError}
               transformControls={transformControls}
             />
-          </div>
-        </div>
+          </footer>
+        </section>
       </DialogContent>
     </Dialog>
   )

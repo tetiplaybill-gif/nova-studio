@@ -10,11 +10,18 @@ const inputGroup = 'settings.messages.input.title'
 const messagesGroup = 'settings.messages.title'
 
 export const entries: SettingsSearchEntry[] = [
+  { anchorId: 'workstation-motion', titleKey: 'settings.workstation.reduceMotion' },
   {
     anchorId: 'theme-mode',
     titleKey: 'settings.theme.title',
     groupKey: 'settings.theme.title',
     aliases: ['dark mode', '深色模式', '浅色模式', 'light mode']
+  },
+  {
+    anchorId: 'prism-tone',
+    titleKey: 'settings.workstation.prismTone',
+    groupKey: 'settings.theme.title',
+    aliases: ['warm', 'cool', 'obsidian', 'crystal', 'alabaster', '冷晶', '暖白', '黑曜', '暖炭']
   },
   {
     anchorId: 'theme-color-primary',

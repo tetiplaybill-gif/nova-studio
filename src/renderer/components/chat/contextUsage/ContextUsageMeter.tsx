@@ -1,5 +1,7 @@
 import { type ComponentPropsWithoutRef, type CSSProperties, type Ref } from 'react'
 
+import './prismVial.css'
+
 import { cn } from '@renderer/utils/style'
 
 import { getContextUsageColor, normalizeContextUsagePercentage } from './contextUsageColor'
@@ -35,11 +37,7 @@ export function ContextUsageMeter({
       aria-valuemax={100}
       aria-valuenow={normalizedPercentage}
       aria-busy={isBusy || undefined}
-      className={cn(
-        'relative inline-grid size-5 shrink-0 place-items-center rounded-full bg-[conic-gradient(var(--context-usage-color)_var(--context-usage-progress),var(--border-subtle)_0)]',
-        isBusy && 'animate-pulse',
-        className
-      )}
+      className={cn('prism-context-vial', className)}
       style={
         {
           ...style,
@@ -47,7 +45,9 @@ export function ContextUsageMeter({
           '--context-usage-progress': `${normalizedPercentage}%`
         } as CSSProperties
       }>
-      <span aria-hidden className="absolute inset-[2px] rounded-full bg-composer-surface" />
+      <span aria-hidden className="prism-context-glass">
+        <span className="prism-context-liquid" />
+      </span>
     </span>
   )
 }

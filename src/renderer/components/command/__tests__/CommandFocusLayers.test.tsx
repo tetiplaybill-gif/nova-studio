@@ -161,7 +161,7 @@ describe('command keyboard layers with real UI primitives', () => {
     expect(screen.getByLabelText('dialog actions')).toHaveTextContent('1')
     expect(pressShortcut(dialog, { key: '1', code: 'Digit1' })).toBe(true)
     expect(screen.getByLabelText('dialog navigation actions')).toHaveTextContent('1')
-    expect(pressShortcut(dialog, { key: 'f', code: 'KeyF', shiftKey: true })).toBe(true)
+    expect(pressShortcut(dialog, { key: 'k', code: 'KeyK' })).toBe(true)
     expect(screen.getByLabelText('allowed root actions')).toHaveTextContent('1')
     expect(pressShortcut(dialog, { key: 'p', code: 'KeyP' })).toBe(false)
     expect(screen.getByLabelText('blocked root actions')).toHaveTextContent('0')

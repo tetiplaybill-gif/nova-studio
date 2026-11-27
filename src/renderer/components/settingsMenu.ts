@@ -51,8 +51,9 @@ export interface SettingsMenuEntry {
   /** i18n key of the menu title — always searchable as the section baseline */
   titleKey: string
   icon: ReactNode
-  /** Group title key (`settings.menuGroups.*`); omitted for the ungrouped head section */
-  groupKey?: string
+  /** Searchable Control Center category. */
+  groupKey: string
+  builtinTool?: boolean
 }
 
 export const BUILTIN_TOOLS_GROUP_KEY = 'settings.menuGroups.builtinTools'
@@ -63,157 +64,72 @@ export const BUILTIN_TOOLS_GROUP_KEY = 'settings.menuGroups.builtinTools'
  * Adding a settings section requires registering it here, which also makes its
  * title searchable — the settings search baseline is structural, not manual.
  */
+function section(group: string, entries: [string, string, ReactNode, boolean?][]): SettingsMenuEntry[] {
+  return entries.map(([slug, titleKey, icon, builtinTool]) => ({
+    route: `/settings/${slug}`,
+    titleKey,
+    icon,
+    groupKey: `settings.menuGroups.${group}`,
+    builtinTool
+  }))
+}
+
 export const settingsMenu: readonly SettingsMenuEntry[] = [
-  { route: '/settings/profile', titleKey: 'settings.profile.title', icon: createElement(UserRound) },
-  { route: '/settings/provider', titleKey: 'settings.provider.title', icon: createElement(Cloud) },
-  { route: '/settings/model', titleKey: 'settings.model', icon: createElement(Package) },
-  {
-    route: '/settings/local-models',
-    titleKey: 'settings.dependencies.localModels.title',
-    icon: createElement(FileBox)
-  },
-  { route: '/settings/api-gateway', titleKey: 'apiGateway.title', icon: createElement(GatewayIcon) },
-  {
-    route: '/settings/mcp',
-    titleKey: 'agent.settings.toolsMcp.mcp.tab',
-    icon: createElement(McpLogo, { width: 16, height: 16, className: 'text-foreground' }),
-    groupKey: 'settings.menuGroups.capabilities'
-  },
-  {
-    route: '/settings/skills',
-    titleKey: 'settings.skills.title',
-    icon: createElement(ToolCase),
-    groupKey: 'settings.menuGroups.capabilities'
-  },
-  {
-    route: '/settings/prompts',
-    titleKey: 'settings.prompts.title',
-    icon: createElement(Zap),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/computer-use',
-    titleKey: 'settings.computerUse.title',
-    icon: createElement(MousePointer2),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/browser',
-    titleKey: 'settings.browser.title',
-    icon: createElement(Globe),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/websearch',
-    titleKey: 'settings.tool.websearch.title',
-    icon: createElement(Search),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/file-processing',
-    titleKey: 'settings.tool.file_processing.features.document_to_markdown.title',
-    icon: createElement(FileCode),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/ocr',
-    titleKey: 'settings.tool.file_processing.features.image_to_text.title',
-    icon: createElement(ScanText),
-    groupKey: BUILTIN_TOOLS_GROUP_KEY
-  },
-  {
-    route: '/settings/general',
-    titleKey: 'settings.general.common.title',
-    icon: createElement(Settings2),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/appearance',
-    titleKey: 'settings.appearance.title',
-    icon: createElement(Palette),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/notifications',
-    titleKey: 'settings.notification.title',
-    icon: createElement(Bell),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/voice',
-    titleKey: 'settings.voice.title',
-    icon: createElement(AudioLines),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/data',
-    titleKey: 'settings.data.title',
-    icon: createElement(HardDrive),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/archive',
-    titleKey: 'settings.data.trash.title',
-    icon: createElement(Archive),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/usage',
-    titleKey: 'settings.usage.title',
-    icon: createElement(Activity),
-    groupKey: 'settings.menuGroups.personal'
-  },
-  {
-    route: '/settings/channels',
-    titleKey: 'settings.channels.title',
-    icon: createElement(Radio),
-    groupKey: 'settings.menuGroups.automation'
-  },
-  // Device connections pair with Cherry Studio's own phone app, so NOVA Studio hides them.
-  ...(cherryServices.enabled
-    ? [
-        {
-          route: '/settings/device-connections',
-          titleKey: 'deviceConnections.title',
-          icon: createElement(MonitorSmartphone),
-          groupKey: 'settings.menuGroups.automation'
-        }
-      ]
-    : []),
-  {
-    route: '/settings/shortcut',
-    titleKey: 'settings.shortcuts.title',
-    icon: createElement(Command),
-    groupKey: 'settings.menuGroups.automation'
-  },
-  {
-    route: '/settings/quick-assistant',
-    titleKey: 'settings.quickAssistant.title',
-    icon: createElement(PictureInPicture2),
-    groupKey: 'settings.menuGroups.automation'
-  },
-  {
-    route: '/settings/selection-assistant',
-    titleKey: 'selection.name',
-    icon: createElement(TextCursorInput),
-    groupKey: 'settings.menuGroups.automation'
-  },
-  {
-    route: '/settings/screenshot',
-    titleKey: 'settings.screenshot.title',
-    icon: createElement(Crop),
-    groupKey: 'settings.menuGroups.automation'
-  },
-  {
-    route: '/settings/dependencies',
-    titleKey: 'settings.dependencies.title',
-    icon: createElement(Terminal),
-    groupKey: 'settings.menuGroups.system'
-  },
-  {
-    route: '/settings/about',
-    titleKey: 'settings.about.label',
-    icon: createElement(Info),
-    groupKey: 'settings.menuGroups.system'
-  }
+  ...section('routing', [
+    ['provider', 'settings.provider.title', createElement(Cloud)],
+    ['api-gateway', 'apiGateway.title', createElement(GatewayIcon)],
+    ['local-models', 'settings.dependencies.localModels.title', createElement(FileBox)],
+    ['channels', 'settings.channels.title', createElement(Radio)],
+    ['profile', 'settings.profile.title', createElement(UserRound)],
+    ...(cherryServices.enabled
+      ? [
+          ['device-connections', 'deviceConnections.title', createElement(MonitorSmartphone)] as [
+            string,
+            string,
+            ReactNode
+          ]
+        ]
+      : [])
+  ]),
+  ...section('defaults', [
+    ['model', 'settings.model', createElement(Package)],
+    ['voice', 'settings.voice.title', createElement(AudioLines)]
+  ]),
+  ...section('storage', [
+    ['data', 'settings.data.title', createElement(HardDrive)],
+    ['archive', 'settings.data.trash.title', createElement(Archive)]
+  ]),
+  ...section('compute', [
+    ['general', 'settings.general.common.title', createElement(Settings2)],
+    ['dependencies', 'settings.dependencies.title', createElement(Terminal)],
+    ['usage', 'settings.usage.title', createElement(Activity)],
+    ['about', 'settings.about.label', createElement(Info)]
+  ]),
+  ...section('extensions', [
+    [
+      'mcp',
+      'agent.settings.toolsMcp.mcp.tab',
+      createElement(McpLogo, { width: 16, height: 16, className: 'text-foreground' })
+    ],
+    ['skills', 'settings.skills.title', createElement(ToolCase)],
+    ['prompts', 'settings.prompts.title', createElement(Zap), true],
+    ['computer-use', 'settings.computerUse.title', createElement(MousePointer2), true],
+    ['browser', 'settings.browser.title', createElement(Globe), true],
+    ['websearch', 'settings.tool.websearch.title', createElement(Search), true],
+    [
+      'file-processing',
+      'settings.tool.file_processing.features.document_to_markdown.title',
+      createElement(FileCode),
+      true
+    ],
+    ['ocr', 'settings.tool.file_processing.features.image_to_text.title', createElement(ScanText), true]
+  ]),
+  ...section('appearance', [
+    ['appearance', 'settings.appearance.title', createElement(Palette)],
+    ['shortcut', 'settings.shortcuts.title', createElement(Command)],
+    ['notifications', 'settings.notification.title', createElement(Bell)],
+    ['quick-assistant', 'settings.quickAssistant.title', createElement(PictureInPicture2)],
+    ['selection-assistant', 'selection.name', createElement(TextCursorInput)],
+    ['screenshot', 'settings.screenshot.title', createElement(Crop)]
+  ])
 ]

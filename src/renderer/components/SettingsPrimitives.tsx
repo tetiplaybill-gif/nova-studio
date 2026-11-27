@@ -1,6 +1,9 @@
+import { ChevronDown } from 'lucide-react'
 import React from 'react'
 
-import { Divider as SettingDivider, HelpTooltip, PageHeader, ScrollArea } from '@cherrystudio/ui'
+import { Divider as SettingDivider, HelpTooltip, ScrollArea } from '@cherrystudio/ui'
+
+import '@renderer/assets/styles/controlDeck.css'
 import { cn } from '@renderer/utils/style'
 import type { ThemeMode } from '@shared/data/preference/preferenceTypes'
 
@@ -17,17 +20,13 @@ export const SettingsPageHeader = ({
   action?: React.ReactNode
   className?: string
 }) => (
-  <div className={cn('mb-4 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-3', className)}>
-    <div className="flex min-w-0 items-center gap-1.5">
-      <PageHeader
-        title={title}
-        className="m-0 min-w-0 shrink p-0"
-        titleClassName="flex items-center gap-2 text-[15px] leading-6 font-semibold"
-      />
+  <header className={cn('nova-control-panel-header', className)}>
+    <div data-panel-caption="">
+      <h2>{title}</h2>
       {help && <HelpTooltip content={help} />}
     </div>
-    {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
-  </div>
+    {action && <div data-panel-actions="">{action}</div>}
+  </header>
 )
 
 export const SettingContainer = ({
@@ -57,7 +56,9 @@ export const SettingsContentColumn = ({
     viewportProps={{ ...viewportProps, 'data-theme-mode': theme }}
     contentProps={{ ...contentProps, className: cn('p-6', contentProps?.className) }}
     {...rest}>
-    <div className={cn('mx-auto w-full max-w-5xl shrink-0', innerClassName)}>{children}</div>
+    <article data-control-sheet="" className={cn('mx-auto w-full max-w-5xl shrink-0', innerClassName)}>
+      {children}
+    </article>
   </ScrollArea>
 )
 
@@ -69,7 +70,9 @@ export const SettingsContentBody = ({
   ...rest
 }: React.ComponentPropsWithoutRef<'div'> & { innerClassName?: string }) => (
   <div className={cn('flex min-h-full w-full flex-col p-6', className)} {...rest}>
-    <div className={cn('mx-auto w-full max-w-5xl', innerClassName)}>{children}</div>
+    <article data-control-sheet="" className={cn('mx-auto w-full max-w-5xl', innerClassName)}>
+      {children}
+    </article>
   </div>
 )
 
@@ -92,9 +95,23 @@ export const SettingDescription = ({ className, ...props }: React.ComponentProps
   <div className={cn('mt-2.5 text-xs text-muted-foreground', className)} {...props} />
 )
 
-export const SettingRow = ({ className, ...props }: React.ComponentPropsWithoutRef<'div'>) => (
-  <div className={cn('flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-2', className)} {...props} />
-)
+export const SettingRow = ({
+  className,
+  label,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<'div'> & { label?: React.ReactNode }) => {
+  return label ? (
+    <div data-control-field="" className={className} {...props}>
+      <div data-field-label="">{label}</div>
+      <div data-field-control="">{children}</div>
+    </div>
+  ) : (
+    <div className={cn('flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-2', className)} {...props}>
+      {children}
+    </div>
+  )
+}
 
 export const SettingRowTitle = ({ className, ...props }: React.ComponentPropsWithoutRef<'div'>) => (
   <div
@@ -131,23 +148,29 @@ export const SettingTitleExternalLink = ({
 
 export const SettingGroup = ({
   className,
-  style,
   theme,
   variant = 'card',
+  heading,
+  children,
   ...props
-}: React.ComponentPropsWithoutRef<'div'> & { theme?: ThemeMode; variant?: 'card' | 'plain' }) => (
-  <div
-    data-theme-mode={theme}
-    style={{
-      backgroundColor: variant === 'card' ? 'var(--settings-group-background, var(--card))' : undefined,
-      ...style
-    }}
-    className={cn(
-      variant === 'card'
-        ? 'mt-4 rounded-xl border border-border bg-card p-4 first:mt-0'
-        : 'mt-2 border-t border-border-subtle pt-3 first:mt-0 first:border-t-0 first:pt-0',
-      className
+}: React.ComponentPropsWithoutRef<'div'> & {
+  theme?: ThemeMode
+  variant?: 'card' | 'plain'
+  heading?: React.ReactNode
+}) => (
+  <div data-control-group={variant} data-theme-mode={theme} className={className} {...props}>
+    {heading ? (
+      <details data-setting-fold="" open>
+        <summary>
+          <span data-fold-indicator="">
+            <ChevronDown aria-hidden="true" size={14} />
+          </span>
+          <div data-fold-title="">{heading}</div>
+        </summary>
+        <div data-control-fields="">{children}</div>
+      </details>
+    ) : (
+      <div data-control-fields="">{children}</div>
     )}
-    {...props}
-  />
+  </div>
 )

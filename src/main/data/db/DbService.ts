@@ -12,6 +12,10 @@ import { BaseService, ErrorHandling, Injectable, Priority, ServicePhase } from '
 import { Phase } from '@main/core/lifecycle'
 import { logFailure } from '@main/core/logger/logFailure'
 import { classifyDatabaseFailure } from '@main/data/failureFacts'
+import { setActiveCredentialKey } from '@main/services/credentialVault/codec'
+import { deviceVault } from '@main/services/credentialVault/device'
+import { enableVault, saveRecovery, verifiedDeviceKey, vaultId } from '@main/services/credentialVault/profile'
+import { unlockProfile } from '@main/services/credentialVault/recoverLockedProfile'
 
 import { applyMigrations } from './applyMigrations'
 import { checkpointTruncateAssert } from './restore/checkpoint'
@@ -145,10 +149,32 @@ export class DbService extends BaseService {
   /**
    * Lifecycle: Initialize database with WAL mode, run migrations and seeds
    */
-  protected onInit(): void {
+  protected async onInit(): Promise<void> {
     this.configurePragmas()
+    const id = vaultId(this.sqlite)
+    // Electron exposes DPAPI and Linux keyrings after the native ready event.
+    setActiveCredentialKey(id ? await unlockProfile(this.sqlite, deviceVault(), id) : undefined)
     this.migrateDb()
     new SeedRunner(this.db).runAll(seeders)
+  }
+
+  credentialVaultStatus() {
+    return { enabled: Boolean(vaultId(this.sqlite)), available: deviceVault().available() }
+  }
+
+  async protectCredentials(passphrase: string, file: string) {
+    const device = deviceVault()
+    const id = vaultId(this.sqlite)
+    if (id) {
+      await saveRecovery(device, verifiedDeviceKey(this.sqlite, device, id), passphrase, file)
+      return
+    }
+    await enableVault(this.sqlite, device, passphrase, file)
+    try {
+      this.sqlite.pragma('wal_checkpoint(TRUNCATE)')
+    } catch {
+      logger.warn('Credential vault checkpoint deferred')
+    }
   }
 
   /**

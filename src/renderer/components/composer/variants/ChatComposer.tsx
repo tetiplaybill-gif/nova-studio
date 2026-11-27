@@ -1818,7 +1818,20 @@ const ChatComposerInner = ({
 
   if (isMultiSelectMode) return null
 
-  const controlSlots = renderControls({
+  const modelSpeedControl = speedControlModel ? (
+    <ModelSpeedControl
+      model={speedControlModel}
+      reasoningEffort={reasoningEffort}
+      reasoningSummary={assistant?.settings.reasoning_summary}
+      serviceTier={serviceTier}
+      fastMode={fastMode}
+      onReasoningEffortChange={handleReasoningEffortChange}
+      onReasoningSummaryChange={handleReasoningSummaryChange}
+      onServiceTierChange={handleServiceTierChange}
+      onFastModeChange={setFastMode}
+    />
+  ) : null
+  const { renderModelBesideSend, ...controlSlots } = renderControls({
     assistantId: selectedAssistantId,
     assistantName,
     assistantEmoji: displayAssistant?.emoji,
@@ -1834,6 +1847,7 @@ const ChatComposerInner = ({
     selectModelLabel: runtimeModelPending ? t('common.loading') : t('button.select_model'),
     topBarPortalAvailable,
     topBarPortalIconOnly,
+    modelAccessory: externalContextControls ? modelSpeedControl : undefined,
     renderPersistentToolShortcuts,
     onAssistantChange: handleAssistantChange,
     onModelSelect: handleModelSelect,
@@ -1843,19 +1857,7 @@ const ChatComposerInner = ({
   })
   const sendAccessory: ComposerSurfaceProps['sendAccessory'] = (inputAdapter) => (
     <>
-      {speedControlModel ? (
-        <ModelSpeedControl
-          model={speedControlModel}
-          reasoningEffort={reasoningEffort}
-          reasoningSummary={assistant?.settings.reasoning_summary}
-          serviceTier={serviceTier}
-          fastMode={fastMode}
-          onReasoningEffortChange={handleReasoningEffortChange}
-          onReasoningSummaryChange={handleReasoningSummaryChange}
-          onServiceTierChange={handleServiceTierChange}
-          onFastModeChange={setFastMode}
-        />
-      ) : null}
+      {externalContextControls ? renderModelBesideSend?.(inputAdapter) : modelSpeedControl}
       <ChatComposerContextUsage usage={contextUsage} />
       <ComposerDictationButton inputAdapter={inputAdapter} />
     </>

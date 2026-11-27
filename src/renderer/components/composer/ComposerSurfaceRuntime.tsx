@@ -2438,6 +2438,7 @@ export default function ComposerSurfaceRuntime({
     <div
       id="inputbar"
       data-ui="chat.composer"
+      data-prism-composer={embedded ? undefined : ''}
       data-composer-inputbar=""
       data-voice-target-id={voiceTarget?.targetId}
       data-composer-presentation={isCompact ? 'compact' : 'regular'}

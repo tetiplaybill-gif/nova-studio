@@ -240,17 +240,17 @@ export class ScreenshotOverlayService extends BaseService {
   ): Promise<void> {
     // `capturing` carries the guard across the capture await, during which
     // `overlayWindowIds` is still empty and a second hotkey press would otherwise pass.
-    if (this.capturing || this.overlayWindowIds.length > 0) return
+    if (this.capturing || this.overlayWindowIds.length > 0) return consumer?.dispose()
     this.capturing = true
 
     try {
       const preferenceService = application.get('PreferenceService')
-      if (!preferenceService.get('feature.screenshot.enabled')) return
+      if (!preferenceService.get('feature.screenshot.enabled')) return consumer?.dispose()
 
       const status = getScreenCapturePermissionStatus()
       if (status !== 'authorized') {
         void this.guideToPermission(status)
-        return
+        return consumer?.dispose()
       }
 
       // Advance only once a session is definitely starting: bumping it above the guards

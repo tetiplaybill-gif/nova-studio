@@ -25,5 +25,6 @@ for (const [, mod] of Object.entries(globModules).sort(([a], [b]) => a.localeCom
 export const settingsSearchSections: SettingsSearchSection[] = settingsMenu.map((item) => ({
   route: item.route,
   sectionTitleKey: item.titleKey,
+  categoryKey: item.groupKey,
   entries: leavesByRoute.get(item.route) ?? []
 }))

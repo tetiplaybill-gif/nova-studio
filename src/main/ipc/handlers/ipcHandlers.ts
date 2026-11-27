@@ -44,6 +44,7 @@ import { screenshotHandlers } from './screenshot'
 import { screenshotChatHandlers } from './screenshotChat'
 import { selectionHandlers } from './selection'
 import { skillHandlers } from './skill'
+import { studioCanvasHandlers } from './studioCanvas'
 import { systemHandlers } from './system'
 import { tabHandlers } from './tab'
 import { toolResultHandlers } from './toolResult'
@@ -53,6 +54,7 @@ import { voiceHandlers } from './voice'
 import { webSearchHandlers } from './webSearch'
 import { webviewHandlers } from './webview'
 import { windowHandlers } from './window'
+import { workstationHandlers } from './workstation'
 
 /**
  * Global request handler map — exactly one handler per declared route, exhaustive
@@ -74,6 +76,8 @@ export const ipcHandlers: IpcHandlersFor<IpcRequestSchemas> = {
   ...browserHandlers,
   ...channelHandlers,
   ...cherryinHandlers,
+  ...studioCanvasHandlers,
+  ...workstationHandlers,
   ...novaHandlers,
   ...novaMediaHandlers,
   ...cherryCloudHandlers,

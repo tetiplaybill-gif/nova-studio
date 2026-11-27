@@ -32,7 +32,7 @@ describe('NOVA-only providers', () => {
   })
 
   it('is on in the shipped app (tests turn it off in tests/main.setup.ts)', () => {
-    const source = readFileSync(join(__dirname, '..', 'novaOnlyProviders.ts'), 'utf8')
+    const source = readFileSync(join(__dirname, '../../../shared/data/presets/nova.ts'), 'utf8')
     expect(source).toContain('export const novaOnlyProviders = { enabled: true }')
   })
 

@@ -51,6 +51,13 @@ exports.installComputerUseRuntime = installComputerUseRuntime
 
 exports.default = async function (context) {
   installComputerUseRuntime(context)
+  if (context.electronPlatformName === 'darwin') {
+    const root = path.join(
+      context.packager.getResourcesDir(context.appOutDir),
+      'app.asar.unpacked/node_modules/node-pty'
+    )
+    require('./pty-helper.cjs').prepareDarwinHelper(root, context.arch === Arch.arm64 ? 'arm64' : 'x64')
+  }
   const platform = context.packager.platform.name
   if (platform === 'windows') {
     fs.rmSync(path.join(context.appOutDir, 'LICENSE.electron.txt'), { force: true })

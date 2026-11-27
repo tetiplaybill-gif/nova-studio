@@ -5,12 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Popover, PopoverContent, PopoverTrigger, ScrollArea, Tooltip } from '@cherrystudio/ui'
 import { usePersistCache } from '@renderer/data/hooks/useCache'
 
-import {
-  AGENT_DETAILS_INSET,
-  AGENT_DETAILS_WIDTH,
-  type AgentDetailsMode,
-  resolveAgentDetailsMode
-} from './agentSessionDetailsLayout'
+import { AGENT_DETAILS_WIDTH, type AgentDetailsMode, resolveAgentDetailsMode } from './agentSessionDetailsLayout'
 import { AgentSessionDetailsContext, useAgentSessionDetails } from './useAgentSessionDetails'
 
 export function AgentSessionDetailsProvider({
@@ -127,7 +122,8 @@ export function AgentSessionDetailsToggle({ children }: { children: ReactNode })
           sideOffset={8}
           collisionPadding={12}
           aria-label={label}
-          className="w-70 max-w-[calc(100vw_-_24px)] overflow-hidden rounded-xl p-0"
+          className="max-w-[calc(100vw_-_28px)] overflow-hidden rounded-xl p-0"
+          style={{ width: AGENT_DETAILS_WIDTH }}
           onCloseAutoFocus={(event) => {
             if (state.suppressCloseFocusRef.current || !state.available || !state.triggerRef.current?.isConnected)
               event.preventDefault()
@@ -170,15 +166,13 @@ export function AgentSessionDetailsLayout({ children, details }: { children: Rea
   const visible = state.available && state.mode === 'inline' && state.inlineOpen
   return (
     <div ref={containerRef} data-agent-details-layout className="relative flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ marginRight: visible ? AGENT_DETAILS_INSET : 0 }}>
-        {children}
-      </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {visible && (
         <aside
           ref={cardRef}
           aria-label={t('agent.right_pane.tabs.details')}
           data-agent-details-inline
-          className="absolute top-3 right-3 grid max-h-[calc(100%_-_24px)] min-h-0 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border border-border-subtle bg-card"
+          className="absolute top-2.5 right-3.5 z-20 grid max-h-[calc(100%_-_120px)] min-h-0 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border border-border-subtle bg-card shadow-md"
           style={{ width: AGENT_DETAILS_WIDTH }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -190,6 +184,9 @@ export function AgentSessionDetailsLayout({ children, details }: { children: Rea
             className="min-h-0"
             viewportProps={{ className: 'overflow-x-hidden' }}
             contentProps={{ className: 'py-1' }}>
+            <div className="px-3 py-1.5 text-sm font-medium text-muted-foreground">
+              {t('nova_ui.conversation.overview')}
+            </div>
             {details}
           </ScrollArea>
         </aside>

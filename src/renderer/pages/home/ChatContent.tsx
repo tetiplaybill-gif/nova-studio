@@ -233,14 +233,9 @@ const ChatContentInner: FC<InnerProps> = ({
     uiMessages
   ])
 
-  const isEmptyConversation = !isHistoryLoading && runtime.messages.length === 0
+  const isEmptyConversation = !isHistoryLoading && !isHistoryStale && !hasOlder && runtime.messages.length === 0
   const main = (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {isEmptyConversation && (
-        <div className="pointer-events-none absolute inset-0 z-10">
-          <ConversationGreeting avatar={assistant?.emoji} title={t('chat.home.welcome_title')} />
-        </div>
-      )}
       <ChatMain
         key={topic.id}
         topic={topic}
@@ -260,7 +255,7 @@ const ChatContentInner: FC<InnerProps> = ({
       />
     </div>
   )
-  const composer = runtime.shouldRenderHomeComposer ? (
+  const composer = isEmptyConversation ? (
     <ChatComposerSlot
       placement="home"
       topic={topic}
@@ -268,6 +263,7 @@ const ChatContentInner: FC<InnerProps> = ({
       onSend={runtime.sendMessage}
       chatTarget={runtime.composerChatTarget}
       onNewTopic={onNewTopic}
+      onCreateEmptyTopic={onCreateEmptyTopic}
       composerContext={runtime.composerContext}
       assistantContext={assistantContext}
       providers={providers}
@@ -289,14 +285,29 @@ const ChatContentInner: FC<InnerProps> = ({
       onConversationControlsChange={handleConversationControlsChange}
     />
   )
-  const placement = runtime.shouldRenderHomeComposer ? 'home' : 'docked'
+  const placement = isEmptyConversation ? 'home' : 'docked'
 
   return (
     <ChatWriteProvider value={runtime.chatWriteActions}>
       <SiblingsProvider value={siblingsContextValue}>
         <RefreshProvider value={refresh}>
           <MessageEditingProvider>
-            <ConversationStageCenter placement={placement} main={main} composer={composer} />
+            <ConversationStageCenter
+              placement={placement}
+              main={main}
+              composer={
+                <>
+                  {isEmptyConversation && (
+                    <ConversationGreeting
+                      avatar={assistant?.emoji}
+                      name={assistant?.name}
+                      title={t('chat.home.welcome_title')}
+                    />
+                  )}
+                  {composer}
+                </>
+              }
+            />
           </MessageEditingProvider>
         </RefreshProvider>
       </SiblingsProvider>

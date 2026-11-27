@@ -16,7 +16,7 @@ async function serveHistory(app: ElectronApplication, releases: ReleaseNotesEntr
   await app.evaluate(({ net }, entries) => {
     const fetch = net.fetch.bind(net)
     net.fetch = async (input, options) => {
-      if (String(input) === 'https://releases.cherry-ai.com/release-history.json') {
+      if (String(input) === 'https://cdkai.cc/downloads/nova-studio/release-history.json') {
         if (entries === null) throw new Error('History unavailable for test')
         return new Response(JSON.stringify(entries), { headers: { 'content-type': 'application/json' } })
       }
@@ -38,7 +38,9 @@ async function saveWindowScreenshot(app: ElectronApplication, page: Page, filena
     )
   })
   const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.getTitle() === 'Cherry Studio')!
+    const window = BrowserWindow.getAllWindows().find((candidate) =>
+      candidate.webContents.getURL().includes('/windows/main/')
+    )!
     return (await window.webContents.capturePage()).toPNG().toString('base64')
   })
   await writeFile(filename, Buffer.from(png, 'base64'))
@@ -91,7 +93,9 @@ test('shows a collapsed version timeline for the upgrade range in About and the 
   }
   await electronApp.evaluate(
     ({ BrowserWindow }, { channel, info }) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => candidate.getTitle() === 'Cherry Studio')!
+      const window = BrowserWindow.getAllWindows().find((candidate) =>
+        candidate.webContents.getURL().includes('/windows/main/')
+      )!
       window.webContents.send(channel, 'app.updater.available', info)
       window.webContents.send(channel, 'app.updater.downloaded', info)
     },
@@ -195,7 +199,9 @@ test('shows a collapsed version timeline for the upgrade range in About and the 
   await expect(mainWindow.getByRole('dialog').getByText('中间版本功能')).toBeVisible()
 
   await electronApp.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.getTitle() === 'Cherry Studio')!
+    const window = BrowserWindow.getAllWindows().find((candidate) =>
+      candidate.webContents.getURL().includes('/windows/main/')
+    )!
     window.setSize(1000, 900)
     window.webContents.setZoomFactor(2)
   })

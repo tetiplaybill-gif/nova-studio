@@ -724,6 +724,11 @@ export interface PreferenceSchemas {
     'ui.theme_user.font_family': string
     // redux/settings/windowStyle
     'ui.window_style': PreferenceTypes.WindowStyle
+    'workstation.lod_percent': number
+    'workstation.model_defaults': Record<string, string>
+    'workstation.prism_tone': 'cool' | 'warm'
+    'workstation.reduce_motion': boolean
+    'workstation.render_workers': number
   }
 }
 
@@ -1010,7 +1015,7 @@ export const DefaultPreferences: PreferenceSchemas = {
     'shortcut.agent.workspace.open': { binding: ['CommandOrControl', 'O'], enabled: true },
     'shortcut.app.fullscreen.exit': { binding: ['Escape'], enabled: true },
     'shortcut.app.print': { binding: ['CommandOrControl', 'P'], enabled: true },
-    'shortcut.app.search': { binding: ['CommandOrControl', 'Shift', 'F'], enabled: true },
+    'shortcut.app.search': { binding: ['CommandOrControl', 'K'], enabled: true },
     'shortcut.app.settings.open': { binding: ['CommandOrControl', ','], enabled: true },
     'shortcut.app.sidebar.open_1': { binding: ['CommandOrControl', '1'], enabled: true },
     'shortcut.app.sidebar.open_2': { binding: ['CommandOrControl', '2'], enabled: true },
@@ -1029,7 +1034,7 @@ export const DefaultPreferences: PreferenceSchemas = {
     'shortcut.app.zoom.reset': { binding: ['CommandOrControl', '0'], enabled: true },
     'shortcut.assistant.next': { binding: ['CommandOrControl', 'Alt', 'Right'], enabled: true },
     'shortcut.assistant.prev': { binding: ['CommandOrControl', 'Alt', 'Left'], enabled: true },
-    'shortcut.chat.context.toggle_new': { binding: ['CommandOrControl', 'K'], enabled: true },
+    'shortcut.chat.context.toggle_new': { binding: ['CommandOrControl', 'Shift', 'K'], enabled: true },
     'shortcut.chat.input.focus': { binding: ['CommandOrControl', 'I'], enabled: true },
     'shortcut.chat.message.copy_last': { binding: ['CommandOrControl', 'Shift', 'C'], enabled: false },
     'shortcut.chat.message.edit_last_user': { binding: ['CommandOrControl', 'Shift', 'E'], enabled: false },
@@ -1062,18 +1067,23 @@ export const DefaultPreferences: PreferenceSchemas = {
     'topic.naming_prompt': '',
     'topic.tab.display_mode': 'assistant',
     'topic.tab.position': 'left',
-    'topic.tab.show': true,
+    'topic.tab.show': false,
     'ui.custom_css': '',
     'ui.launchpad.app_order': [],
     'ui.marketplace.skill_sources': [],
     'ui.navbar.position': 'top',
     'ui.sidebar.favorites': [{ id: 'agents', type: 'app' }, { id: 'assistants', type: 'app' }, { id: 'translate', type: 'app' }, { id: 'paintings', type: 'app' }, { id: 'knowledge', type: 'app' }],
     'ui.sidebar_shortcut': [{ id: 'sidebar-shortcut:core.app:agents', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'agents' } }, type: 'shortcut' }, { id: 'sidebar-shortcut:core.app:assistants', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'assistants' } }, type: 'shortcut' }, { id: 'sidebar-shortcut:core.app:scheduled_tasks', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'scheduled_tasks' } }, type: 'shortcut' }, { id: 'sidebar-shortcut:core.app:translate', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'translate' } }, type: 'shortcut' }, { id: 'sidebar-shortcut:core.app:paintings', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'paintings' } }, type: 'shortcut' }, { id: 'sidebar-shortcut:core.app:knowledge', target: { kind: 'resource', locator: { providerId: 'core.app', resourceId: 'knowledge' } }, type: 'shortcut' }],
-    'ui.theme_mode': PreferenceTypes.ThemeMode.system,
+    'ui.theme_mode': PreferenceTypes.ThemeMode.dark,
     'ui.theme_user.code_font_family': '',
-    'ui.theme_user.color_primary': '#ff6a2b',
+    'ui.theme_user.color_primary': '#657ac2',
     'ui.theme_user.font_family': '',
-    'ui.window_style': 'transparent'
+    'ui.window_style': 'transparent',
+    'workstation.lod_percent': 30,
+    'workstation.model_defaults': {},
+    'workstation.prism_tone': 'cool',
+    'workstation.reduce_motion': false,
+    'workstation.render_workers': 2
   }
 }
 

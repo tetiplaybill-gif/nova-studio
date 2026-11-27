@@ -91,11 +91,12 @@ const YuqueSettings: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.yuque.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.yuque.title')}</SettingTitle>}>
       <SettingDivider />
-      <SettingRow id="setting-data-yuque-repo-url" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.yuque.repo_url')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-yuque-repo-url"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.yuque.repo_url')}</SettingRowTitle>}>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <Input
             type="text"
@@ -106,18 +107,22 @@ const YuqueSettings: FC = () => {
         </RowFlex>
       </SettingRow>
       <SettingDivider />
-      <SettingRow id="setting-data-yuque-token" className="scroll-mt-6">
-        <SettingRowTitle>
-          {t('settings.data.yuque.token')}
-          <HelpTooltip
-            content={t('settings.data.yuque.help')}
-            placement="left"
-            iconProps={{
-              className: 'text-text-2 cursor-pointer'
-            }}
-            onClick={handleYuqueHelpClick}
-          />
-        </SettingRowTitle>
+      <SettingRow
+        id="setting-data-yuque-token"
+        className="scroll-mt-6"
+        label={
+          <SettingRowTitle>
+            {t('settings.data.yuque.token')}
+            <HelpTooltip
+              content={t('settings.data.yuque.help')}
+              placement="left"
+              iconProps={{
+                className: 'text-text-2 cursor-pointer'
+              }}
+              onClick={handleYuqueHelpClick}
+            />
+          </SettingRowTitle>
+        }>
         <RowFlex className={`${settingsControlClasses.text} items-center gap-2`}>
           <RowFlex className="w-full min-w-0 items-center gap-2">
             <Input

@@ -12,7 +12,7 @@ import { assistantTable } from '@data/db/schemas/assistant'
 import { chatMessageFileRefTable } from '@data/db/schemas/fileRelations'
 import { messageTable } from '@data/db/schemas/message'
 import { pinTable } from '@data/db/schemas/pin'
-import { topicTable } from '@data/db/schemas/topic'
+import { topicFolderTable, topicTable } from '@data/db/schemas/topic'
 import type { DbOrTx } from '@data/db/types'
 import { loggerService } from '@logger'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
@@ -25,8 +25,10 @@ import type {
   LatestTopicQuery,
   ListTopicsQuery,
   MoveTopicDto,
+  MoveTopicsToFolderDto,
   ReusableTopicPlaceholderResponse,
   ReuseOrCreateTopicDto,
+  TopicFolder,
   UpdateTopicDto
 } from '@shared/data/api/schemas/topics'
 import type { CursorPaginationResponse, DataApiDataChangeEffect } from '@shared/data/api/types'
@@ -288,6 +290,7 @@ export class TopicService {
   }
 
   private createTx(tx: DbOrTx, dto: CreateTopicDto): TopicRow {
+    if (dto.folderId) this.assertFolderTx(tx, dto.folderId)
     const createdAt = Date.now()
     const topicRow = insertWithOrderKey(
       tx,
@@ -295,6 +298,7 @@ export class TopicService {
       {
         name: dto.name,
         assistantId: dto.assistantId,
+        folderId: dto.folderId,
         activeNodeId: null,
         lastActivityAt: createdAt,
         createdAt,
@@ -463,6 +467,75 @@ export class TopicService {
     return topic
   }
 
+  listFolders(): TopicFolder[] {
+    return application
+      .get('DbService')
+      .getDb()
+      .select({
+        id: topicFolderTable.id,
+        name: topicFolderTable.name
+      })
+      .from(topicFolderTable)
+      .orderBy(asc(topicFolderTable.name), asc(topicFolderTable.id))
+      .all()
+  }
+
+  saveFolder(name: string, id?: string): TopicFolder {
+    const folder = application.get('DbService').withWriteTx((tx) => {
+      const existing = tx
+        .select({ id: topicFolderTable.id })
+        .from(topicFolderTable)
+        .where(eq(topicFolderTable.name, name))
+        .get()
+      if (existing && existing.id !== id)
+        throw DataApiErrorFactory.conflict('Folder name already exists', 'TopicFolder')
+      const row = id
+        ? tx.update(topicFolderTable).set({ name }).where(eq(topicFolderTable.id, id)).returning().get()
+        : tx.insert(topicFolderTable).values({ name }).returning().get()
+      if (!row) throw DataApiErrorFactory.notFound('TopicFolder', id)
+      return { id: row.id, name: row.name }
+    })
+    notifyDataApiDataChange([{ endpoint: '/topic-folders', kind: id ? 'projection' : 'membership' }])
+    return folder
+  }
+
+  removeFolder(id: string): void {
+    const topicIds = application.get('DbService').withWriteTx((tx) => {
+      const topics = tx
+        .update(topicTable)
+        .set({ folderId: null })
+        .where(eq(topicTable.folderId, id))
+        .returning({ id: topicTable.id })
+        .all()
+      const removed = tx.delete(topicFolderTable).where(eq(topicFolderTable.id, id)).run()
+      if (!removed.changes) throw DataApiErrorFactory.notFound('TopicFolder', id)
+      return topics.map((topic) => topic.id)
+    })
+    notifyDataApiDataChange([{ endpoint: '/topic-folders', kind: 'membership' }])
+    this.notifyReadModelChange(topicIds, 'projection')
+  }
+
+  moveToFolder({ topicIds, folderId }: MoveTopicsToFolderDto): { movedIds: string[] } {
+    const movedIds = application.get('DbService').withWriteTx((tx) => {
+      if (folderId) this.assertFolderTx(tx, folderId)
+      return tx
+        .update(topicTable)
+        .set({ folderId })
+        .where(and(inArray(topicTable.id, [...new Set(topicIds)]), isNull(topicTable.deletedAt)))
+        .returning({ id: topicTable.id })
+        .all()
+        .map((topic) => topic.id)
+    })
+    this.notifyReadModelChange(movedIds, 'projection')
+    return { movedIds }
+  }
+
+  private assertFolderTx(tx: DbOrTx, id: string) {
+    if (!tx.select({ id: topicFolderTable.id }).from(topicFolderTable).where(eq(topicFolderTable.id, id)).get()) {
+      throw DataApiErrorFactory.notFound('TopicFolder', id)
+    }
+  }
+
   /** Move an active topic to the Recycle Bin by default; permanently remove only a topic already there. */
   delete(id: string, options: { permanent?: boolean } = {}): void {
     const dbService = application.get('DbService')
@@ -479,17 +552,18 @@ export class TopicService {
 
   deleteByIds(
     ids: string[],
-    options: { permanent?: boolean; targetState?: 'active' | 'trashed' } = {}
+    options: { permanent?: boolean; targetState?: 'active' | 'trashed'; skipUnavailable?: boolean } = {}
   ): DeleteTopicsResult {
     const dbService = application.get('DbService')
     const deletedIds = dbService.withWriteTx((tx) =>
       options.permanent === true
         ? this.purgeManyByIdsTx(tx, ids, {
-            requireAll: true,
+            requireAll: !options.skipUnavailable,
             targetState: options.targetState,
-            ...(options.targetState === 'active' ? { protectPinned: true } : {})
+            protectPinned: options.targetState === 'active',
+            skipPinned: options.skipUnavailable
           })
-        : this.trashManyByIdsTx(tx, ids, { requireAll: true })
+        : this.trashManyByIdsTx(tx, ids, { requireAll: !options.skipUnavailable })
     )
     this.notifyReadModelChange(deletedIds, 'membership', { deleted: true })
     if (deletedIds.length > 0) pinService.notifyPurged()
@@ -539,11 +613,23 @@ export class TopicService {
   private purgeManyByIdsTx(
     tx: DbOrTx,
     ids: string[],
-    options: { requireAll?: boolean; targetState?: 'active' | 'trashed'; protectPinned?: boolean } = {}
+    options: {
+      requireAll?: boolean
+      targetState?: 'active' | 'trashed'
+      protectPinned?: boolean
+      skipPinned?: boolean
+    } = {}
   ): string[] {
     const uniqueIds = Array.from(new Set(ids))
     if (uniqueIds.length === 0) return []
 
+    const unpinned =
+      options.protectPinned && options.skipPinned
+        ? notInArray(
+            topicTable.id,
+            tx.select({ id: pinTable.entityId }).from(pinTable).where(eq(pinTable.entityType, 'topic'))
+          )
+        : undefined
     const deletedIds: string[] = []
     for (let i = 0; i < uniqueIds.length; i += SQLITE_INARRAY_CHUNK) {
       const rows = tx
@@ -552,6 +638,7 @@ export class TopicService {
         .where(
           and(
             inArray(topicTable.id, uniqueIds.slice(i, i + SQLITE_INARRAY_CHUNK)),
+            unpinned,
             options.targetState === 'active' ? isNull(topicTable.deletedAt) : isNotNull(topicTable.deletedAt)
           )
         )
@@ -566,7 +653,7 @@ export class TopicService {
     }
     if (deletedIds.length === 0) return []
 
-    if (options.protectPinned) {
+    if (options.protectPinned && !options.skipPinned) {
       const pinnedIds: string[] = []
       for (let i = 0; i < deletedIds.length; i += SQLITE_INARRAY_CHUNK) {
         const rows = tx

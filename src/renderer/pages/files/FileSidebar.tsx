@@ -65,7 +65,8 @@ export function FileSidebar({
   return (
     <aside
       data-ui="files.navigation"
-      className="flex w-(--settings-width) min-w-(--settings-width) shrink-0 flex-col border-r-[0.5px] border-border select-none">
+      aria-label={t('files.title')}
+      className="flex h-full min-w-0 flex-col border-e border-border select-none">
       <PageHeader title={t('files.title')} />
       <ScrollArea className="min-h-0 flex-1">
         <MenuList className="gap-0.5 px-2.5 pb-2.5">

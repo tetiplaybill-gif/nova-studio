@@ -62,6 +62,8 @@ import type { FailureFacts } from '@shared/types/errorReporting'
 import { AbsoluteFilePathSchema } from '@shared/types/file'
 import { hasReportingOwner, markReportingHandled } from '@shared/utils/errorReporting'
 
+import { deviceVault } from './credentialVault/device'
+import { verifiedDeviceKey, vaultId, verifyCredentialRecords } from './credentialVault/profile'
 import type S3Storage from './S3Storage'
 import type WebDav from './WebDav'
 
@@ -1102,6 +1104,8 @@ class BackupManager {
       if (integrity !== 'ok') {
         throw new Error(`Backup SQLite integrity check failed: ${integrity}`)
       }
+      const credentialKeyId = vaultId(sqlite)
+      if (credentialKeyId) verifyCredentialRecords(sqlite, verifiedDeviceKey(sqlite, deviceVault(), credentialKeyId))
       chain = readAppliedChain(sqlite)
       if (chain.length === 0) {
         throw new Error('Backup SQLite migration chain is empty')

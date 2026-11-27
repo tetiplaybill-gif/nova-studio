@@ -36,21 +36,24 @@ const ExportMenuOptions: FC = () => {
   }
 
   return (
-    <SettingGroup theme={theme}>
-      <SettingTitle>{t('settings.data.export_menu.title')}</SettingTitle>
+    <SettingGroup theme={theme} heading={<SettingTitle>{t('settings.data.export_menu.title')}</SettingTitle>}>
       <SettingDivider />
 
       <SettingSubtitle className="py-3">{t('settings.data.export_menu.categories.file')}</SettingSubtitle>
       <SettingDivider />
 
-      <SettingRow id="setting-data-export-image" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.export_menu.image')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-export-image"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.export_menu.image')}</SettingRowTitle>}>
         <Switch checked={exportMenuOptions.image} onCheckedChange={(checked) => handleToggleOption('image', checked)} />
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow id="setting-data-export-markdown" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.export_menu.markdown')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-export-markdown"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.export_menu.markdown')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.markdown}
           onCheckedChange={(checked) => handleToggleOption('markdown', checked)}
@@ -58,8 +61,7 @@ const ExportMenuOptions: FC = () => {
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.markdown_reason')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.markdown_reason')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.markdown_reason}
           onCheckedChange={(checked) => handleToggleOption('markdown_reason', checked)}
@@ -67,8 +69,10 @@ const ExportMenuOptions: FC = () => {
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow id="setting-data-export-docx" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.export_menu.docx')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-export-docx"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.export_menu.docx')}</SettingRowTitle>}>
         <Switch checked={exportMenuOptions.docx} onCheckedChange={(checked) => handleToggleOption('docx', checked)} />
       </SettingRow>
       <SettingDivider />
@@ -76,8 +80,7 @@ const ExportMenuOptions: FC = () => {
       <SettingSubtitle className="py-3">{t('settings.data.export_menu.categories.apps')}</SettingSubtitle>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.notion')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.notion')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.notion}
           onCheckedChange={(checked) => handleToggleOption('notion', checked)}
@@ -85,14 +88,12 @@ const ExportMenuOptions: FC = () => {
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.yuque')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.yuque')}</SettingRowTitle>}>
         <Switch checked={exportMenuOptions.yuque} onCheckedChange={(checked) => handleToggleOption('yuque', checked)} />
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.obsidian')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.obsidian')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.obsidian}
           onCheckedChange={(checked) => handleToggleOption('obsidian', checked)}
@@ -100,8 +101,7 @@ const ExportMenuOptions: FC = () => {
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.joplin')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.joplin')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.joplin}
           onCheckedChange={(checked) => handleToggleOption('joplin', checked)}
@@ -109,8 +109,7 @@ const ExportMenuOptions: FC = () => {
       </SettingRow>
       <SettingDivider />
 
-      <SettingRow>
-        <SettingRowTitle>{t('settings.data.export_menu.siyuan')}</SettingRowTitle>
+      <SettingRow label={<SettingRowTitle>{t('settings.data.export_menu.siyuan')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.siyuan}
           onCheckedChange={(checked) => handleToggleOption('siyuan', checked)}
@@ -121,8 +120,10 @@ const ExportMenuOptions: FC = () => {
       <SettingSubtitle className="py-3">{t('settings.data.export_menu.categories.copy')}</SettingSubtitle>
       <SettingDivider />
 
-      <SettingRow id="setting-data-export-plain-text" className="scroll-mt-6">
-        <SettingRowTitle>{t('settings.data.export_menu.plain_text')}</SettingRowTitle>
+      <SettingRow
+        id="setting-data-export-plain-text"
+        className="scroll-mt-6"
+        label={<SettingRowTitle>{t('settings.data.export_menu.plain_text')}</SettingRowTitle>}>
         <Switch
           checked={exportMenuOptions.plain_text}
           onCheckedChange={(checked) => handleToggleOption('plain_text', checked)}

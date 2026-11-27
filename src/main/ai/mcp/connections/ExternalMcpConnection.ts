@@ -33,6 +33,7 @@ import {
 import { McpOAuthClientProvider } from '../oauth/provider'
 import { oauthServerUrlHash } from '../oauth/storage'
 import { getBuiltinAutoInstallEnv } from '../servers/factory'
+import { isolatedStdioLaunch, stdioHostMode } from '../stdioHost'
 import { ClientMcpConnection } from './ClientMcpConnection'
 import type { McpConnection, McpConnectionEvents } from './McpConnection'
 
@@ -213,6 +214,14 @@ export async function createExternalMcpConnection({
       throw new McpConfigurationError('Either baseUrl or command must be provided')
     }
 
+    const hostMode = stdioHostMode(server)
+    if (hostMode === 'unavailable')
+      throw new McpConfigurationError('No verified isolated MCP host on this device. This process cannot be started.')
+    if (hostMode === 'isolated') {
+      const transport = new StdioClientTransport(isolatedStdioLaunch(server))
+      transport.stderr?.on('data', (data) => log.stdio(data.toString().trim()))
+      return transport
+    }
     const { launch, loginShellEnv, serverEnv } = await resolveStdioLaunch({
       server,
       args,
@@ -232,7 +241,13 @@ export async function createExternalMcpConnection({
       stderr: 'pipe',
       ...(server.dxtPath ? { cwd: server.dxtPath } : {})
     }
-    const transport = new StdioClientTransport(parameters)
+    const transport = new (class extends StdioClientTransport {
+      override async start() {
+        if (stdioHostMode(server) !== 'trusted')
+          throw new McpConfigurationError('Local MCP process permission has expired')
+        return super.start()
+      }
+    })(parameters)
     transport.stderr?.on('data', (data) => log.stdio(data.toString().trim()))
     return transport
   }

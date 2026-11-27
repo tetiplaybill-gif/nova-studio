@@ -1,3 +1,4 @@
+import '@renderer/assets/styles/utilityWorkbench.css'
 import Droplet from 'lucide-react/dist/esm/icons/droplet'
 import Minus from 'lucide-react/dist/esm/icons/minus'
 import Pin from 'lucide-react/dist/esm/icons/pin'
@@ -65,7 +66,7 @@ const SelectionActionContent: FC<{ action: SelectionActionSession }> = ({ action
   }
 
   const shouldCloseWhenBlur = useRef(false)
-  const contentElementRef = useRef<HTMLDivElement>(null)
+  const contentElementRef = useRef<HTMLElement>(null)
   const isAutoScrollEnabled = useRef(true)
   const lastScrollHeight = useRef(0)
 
@@ -215,9 +216,9 @@ const SelectionActionContent: FC<{ action: SelectionActionSession }> = ({ action
       data-ui="selection.action"
       className="relative m-0.5 flex h-[calc(100%-6px)] w-[calc(100%-6px)] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-[0_0_2px_var(--border)]"
       style={{ opacity: opacity / 100 }}>
-      <div
+      <header
         className={cn(
-          'flex h-8 flex-row items-center px-2 transition-colors duration-300 [-webkit-app-region:drag]',
+          'prism-utility-caption flex h-8 flex-row items-center px-2 transition-colors duration-300 [-webkit-app-region:drag]',
           isWindowFocus ? 'bg-muted' : 'bg-secondary'
         )}
         style={isMac ? { paddingLeft: '78px' } : {}}>
@@ -267,39 +268,40 @@ const SelectionActionContent: FC<{ action: SelectionActionSession }> = ({ action
           )}
           {!isMac && (
             <>
-              <WindowButton onClick={handleMinimize}>
+              <WindowButton aria-label={t('common.minimize')} onClick={handleMinimize}>
                 <Minus className="size-3.5" />
               </WindowButton>
-              <WindowButton onClick={handleClose} className="hover:bg-destructive hover:text-destructive-foreground">
+              <WindowButton
+                aria-label={t('common.close')}
+                onClick={handleClose}
+                className="hover:bg-destructive hover:text-destructive-foreground">
                 <X className="size-3.5" />
               </WindowButton>
             </>
           )}
         </div>
-      </div>
-      <div className="flex h-full w-full min-w-0 justify-center overflow-auto">
-        {/* Keep app-region unset: inherited no-drag regions can scroll over the title bar in Electron. */}
-        <div
-          ref={contentElementRef}
-          className="flex min-w-0 max-w-[1280px] flex-1 flex-col overflow-auto p-4 text-sm select-text">
-          {isTranslate && (
-            <ActionTranslate
-              key={sessionId}
-              action={action}
-              sourceEntityId={sourceEntityId}
-              scrollToBottom={handleScrollToBottom}
-            />
-          )}
-          {!isTranslate && (
-            <ActionGeneral
-              key={sessionId}
-              action={action}
-              sourceEntityId={sourceEntityId}
-              scrollToBottom={handleScrollToBottom}
-            />
-          )}
-        </div>
-      </div>
+      </header>
+      {/* Keep app-region unset: inherited no-drag regions can scroll over the title bar in Electron. */}
+      <main
+        ref={contentElementRef}
+        className="prism-action-result flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-4 text-sm select-text">
+        {isTranslate && (
+          <ActionTranslate
+            key={sessionId}
+            action={action}
+            sourceEntityId={sourceEntityId}
+            scrollToBottom={handleScrollToBottom}
+          />
+        )}
+        {!isTranslate && (
+          <ActionGeneral
+            key={sessionId}
+            action={action}
+            sourceEntityId={sourceEntityId}
+            scrollToBottom={handleScrollToBottom}
+          />
+        )}
+      </main>
     </div>
   )
 }

@@ -3,13 +3,14 @@ import { createRequire } from 'node:module'
 
 import { beforeAll, beforeEach, expect, vi } from 'vitest'
 
-import { cherryServices } from '../src/shared/data/presets/nova'
+import { cherryServices, novaOnlyProviders } from '../src/shared/data/presets/nova'
 import { MockCherrystudioUI } from './__mocks__/renderer/CherrystudioUI'
 import { resetPopupMocks } from './__mocks__/renderer/popup'
 import { resetToastMocks } from './__mocks__/renderer/toast'
 
 // NOVA Studio hides Cherry Cloud entry points; upstream UI tests exercise them, so they are on in tests.
 cherryServices.enabled = true
+novaOnlyProviders.enabled = false
 
 vi.stubGlobal('__APP_EDITION__', 'global')
 

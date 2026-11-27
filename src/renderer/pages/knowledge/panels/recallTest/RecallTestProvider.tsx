@@ -46,6 +46,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
   const { t } = useTranslation()
   const latestSearchIdRef = useRef(0)
   const [query, setQuery] = useState('')
+  const [resultQuery, setResultQuery] = useState('')
   const [historyQueriesByBaseId, setHistoryQueriesByBaseId] = useCache('knowledge.recall.search_queries')
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [hasSearched, setHasSearched] = useState(false)
@@ -56,6 +57,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
   useEffect(() => {
     latestSearchIdRef.current += 1
     setQuery('')
+    setResultQuery('')
     setIsHistoryOpen(false)
     setHasSearched(false)
     setResults([])
@@ -97,8 +99,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
       const searchResults = await ipcApi.request('knowledge.search', { baseId: searchBaseId, query: trimmedQuery })
       logger.info('Knowledge recall search IPC result', {
         baseId: searchBaseId,
-        query: trimmedQuery,
-        results: searchResults
+        count: searchResults.length
       })
       if (!isCurrentSearch()) {
         return
@@ -106,7 +107,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
       setResults(searchResults.map(mapRecallResult))
     } catch (error) {
       const normalizedError = normalizeKnowledgeError(error)
-      logger.error('Knowledge recall search IPC failed', normalizedError, { baseId: searchBaseId, query: trimmedQuery })
+      logger.error('Knowledge recall search IPC failed', normalizedError, { baseId: searchBaseId })
       if (!isCurrentSearch()) {
         return
       }
@@ -120,6 +121,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
 
     setDuration(Math.round(performance.now() - startTime))
     setIsSearching(false)
+    setResultQuery(trimmedQuery)
     setHasSearched(true)
   }
 
@@ -154,6 +156,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
     () => ({
       state: {
         isSearching,
+        resultQuery,
         hasSearched,
         results,
         duration,
@@ -161,7 +164,7 @@ const RecallTestProvider = ({ baseId, children }: RecallTestProviderProps) => {
         scoreKind
       }
     }),
-    [duration, hasSearched, isSearching, results, scoreKind, topScore]
+    [duration, hasSearched, isSearching, resultQuery, results, scoreKind, topScore]
   )
 
   return (

@@ -57,6 +57,9 @@ const handlers: IpcHandlersFor<typeof fileRequestSchemas> = {
     application.get('FileEditService').write(requireManagedSender(senderId).windowId, input),
   'file.edit.close': async ({ editId }, { senderId }) =>
     application.get('FileEditService').close(requireManagedSender(senderId).windowId, editId),
+  'file.edit.flush_notes_completed': async ({ requestId, saved }, { senderId }) => {
+    application.get('FileEditService').completeNoteFlush(requireManagedSender(senderId).windowId, requestId, saved)
+  },
   'file.read': async ({ handle, options }) => {
     const fileManager = application.get('FileManager')
     if (options.mode === 'range') {

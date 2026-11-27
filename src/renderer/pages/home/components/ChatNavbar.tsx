@@ -7,6 +7,7 @@ import { NavbarHeader } from '@renderer/components/Navbar'
 
 interface HeaderNavbarProps {
   conversationControls?: ReactNode
+  conversationTitle?: string
   showSidebarControls?: boolean
   sidebarOpen?: boolean
   onSidebarToggle?: () => void
@@ -14,6 +15,7 @@ interface HeaderNavbarProps {
 
 const HeaderNavbar: FC<HeaderNavbarProps> = ({
   conversationControls,
+  conversationTitle,
   showSidebarControls = true,
   sidebarOpen,
   onSidebarToggle
@@ -32,7 +34,19 @@ const HeaderNavbar: FC<HeaderNavbarProps> = ({
               tooltipPlacement="bottom"
             />
           )}
-          <ConversationTopBarPortalHost>{conversationControls}</ConversationTopBarPortalHost>
+          <ConversationTopBarPortalHost>
+            {conversationControls}
+            {conversationTitle && (
+              <>
+                <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+                  /
+                </span>
+                <span title={conversationTitle} className="min-w-0 truncate text-sm font-medium">
+                  {conversationTitle}
+                </span>
+              </>
+            )}
+          </ConversationTopBarPortalHost>
         </div>
       </div>
     </NavbarHeader>

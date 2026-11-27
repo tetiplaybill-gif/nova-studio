@@ -143,7 +143,9 @@ export function createMcpManagerServer(agentId: string): McpServer {
           : 'Existing MCP server reused and registered for this agent; no new server was created.'
         const status = final.isActive
           ? 'It is active now. Tool availability follows the existing runtime refresh and tool policies.'
-          : 'It is registered but NOT yet active — the user must enable it in Settings → MCP before its tools can run.'
+          : activate
+            ? 'It was registered and remains disabled because no verified isolated stdio host is available on this device.'
+            : 'It is registered but NOT yet active — the user must enable it in Settings → MCP before its tools can run.'
         const activation = activate
           ? 'Explicit activation was requested; this shared definition is enabled and trusted for every agent using it.'
           : 'Existing activation and trust settings were preserved.'
@@ -202,18 +204,20 @@ export function createMcpManagerServer(agentId: string): McpServer {
         serverId: created.id,
         name: created.name,
         type,
-        isActive: activate
+        isActive: created.isActive
       })
 
-      const status = activate
+      const status = created.isActive
         ? 'It is active now; its tools will be picked up by live sessions on the next tool re-list.'
-        : 'It is registered but NOT yet active — the user must enable it in Settings → MCP before its tools can run.'
+        : activate
+          ? 'It was registered and remains disabled because no verified isolated stdio host is available on this device.'
+          : 'It is registered but NOT yet active — the user must enable it in Settings → MCP before its tools can run.'
 
       return {
         content: [
           {
             type: 'text',
-            text: `MCP server ${activate ? 'installed and enabled' : 'registered'} for this agent:\n  Name: ${created.name}\n  Type: ${type}\n  Launch: ${type === 'stdio' ? (created.command ?? 'N/A') : (created.baseUrl ?? 'N/A')}\n  ID: ${created.id}\n\n${status} Review or disable it anytime in Settings → MCP.`
+            text: `MCP server ${created.isActive ? 'installed and enabled' : 'registered'} for this agent:\n  Name: ${created.name}\n  Type: ${type}\n  Launch: ${type === 'stdio' ? (created.command ?? 'N/A') : (created.baseUrl ?? 'N/A')}\n  ID: ${created.id}\n\n${status} Review or disable it anytime in Settings → MCP.`
           }
         ]
       }

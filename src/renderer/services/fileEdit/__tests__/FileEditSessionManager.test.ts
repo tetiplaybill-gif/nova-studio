@@ -61,6 +61,37 @@ function snapshot(text: string): FileEditRead {
   return { data, baseline: { version: { mtime: 123, size: data.length }, contentHash: hash(text) } }
 }
 
+it('flushes the note draft before the autosave timer and allows unloading only after the write succeeds', async () => {
+  const lease = await manager.acquire('notes', handle)
+  lease.acceptEdit('edited just before quit')
+  expect(manager.hasPendingEdits('notes')).toBe(true)
+  const write = Promise.withResolvers<void>()
+  holdWrite = write.promise
+  const ready = manager.flushPendingEdits('notes')
+  await vi.advanceTimersByTimeAsync(800)
+  expect(manager.hasPendingEdits('notes')).toBe(true)
+  expect(writes).toEqual([])
+  write.resolve()
+  expect(await ready).toBe(true)
+  expect(writes).toEqual(['edited just before quit'])
+  expect(manager.hasPendingEdits('notes')).toBe(false)
+})
+
+it('retains an unsaved note when unload encounters a write failure or a conflict', async () => {
+  const lease = await manager.acquire('notes', handle)
+  lease.acceptEdit('my draft')
+  failWrite = true
+  expect(await manager.flushPendingEdits('notes')).toBe(false)
+  expect(manager.hasPendingEdits('notes')).toBe(true)
+  expect(lease.getSnapshot()).toMatchObject({ draft: 'my draft', isDirty: true, saveError: expect.any(Error) })
+  failWrite = false
+  disk = snapshot('external edit')
+  expect(await manager.flushPendingEdits('notes')).toBe(false)
+  expect(lease.getSnapshot()).toMatchObject({ draft: 'my draft', conflict: true })
+  expect(new TextDecoder().decode(disk.data)).toBe('external edit')
+  expect(writes).toEqual([])
+})
+
 describe('file editing lifetime', () => {
   it('retains a failed draft after release and rejects callbacks from the previous attachment', async () => {
     const first = await manager.acquire('notes', handle)

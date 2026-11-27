@@ -12,7 +12,7 @@ import { loggerService } from '@logger'
 import { CherryCloudModelSelector as ModelSelector } from '@renderer/components/cherryCloud/CherryCloudModelSelector'
 import { type ModelSelectorFilter } from '@renderer/components/ModelSelector'
 import { ModelSpeedControl } from '@renderer/components/ModelSpeedControl'
-import { Navbar } from '@renderer/components/Navbar'
+import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
 import { detectLanguageOrUnknown, useDetectLang, useTranslate, useTranslateHistory } from '@renderer/hooks/translate'
 import { useDrag } from '@renderer/hooks/useDrag'
 import { useFileProcessingTask } from '@renderer/hooks/useFileProcessingTask'
@@ -897,123 +897,124 @@ const TranslatePage: FC = () => {
           onSettled={clearOcrTask}
         />
       )}
-      <Navbar />
-
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex shrink-0 items-center gap-3 border-border-subtle border-b p-3">
-          <TranslateLanguageBar
-            className="px-0 py-0 lg:px-0"
-            sourceLanguage={sourceLanguage}
-            onSourceChange={(language) => void safePersist(setSourceLanguage(language), 'translate source language')}
-            targetLanguage={targetLanguage}
-            onTargetChange={(language) => void safePersist(setTargetLanguage(language), 'translate target language')}
-            detectedLanguage={detectedLanguage}
-            isBidirectional={isPdfMode ? false : isBidirectional}
-            showSourceControls={isPdfMode}
-            bidirectionalPair={bidirectionalPair}
-          />
-          {isTranslationRunning ? (
-            <button
-              type="button"
-              onClick={onAbort}
-              className="flex h-8 items-center gap-1.5 rounded-md bg-secondary px-3 text-secondary-foreground text-sm transition-all hover:bg-secondary-hover focus-visible:bg-secondary-hover focus-visible:outline-none">
-              <CirclePause size={14} className="lucide-custom" />
-              <span>{t('common.stop')}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onTranslate}
-              disabled={!couldTranslate}
-              className={cn(
-                'flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition-all focus-visible:outline-none',
-                couldTranslate
-                  ? 'bg-emerald-600 text-white hover:opacity-90'
-                  : 'cursor-not-allowed bg-muted text-foreground-disabled'
-              )}>
-              <Languages size={14} className="lucide-custom" />
-              <span>{t('translate.button.translate')}</span>
-            </button>
-          )}
-          <span className="flex-1" />
-          <div className="flex items-center gap-1">
-            <ModelSelector
-              multiple={false}
-              selectionType="id"
-              value={selectedModelId}
-              onSelect={handleModelIdSelect}
-              filter={modelSelectorFilter}
-              showTagFilter={false}
-              showPinnedModels
-              prioritizedProviderIds={PRIORITIZED_PROVIDER_IDS}
-              align="end"
-              trigger={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={selectedModel?.name ?? t('translate.settings.model_placeholder')}
-                  title={selectedModel?.name ?? t('translate.settings.model_placeholder')}
-                  className="size-8 rounded-full p-0 shadow-none hover:bg-accent">
-                  {selectedModel ? (
-                    selectedModelIcon ? (
-                      <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full">
-                        <selectedModelIcon.Avatar size={24} />
-                      </span>
+      <ToolWorkbench
+        title={t('translate.title')}
+        icon={Languages}
+        actions={
+          <div className="optical-translation-tools">
+            <TranslateLanguageBar
+              className="px-0 py-0 lg:px-0"
+              sourceLanguage={sourceLanguage}
+              onSourceChange={(language) => void safePersist(setSourceLanguage(language), 'translate source language')}
+              targetLanguage={targetLanguage}
+              onTargetChange={(language) => void safePersist(setTargetLanguage(language), 'translate target language')}
+              detectedLanguage={detectedLanguage}
+              isBidirectional={isPdfMode ? false : isBidirectional}
+              showSourceControls={isPdfMode}
+              bidirectionalPair={bidirectionalPair}
+            />
+            {isTranslationRunning ? (
+              <button
+                type="button"
+                onClick={onAbort}
+                className="flex h-8 items-center gap-1.5 rounded-md bg-secondary px-3 text-secondary-foreground text-sm transition-all hover:bg-secondary-hover focus-visible:bg-secondary-hover focus-visible:outline-none">
+                <CirclePause size={14} className="lucide-custom" />
+                <span>{t('common.stop')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onTranslate}
+                disabled={!couldTranslate}
+                className={cn(
+                  'flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition-all focus-visible:outline-none',
+                  couldTranslate
+                    ? 'bg-emerald-600 text-white hover:opacity-90'
+                    : 'cursor-not-allowed bg-muted text-foreground-disabled'
+                )}>
+                <Languages size={14} className="lucide-custom" />
+                <span>{t('translate.button.translate')}</span>
+              </button>
+            )}
+            <span className="flex-1" />
+            <div className="flex items-center gap-1">
+              <ModelSelector
+                multiple={false}
+                selectionType="id"
+                value={selectedModelId}
+                onSelect={handleModelIdSelect}
+                filter={modelSelectorFilter}
+                showTagFilter={false}
+                showPinnedModels
+                prioritizedProviderIds={PRIORITIZED_PROVIDER_IDS}
+                align="end"
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={selectedModel?.name ?? t('translate.settings.model_placeholder')}
+                    title={selectedModel?.name ?? t('translate.settings.model_placeholder')}
+                    className="size-8 rounded-full p-0 shadow-none hover:bg-accent">
+                    {selectedModel ? (
+                      selectedModelIcon ? (
+                        <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full">
+                          <selectedModelIcon.Avatar size={24} />
+                        </span>
+                      ) : (
+                        <Avatar className="size-6 rounded-full">
+                          <AvatarFallback className="text-[11px]">{getModelInitial(selectedModel)}</AvatarFallback>
+                        </Avatar>
+                      )
                     ) : (
                       <Avatar className="size-6 rounded-full">
-                        <AvatarFallback className="text-[11px]">{getModelInitial(selectedModel)}</AvatarFallback>
+                        <AvatarFallback className="text-[11px]">M</AvatarFallback>
                       </Avatar>
-                    )
-                  ) : (
-                    <Avatar className="size-6 rounded-full">
-                      <AvatarFallback className="text-[11px]">M</AvatarFallback>
-                    </Avatar>
-                  )}
-                </Button>
-              }
-            />
-            {translateReasoning.supportsReasoning && translateReasoning.model && (
-              <ModelSpeedControl
-                side="bottom"
-                model={translateReasoning.model}
-                reasoningEffort={translateReasoning.effort}
-                onReasoningEffortChange={translateReasoning.selectEffort}
+                    )}
+                  </Button>
+                }
               />
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={historyOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
-              onClick={() =>
-                setHistoryOpen((open) => {
-                  const next = !open
-                  if (next) setSettingsOpen(false)
-                  return next
-                })
-              }
-              aria-label={t('translate.history.title')}
-              aria-pressed={historyOpen}>
-              <History size={14} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={settingsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
-              onClick={() =>
-                setSettingsOpen((open) => {
-                  const next = !open
-                  if (next) setHistoryOpen(false)
-                  return next
-                })
-              }
-              aria-label={t('translate.settings.title')}
-              aria-pressed={settingsOpen}>
-              <SlidersHorizontal size={14} />
-            </Button>
+              {translateReasoning.supportsReasoning && translateReasoning.model && (
+                <ModelSpeedControl
+                  side="bottom"
+                  model={translateReasoning.model}
+                  reasoningEffort={translateReasoning.effort}
+                  onReasoningEffortChange={translateReasoning.selectEffort}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={historyOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
+                onClick={() =>
+                  setHistoryOpen((open) => {
+                    const next = !open
+                    if (next) setSettingsOpen(false)
+                    return next
+                  })
+                }
+                aria-label={t('translate.history.title')}
+                aria-pressed={historyOpen}>
+                <History size={14} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={settingsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
+                onClick={() =>
+                  setSettingsOpen((open) => {
+                    const next = !open
+                    if (next) setHistoryOpen(false)
+                    return next
+                  })
+                }
+                aria-label={t('translate.settings.title')}
+                aria-pressed={settingsOpen}>
+                <SlidersHorizontal size={14} />
+              </Button>
+            </div>
           </div>
-        </div>
-
+        }>
         {pdfFile ? (
           <Suspense
             fallback={
@@ -1057,7 +1058,7 @@ const TranslatePage: FC = () => {
             />
           </Suspense>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-1">
+          <div className="optical-translation-panes">
             <section className="flex min-h-0 min-w-0 flex-col">
               <TranslateInputPane
                 ref={inputScrollRef}
@@ -1081,7 +1082,7 @@ const TranslatePage: FC = () => {
                 selecting={selecting}
               />
             </section>
-            <section className="flex min-h-0 min-w-0 flex-col border-border-subtle border-l">
+            <section className="optical-translated-document">
               <TranslateOutputPane
                 key={outputRevision}
                 ref={outputTextRef}
@@ -1102,7 +1103,7 @@ const TranslatePage: FC = () => {
           onHistoryItemClick={onHistoryItemClick}
         />
         <TranslateSettings visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      </div>
+      </ToolWorkbench>
     </div>
   )
 }

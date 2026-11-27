@@ -91,6 +91,19 @@ describe('SettingsFocusScroll', () => {
     expect(pendingFocusOf()).toBeUndefined()
   })
 
+  it('opens folded setting groups before scrolling to a search hit', () => {
+    scope.innerHTML =
+      '<details data-setting-fold><summary>Group</summary><div id="row-target"></div></details><details><summary>Other</summary></details>'
+    act(() => {
+      setPendingFocus('row-target')
+    })
+    renderInScope()
+    const folds = scope.querySelectorAll('details')
+    expect(folds[0].open).toBe(true)
+    expect(folds[1].open).toBe(false)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a duplicate-id row outside the tab scope (hidden tab)', () => {
     // Another settings tab's DOM survives under <Activity> with the same row
     // id, earlier in document order — a document-level lookup would hit it

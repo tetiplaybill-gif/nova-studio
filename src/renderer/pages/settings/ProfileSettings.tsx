@@ -1,18 +1,21 @@
+import { useTranslation } from 'react-i18next'
+
 import { AccountSignOutButton } from '@renderer/components/AccountSignOutButton'
-import { SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
+import { SettingGroup, SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
 import { UserProfileEditor } from '@renderer/components/UserProfileEditor'
 import { cherryServices } from '@shared/data/presets/nova'
 
-import NovaAccount from './ProviderSettings/ProviderSpecific/NovaAccount'
+import { NovaAccount } from './ProviderSettings'
 import { SubscriptionSettings } from './SubscriptionSettings'
 
 export function ProfileSettings() {
+  const { t } = useTranslation()
   return (
     <SettingsContentColumn>
       <div className="space-y-6">
-        <div id="setting-profile-profile">
+        <SettingGroup id="setting-profile-profile" heading={t('settings.profile.title')}>
           <UserProfileEditor />
-        </div>
+        </SettingGroup>
         {cherryServices.enabled ? (
           <>
             <SubscriptionSettings />

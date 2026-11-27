@@ -55,10 +55,10 @@ async function openSearch(mainWindow: Page) {
   await navigation.getByRole('button', { name: en['settings.appearance.title'], exact: true }).click()
   await expect.poll(() => readActiveRoute(mainWindow)).toMatchObject({ pathname: '/settings/appearance' })
   const owningTabId = (await readActiveRoute(mainWindow))!.id
-  const searchButton = navigation.getByRole('button', { name: en['settings.search.placeholder'], exact: true })
+  const searchButton = settings.getByRole('button', { name: en['settings.search.placeholder'], exact: true })
   await searchButton.click()
-  const input = navigation.getByRole('combobox', { name: en['settings.search.placeholder'], exact: true })
-  const clear = navigation.getByRole('button', { name: en['common.clear'], exact: true })
+  const input = settings.getByRole('combobox', { name: en['settings.search.placeholder'], exact: true })
+  const clear = settings.getByRole('button', { name: en['common.clear'], exact: true })
   await expect(input).toBeVisible()
   await expect(input).toBeFocused()
   await mainWindow.keyboard.type('proxy')

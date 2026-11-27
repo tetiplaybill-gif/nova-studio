@@ -10,8 +10,10 @@
  *
  */
 
+import { sql } from 'drizzle-orm'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
+import { protectedJson } from '@main/services/credentialVault/codec'
 import type { EndpointType } from '@shared/data/types/model'
 import type { ApiKeyEntry, AuthConfig, EndpointConfigOverride, ProviderSettings } from '@shared/data/types/provider'
 
@@ -51,21 +53,22 @@ export const userProviderTable = sqliteTable(
     logoKey: text('logo_key'),
 
     /** User endpoint overrides plus the legacy adapter-family hint. Registry facts resolve at read time. */
-    endpointConfigs: text('endpoint_configs', { mode: 'json' }).$type<
-      Partial<Record<EndpointType, StoredEndpointConfigOverride>>
-    >(),
+    endpointConfigs: protectedJson<Partial<Record<EndpointType, StoredEndpointConfigOverride>>>(
+      'endpoint_configs',
+      'user_provider.endpoint_configs'
+    ),
 
     /** Default text generation endpoint (when supporting multiple) */
     defaultChatEndpoint: text().$type<EndpointType>(),
 
     /** API Keys array */
-    apiKeys: text({ mode: 'json' }).$type<ApiKeyEntry[]>().default([]),
+    apiKeys: protectedJson<ApiKeyEntry[]>('api_keys', 'user_provider.api_keys').default(sql`'[]'`),
 
     /** Unified auth configuration for different auth methods */
-    authConfig: text({ mode: 'json' }).$type<AuthConfig>(),
+    authConfig: protectedJson<AuthConfig>('auth_config', 'user_provider.auth_config'),
 
     /** Provider-specific settings as JSON */
-    providerSettings: text({ mode: 'json' }).$type<ProviderSettings>(),
+    providerSettings: protectedJson<ProviderSettings>('provider_settings', 'user_provider.provider_settings'),
 
     /** Whether this provider is enabled */
     isEnabled: integer({ mode: 'boolean' }).notNull().default(false),

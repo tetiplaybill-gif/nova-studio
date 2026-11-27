@@ -11,7 +11,7 @@ export const Route = createFileRoute('/app/create')({
 })
 
 function CreateRoute() {
-  const { tab = 'video', prompt } = Route.useSearch()
+  const { tab = 'canvas', prompt } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <CreatePage

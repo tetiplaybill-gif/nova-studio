@@ -107,12 +107,11 @@ export class ClaudeProjection {
       .map((message) => this.upsert(message))
   }
 
-  committed(archive: ClaudeArchive): ClaudeArchive {
+  committed(): ClaudeArchive {
     const content = this.feed.snapshot.messages.filter(
       (message) => this.sources.has(message.id) && !this.retracted.has(message.id)
     )
     return {
-      ...archive,
       content,
       legacy: { ...this.legacy },
       retracted: [...this.retracted]

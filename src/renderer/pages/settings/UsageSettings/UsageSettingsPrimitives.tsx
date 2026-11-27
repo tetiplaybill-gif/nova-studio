@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 
 import { Avatar, AvatarFallback, EmojiIcon, Skeleton } from '@cherrystudio/ui'
 import { useIcon } from '@cherrystudio/ui/icons'
-import { SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
+import { SettingRow, SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
 import { useTheme } from '@renderer/hooks/useTheme'
 import { getModelLogoRef } from '@renderer/utils/model'
 import { cn } from '@renderer/utils/style'
@@ -268,10 +268,9 @@ export function UsageControlRow({
   className?: string
 }) {
   return (
-    <div className={cn('min-w-0', className)}>
-      <div className="mb-1 text-muted-foreground text-xs">{label}</div>
-      <div className="-mx-1 max-w-[calc(100%+0.5rem)] overflow-x-auto px-1">{children}</div>
-    </div>
+    <SettingRow label={<span className="text-xs font-medium">{label}</span>} className={className}>
+      <div className="max-w-full overflow-x-auto">{children}</div>
+    </SettingRow>
   )
 }
 

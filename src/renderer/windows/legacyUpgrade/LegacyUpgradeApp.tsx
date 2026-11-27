@@ -54,25 +54,19 @@ export default function LegacyUpgradeApp({ screen }: { screen: LegacyUpgradeScre
     (state.phase === 'cancelling' ? install.cancel : state.phase === 'idle' ? undefined : install[state.phase])
 
   return (
-    <main className="flex h-screen flex-col bg-background text-foreground" data-testid="legacy-upgrade">
-      <div className="h-6 shrink-0 [-webkit-app-region:drag]" aria-hidden="true" />
-      <section className="min-h-0 flex-1 overflow-y-auto px-8 pb-4">
-        <img src={AppLogo} alt="NOVA Studio" className="mb-6 size-10 [-webkit-app-region:drag]" />
-        <h1 className="text-xl font-semibold tracking-tight">{screen.title}</h1>
+    <main
+      data-ui="upgrade.view"
+      className="flex h-screen flex-col bg-background text-foreground"
+      data-testid="legacy-upgrade">
+      <header className="flex h-9 shrink-0 items-center justify-center gap-2 border-b border-border-subtle bg-background-subtle text-xs [-webkit-app-region:drag]">
+        <img src={AppLogo} alt="" className="size-4" />
+        NOVA Studio
+      </header>
+      <section className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-6 py-5">
+        <h1 className="text-lg font-semibold tracking-tight">{screen.title}</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           {install?.prerequisite ? screen.prerequisite : install?.enabled ? install.detail : screen.detail}
         </p>
-        {status && (
-          <div className="mt-5 space-y-3" role="status" aria-live="polite">
-            <div className="flex items-baseline justify-between gap-4 text-sm text-muted-foreground">
-              <p>{status}</p>
-              {state.phase === 'downloading' && state.percent !== undefined && (
-                <span className="shrink-0 tabular-nums">{state.percent}%</span>
-              )}
-            </div>
-            {state.phase === 'downloading' && <Progress value={state.percent} aria-label={install?.downloading} />}
-          </div>
-        )}
         {!active && (
           <Accordion type="single" collapsible className="mt-5">
             <AccordionItem value="older-versions" className="border-0 first:border-t-0">
@@ -101,8 +95,19 @@ export default function LegacyUpgradeApp({ screen }: { screen: LegacyUpgradeScre
             </AccordionItem>
           </Accordion>
         )}
+        {status && (
+          <div className="mt-5 space-y-3" role="status" aria-live="polite">
+            <div className="flex items-baseline justify-between gap-4 text-sm text-muted-foreground">
+              <p>{status}</p>
+              {state.phase === 'downloading' && state.percent !== undefined && (
+                <span className="shrink-0 tabular-nums">{state.percent}%</span>
+              )}
+            </div>
+            {state.phase === 'downloading' && <Progress value={state.percent} aria-label={install?.downloading} />}
+          </div>
+        )}
       </section>
-      <footer className="flex shrink-0 flex-wrap justify-end gap-3 px-8 pt-4 pb-8">
+      <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border-subtle bg-background-subtle px-5 py-3">
         {active && state.phase !== 'installing' ? (
           <Button
             variant="outline"

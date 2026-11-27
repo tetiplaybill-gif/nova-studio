@@ -1,0 +1,26 @@
+{
+  "darwin-arm64": {
+    "binaryBytes": 52070376,
+    "binarySha256": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+    "bytes": 22625474,
+    "entry": "imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0",
+    "sha256": "5636d691e36e5274b13fe38182b1f627b2e35dcecc63944012c2470f9484fc45",
+    "url": "https://files.pythonhosted.org/packages/2b/47/9f9b654f853598bae0850fa22bba168103e45d31b5a2a893ed474f28d54a/imageio_ffmpeg-0.8.1-py3-none-macosx_12_0_arm64.whl"
+  },
+  "darwin-x64": {
+    "binaryBytes": 80827688,
+    "binarySha256": "a45b462cf91ed89148ae218c4577e30896485d7a6792c3673bcf5f823fa01b63",
+    "bytes": 26974382,
+    "entry": "imageio_ffmpeg/binaries/ffmpeg-macos-x86_64-v9.0.2",
+    "sha256": "9538a10e598257263b5de1a1c1b86e7603417bc219245b1e279b452e5e48cc20",
+    "url": "https://files.pythonhosted.org/packages/da/24/2c3a7c69453bfb8374ddbbb5007346bad4a4247bc86882f3521cd615f929/imageio_ffmpeg-0.8.1-py3-none-macosx_10_13_x86_64.whl"
+  },
+  "win32-x64": {
+    "binaryBytes": 105423872,
+    "binarySha256": "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec",
+    "bytes": 38893483,
+    "entry": "imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe",
+    "sha256": "f27ca4cb85e2d4946deedbce1a81245dfd942a2bcf94b53676fb3956aa95bf1b",
+    "url": "https://files.pythonhosted.org/packages/82/0c/a1d49f3dd2688bd750b4986f8e271ad11f8e729a896070ea25f587b44da8/imageio_ffmpeg-0.8.1-py3-none-win_amd64.whl"
+  }
+}

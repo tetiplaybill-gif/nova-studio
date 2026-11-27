@@ -146,6 +146,13 @@ describe('TopicRightPane', () => {
     MockUsePreferenceUtils.setPreferenceValue('app.browser.agent_control.enabled', true)
   })
 
+  const overview = () => screen.getByRole('button', { name: 'nova_ui.conversation.overview' })
+  const openOverview = () => fireEvent.click(overview())
+  const chooseShortcut = (name: string) => {
+    openOverview()
+    fireEvent.click(screen.getByRole('button', { name }))
+  }
+
   it('hides the browser entry when conversation or global browser control is disabled', () => {
     const pane = (browserEnabled: boolean) => (
       <TopicRightPane.Scope topicId="topic-a">
@@ -153,6 +160,7 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
     const view = render(pane(true))
+    openOverview()
     expect(screen.getByRole('button', { name: 'settings.browser.title' })).toBeVisible()
     view.rerender(pane(false))
     expect(screen.queryByRole('button', { name: 'settings.browser.title' })).not.toBeInTheDocument()
@@ -245,12 +253,12 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
 
-    expect(document.querySelector('[data-shell-tab-shortcut="trace"]')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'nova_ui.conversation.overview' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('trace-pane')).toBeNull()
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="trace"]') as HTMLElement)
+    chooseShortcut('trace.label')
 
     expect(await screen.findByTestId('trace-pane')).toHaveAttribute('data-topic-id', 'topic-a')
     expect(screen.getByTestId('trace-pane')).toHaveAttribute('data-trace-id', 'trace-a')
@@ -266,7 +274,7 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
     fireEvent.click(screen.getByRole('button', { name: 'locate current branch message' }))
 
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'true')
@@ -284,15 +292,16 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
 
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'true')
 
-    const openStateShortcut = document.querySelector('[data-shell-tab-shortcut="branch"]')
+    openOverview()
+    const openStateShortcut = screen.getByRole('button', { name: 'chat.message.flow.title' })
 
-    expect(openStateShortcut).toHaveAttribute('aria-label', 'chat.message.flow.title')
+    expect(openStateShortcut).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(openStateShortcut as HTMLElement)
+    fireEvent.click(openStateShortcut)
 
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'false')
   })
@@ -305,14 +314,15 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="trace"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
+    chooseShortcut('trace.label')
 
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'true')
     expect(screen.getByTestId('shell-tab-title')).toHaveTextContent('trace.label')
     expect(screen.getByTestId('trace-pane')).toHaveAttribute('data-topic-id', 'topic-a')
-    expect(document.querySelector('[data-shell-tab-shortcut="branch"]')).toHaveAttribute('aria-pressed', 'false')
-    expect(document.querySelector('[data-shell-tab-shortcut="trace"]')).toHaveAttribute('aria-pressed', 'true')
+    openOverview()
+    expect(screen.getByRole('button', { name: 'chat.message.flow.title' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'trace.label' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('refreshes branch focus on tab return but keeps it stable during one visible period', async () => {
@@ -323,7 +333,7 @@ describe('TopicRightPane', () => {
       </TopicRightPane.Scope>
     )
     const view = render(pane('Initial title'))
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
     const branchPane = await screen.findByTestId('branch-pane')
     const firstFocusKey = branchPane.getAttribute('data-focus-key')
     expect(firstFocusKey).toBeTruthy()
@@ -333,9 +343,9 @@ describe('TopicRightPane', () => {
     expect(branchPane).toHaveAttribute('data-focus-key', firstFocusKey)
     expect(branchPane).toHaveAttribute('data-layout-ready', layoutReady)
 
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="trace"]') as HTMLElement)
+    chooseShortcut('trace.label')
     expect(branchPane).not.toBeVisible()
-    fireEvent.click(document.querySelector('[data-shell-tab-shortcut="branch"]') as HTMLElement)
+    chooseShortcut('chat.message.flow.title')
     await waitFor(() => {
       expect(branchPane.getAttribute('data-focus-key')).not.toBe(firstFocusKey)
     })
@@ -454,11 +464,13 @@ describe('TopicRightPane', () => {
         <TopicRightPane.Viewport />
       </TopicRightPane.Scope>
     )
+    await user.click(overview())
     await user.click(screen.getByRole('button', { name: 'chat.message.flow.title' }))
     act(() => browserOpenListener({ sessionId: 'topic-a', scope: 'topic' }))
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'true')
     expect(screen.getByTestId('shell-tab-title')).toHaveTextContent('chat.message.flow.title')
     expect(await screen.findByTestId('branch-pane')).toBeVisible()
+    await user.click(overview())
     await user.click(screen.getByRole('button', { name: 'settings.browser.title' }))
     expect(screen.getByText('Session browser')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'common.maximize' }))
@@ -482,6 +494,7 @@ describe('TopicRightPane', () => {
     MockUsePreferenceUtils.mockPreferenceReturn('app.browser.auto_open_panel', false)
     view.rerender(pane())
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'true')
+    await user.click(overview())
     await user.click(screen.getByRole('button', { name: 'settings.browser.title' }))
     act(() => listener({ sessionId: 'topic-a', scope: 'topic' }))
     expect(screen.getByTestId('right-pane')).toHaveAttribute('data-open', 'false')

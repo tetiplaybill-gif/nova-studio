@@ -105,7 +105,7 @@ type AgentTopBarControlsProps = Omit<AgentConversationControlsProps, 'iconOnly' 
 function AgentTopBarControls(props: AgentTopBarControlsProps) {
   const { iconOnly } = useConversationTopBarPortalLayout()
 
-  return <AgentConversationControls {...props} side="bottom" iconOnly={iconOnly} />
+  return <AgentConversationControls {...props} side="bottom" iconOnly={iconOnly} showModel={false} />
 }
 
 interface AgentChatProps {
@@ -477,6 +477,7 @@ const AgentChat = ({
       <AgentChatNavbar
         className="min-w-0"
         activeAgent={activeAgent ?? null}
+        conversationTitle={sessionSnapshot.name}
         conversationControls={
           activeAgent ? (
             <AgentTopBarControls
@@ -530,6 +531,7 @@ const AgentChat = ({
         isMultiSelectMode={isMultiSelectMode}
         sessionMessagesEnabled={sessionMessagesEnabled}
         onAgentChange={handleSessionAgentChange}
+        onModelChange={handleAgentModelChange}
         agentChanging={sessionAgentChanging}
         onOpenCitationsPanel={handleOpenCitationsPanel}
         onCreateEmptySession={sessionAgentId && onCreateEmptySession ? handleCreateEmptySession : undefined}
@@ -632,6 +634,7 @@ interface AgentChatSessionCenterProps {
   isMultiSelectMode: boolean
   sessionMessagesEnabled: boolean
   onAgentChange?: (agentId: string | null) => void | Promise<void>
+  onModelChange: (model: Model | undefined) => void | Promise<void>
   agentChanging?: boolean
   onOpenCitationsPanel: (payload: { citations: Citation[] }) => void
   onCreateEmptySession?: () => void | Promise<unknown>
@@ -652,6 +655,7 @@ const AgentChatSessionCenter = ({
   isMultiSelectMode,
   sessionMessagesEnabled,
   onAgentChange,
+  onModelChange,
   agentChanging,
   onOpenCitationsPanel,
   onCreateEmptySession,
@@ -660,6 +664,14 @@ const AgentChatSessionCenter = ({
 }: AgentChatSessionCenterProps) => {
   const composer = (
     <div className="flex w-full flex-col">
+      {isEmptyConversation && (
+        <ConversationGreeting
+          avatar={
+            activeAgent ? getAgentAvatarFromConfiguration(activeAgent.configuration, activeAgent.avatarSrc) : undefined
+          }
+          title={homeWelcomeText ?? ''}
+        />
+      )}
       {!isMultiSelectMode && <AgentTaskProgressCapsule />}
       <AgentComposerSlot
         editBusy={runtime.editBusy}
@@ -676,6 +688,7 @@ const AgentChatSessionCenter = ({
         messages={runtime.uiMessages}
         sendDisabled={composerPending}
         onAgentChange={onAgentChange}
+        onModelChange={onModelChange}
         agentChanging={agentChanging}
         onCreateEmptySession={onCreateEmptySession}
         composerContext={runtime.composerContext}
@@ -713,25 +726,13 @@ const AgentChatSessionCenter = ({
       respondToolApproval={runtime.respondToolApproval}
     />
   )
-  const main = (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {isEmptyConversation && (
-        <div className="pointer-events-none absolute inset-0 z-10">
-          <ConversationGreeting
-            avatar={
-              activeAgent
-                ? getAgentAvatarFromConfiguration(activeAgent.configuration, activeAgent.avatarSrc)
-                : undefined
-            }
-            title={homeWelcomeText ?? ''}
-          />
-        </div>
-      )}
-      {messageList}
-    </div>
+  return (
+    <ConversationStageCenter
+      placement={isEmptyConversation ? 'home' : 'docked'}
+      main={messageList}
+      composer={composer}
+    />
   )
-
-  return <ConversationStageCenter placement="docked" main={main} composer={composer} />
 }
 
 function AgentChatLayout({

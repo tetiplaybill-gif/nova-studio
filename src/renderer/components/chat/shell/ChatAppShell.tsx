@@ -1,3 +1,4 @@
+import './conversationWorkbench.css'
 import { motion } from 'motion/react'
 import type { ReactNode, Ref, RefObject } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -313,65 +314,57 @@ export function ChatAppShell({
   })
 
   return (
-    <div
-      ref={rootRef}
-      data-chat-app-shell-root
-      id={rootId}
-      className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', rootClassName)}>
-      <div id={contentId} className="flex min-w-0 flex-1 shrink flex-row overflow-hidden">
+    <div ref={rootRef} data-chat-app-shell-root id={rootId} className={cn('prism-conversation-desk', rootClassName)}>
+      {topBar && (
+        <header className="prism-conversation-command">
+          <ErrorBoundary>{topBar}</ErrorBoundary>
+        </header>
+      )}
+      <div id={contentId} className="prism-conversation-split">
         <PageSidebar open={leftPaneOpen} onPaneCollapse={onPaneCollapse} onResizingChange={setListResizing}>
           {panePosition === 'left' ? pane : undefined}
         </PageSidebar>
-
-        <div data-chat-app-shell-main-region className="relative flex min-w-0 flex-1 overflow-hidden">
-          <div className="relative flex min-w-0 flex-1 flex-col">
+        <div data-chat-app-shell-main-region className="prism-conversation-stage">
+          <div className="prism-transcript-host">
             <motion.div
               ref={centerRef}
               data-ui="part:conversation-main"
               data-chat-app-shell-center
               id={centerId}
-              // Live splitter movement must reflow content without scaling its text and icons.
               layout={!listResizing}
               transition={centerTransition}
               className={cn(
-                'relative flex min-w-0 flex-1 flex-col overflow-hidden bg-chat-message-well',
+                'prism-transcript-stage bg-chat-message-well',
                 centerClassName,
-                // Let the elevated composer escape the center stacking context and paint
-                // above the full-height maximized panel without replacing its editor DOM.
                 composerElevated && '!transform-none !will-change-auto'
               )}>
-              {topBar && (
-                <div className="relative z-10 shrink-0">
-                  <ErrorBoundary>{topBar}</ErrorBoundary>
-                </div>
-              )}
               {hasCenterContent ? (
                 <ErrorBoundary>{centerContent}</ErrorBoundary>
               ) : (
                 <>
-                  <ErrorBoundary>
-                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{main}</div>
-                  </ErrorBoundary>
-                  {bottomComposer && <ErrorBoundary>{bottomComposer}</ErrorBoundary>}
+                  <article className="prism-transcript-stream">
+                    <ErrorBoundary>{main}</ErrorBoundary>
+                  </article>
+                  {bottomComposer && (
+                    <footer className="prism-composer-dock">
+                      <ErrorBoundary>{bottomComposer}</ErrorBoundary>
+                    </footer>
+                  )}
                 </>
               )}
               {centerOverlay && <ErrorBoundary>{centerOverlay}</ErrorBoundary>}
             </motion.div>
             {centerTopOverlay && <OverlayHost>{centerTopOverlay}</OverlayHost>}
           </div>
-
           {rightPane}
         </div>
-
         <RightPaneHost open={Boolean(paneOpen && panePosition === 'right')}>{pane}</RightPaneHost>
       </div>
-
       {sidePanel && (
         <div data-chat-side-panel-host className="pointer-events-none absolute inset-0 z-80 *:pointer-events-auto">
           <ErrorBoundary>{sidePanel}</ErrorBoundary>
         </div>
       )}
-
       <OverlayHost>{overlay}</OverlayHost>
     </div>
   )

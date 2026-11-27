@@ -1,3 +1,4 @@
+import '@renderer/assets/styles/utilityWorkbench.css'
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { FC } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -170,6 +171,7 @@ const SelectionAgentContent: FC<{ action: AgentSelectionAction }> = ({ action })
     <div
       ref={shellRef}
       data-ui="selection.agent"
+      data-stage={stage.kind}
       className={cn(
         'm-0.5 flex w-[calc(100%-4px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-[0_0_2px_var(--border)]',
         // #root is a stretching flex row; the compose shell must keep its content height so main can fit the window to it.
@@ -199,7 +201,7 @@ const SelectionAgentContent: FC<{ action: AgentSelectionAction }> = ({ action })
         />
       )}
       {(stage.kind === 'starting' || stage.kind === 'failed') && (
-        <div className="flex h-full flex-col">
+        <section className="prism-agent-room">
           <SelectionAgentHeader
             avatar={
               boundAgent ? (
@@ -219,7 +221,7 @@ const SelectionAgentContent: FC<{ action: AgentSelectionAction }> = ({ action })
             opacity={opacity}
             onOpacityChange={setOpacity}
           />
-          <div className="px-4 pt-1 pb-3 text-sm">
+          <main className="prism-agent-state">
             {stage.kind === 'starting' ? (
               <div role="status" className="flex items-center gap-2 text-muted-foreground">
                 <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -247,8 +249,8 @@ const SelectionAgentContent: FC<{ action: AgentSelectionAction }> = ({ action })
                 </div>
               </div>
             )}
-          </div>
-        </div>
+          </main>
+        </section>
       )}
     </div>
   )

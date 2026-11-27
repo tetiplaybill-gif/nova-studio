@@ -279,6 +279,24 @@ describe('FilesPage navigation', () => {
 
     expect(screen.queryByText('files.trash')).not.toBeInTheDocument()
   })
+
+  it('restores the Files navigator without resetting the active filter', async () => {
+    const user = userEvent.setup()
+    renderFilesPage()
+
+    const navigator = screen.getByRole('complementary', { name: 'files.title' })
+    await user.click(screen.getByText('files.image'))
+    await user.click(screen.getByRole('button', { name: 'navbar.hide_sidebar' }))
+
+    const toggle = screen.getByRole('button', { name: 'navbar.show_sidebar' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(navigator).not.toBeVisible()
+    expect(screen.getByRole('heading', { name: 'files.image' })).toBeVisible()
+
+    await user.click(toggle)
+    expect(navigator).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'files.image' })).toBeVisible()
+  })
 })
 
 describe('FilesPage keyboard rename', () => {

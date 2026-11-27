@@ -81,7 +81,7 @@ const NotesSidebarHeader: FC<NotesSidebarHeaderProps> = ({
       className={`flex h-(--navbar-height) border-b border-border px-3 py-2 ${
         isShowStarred || isShowSearch ? 'justify-start' : 'justify-center'
       }`}>
-      <div className="flex items-center gap-1">
+      <div className={cn('flex min-w-0 items-center gap-1', isShowSearch && 'w-full')}>
         {!isShowStarred && !isShowSearch && (
           <>
             <HeaderIconButton label={t('notes.new_note')} onClick={onCreateNote}>
@@ -139,7 +139,7 @@ const NotesSidebarHeader: FC<NotesSidebarHeaderProps> = ({
             <HeaderIconButton label={t('common.back')} onClick={onToggleSearchView}>
               <ArrowLeft size={18} />
             </HeaderIconButton>
-            <div className="relative ml-2 max-w-45 flex-1">
+            <div className="relative ms-2 min-w-0 max-w-45 flex-1">
               <Input
                 placeholder={t('knowledge.search_placeholder')}
                 value={searchKeyword}
