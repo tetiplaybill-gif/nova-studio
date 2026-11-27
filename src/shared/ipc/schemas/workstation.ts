@@ -94,6 +94,11 @@ export const workstationRequestSchemas = {
     input: z.object({ recentPath: z.string().max(4096).optional() }).optional(),
     output: project.nullable()
   }),
+  /** Re-opens a registered project folder (an agent workspace the user picked earlier) without a dialog. */
+  'workstation.activate': defineRoute({
+    input: z.object({ workspaceId: z.string().min(1).max(200) }),
+    output: project.nullable()
+  }),
   'workstation.current': defineRoute({ input: z.void(), output: project.nullable() }),
   'workstation.git': defineRoute({ input: z.object({ id: z.string().uuid() }), output: git }),
   'workstation.review': defineRoute({

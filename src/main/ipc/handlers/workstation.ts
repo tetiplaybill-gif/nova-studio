@@ -3,9 +3,10 @@ import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 
 import { watch, type FSWatcher } from 'chokidar'
-import { app, dialog } from 'electron'
+import { app, type BrowserWindow, dialog } from 'electron'
 
 import { application } from '@application'
+import { agentWorkspaceService } from '@data/services/AgentWorkspaceService'
 import { mcpServerService } from '@data/services/McpServerService'
 import { isExternalCommand, setLocalStdioGrant, stdioConfigFingerprint, stdioHostMode } from '@main/ai/mcp/stdioHost'
 import { deviceVault } from '@main/services/credentialVault/device'
@@ -29,6 +30,7 @@ import {
 } from '@main/services/workstation/repositoryActions'
 import { InseparableEndOfFile } from '@main/services/workstation/selectedPatch'
 import { clearWallpaper, importWallpaper, WALLPAPER_EXTENSIONS } from '@main/services/workstation/wallpaper'
+import { AGENT_WORKSPACE_TYPE } from '@shared/data/api/schemas/agentWorkspaces'
 import type { ProjectAnalysis, workstationRequestSchemas } from '@shared/ipc/schemas/workstation'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 
@@ -92,6 +94,49 @@ async function confirmAction(sender: WindowId | null, id: string, title: string,
 }
 let changingVault = false
 const mediaRoot = () => application.getPath('feature.nova_media.data')
+
+/** Scans `root`, replaces the window's current project and starts watching it. */
+async function attachProject(id: WindowId, window: BrowserWindow, root: string): Promise<ProjectAnalysis | null> {
+  if (path.parse(root).root === root) throw new Error('Select a project folder below the filesystem root')
+  const previous = projects.get(id)
+  const analysis = await scanProject(root, randomUUID())
+  if (window.isDestroyed()) return null
+  previous?.dispose()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let watcher: FSWatcher | undefined
+  const notify = () => application.get('IpcApiService').send(id, 'workstation.changed', { id: analysis.id })
+  try {
+    watcher = watch(root, {
+      ignoreInitial: true,
+      followSymlinks: false,
+      depth: 6,
+      ignored: (file) => {
+        const parts = path.relative(root, file).split(path.sep)
+        if (parts.includes('.git'))
+          return parts.some((part) => ['objects', 'logs', 'hooks'].includes(part)) || file.endsWith('.lock')
+        return parts.some((part) => part.startsWith('.') || omitted.has(part))
+      }
+    })
+    watcher.on('all', () => {
+      clearTimeout(timer)
+      timer = setTimeout(notify, 220)
+    })
+    watcher.on('error', () => watcher?.close())
+  } catch {
+    /* Git state is also refreshed on foreground polling. */
+  }
+  const dispose = () => {
+    projects.get(id)?.terminal?.close()
+    clearTimeout(timer)
+    void watcher?.close()
+    window.removeListener('closed', dispose)
+    projects.delete(id)
+  }
+  window.once('closed', dispose)
+  projects.set(id, { root, analysis, dispose })
+  notify()
+  return analysis
+}
 
 export const workstationHandlers: IpcHandlersFor<typeof workstationRequestSchemas> = {
   'workstation.wallpaper_choose': async (_input, ctx) => {
@@ -189,45 +234,24 @@ export const workstationHandlers: IpcHandlersFor<typeof workstationRequestSchema
         defaultPath: input?.recentPath || previous?.root
       })
       if (choice.canceled || !choice.filePaths[0] || window.isDestroyed()) return null
-      const root = await realpath(choice.filePaths[0])
-      if (path.parse(root).root === root) throw new Error('Select a project folder below the filesystem root')
-      const analysis = await scanProject(root, randomUUID())
-      if (window.isDestroyed()) return null
-      previous?.dispose()
-      let timer: ReturnType<typeof setTimeout> | undefined
-      let watcher: FSWatcher | undefined
-      const notify = () => application.get('IpcApiService').send(id, 'workstation.changed', { id: analysis.id })
-      try {
-        watcher = watch(root, {
-          ignoreInitial: true,
-          followSymlinks: false,
-          depth: 6,
-          ignored: (file) => {
-            const parts = path.relative(root, file).split(path.sep)
-            if (parts.includes('.git'))
-              return parts.some((part) => ['objects', 'logs', 'hooks'].includes(part)) || file.endsWith('.lock')
-            return parts.some((part) => part.startsWith('.') || omitted.has(part))
-          }
-        })
-        watcher.on('all', () => {
-          clearTimeout(timer)
-          timer = setTimeout(notify, 220)
-        })
-        watcher.on('error', () => watcher?.close())
-      } catch {
-        /* Git state is also refreshed on foreground polling. */
-      }
-      const dispose = () => {
-        projects.get(id)?.terminal?.close()
-        clearTimeout(timer)
-        void watcher?.close()
-        window.removeListener('closed', dispose)
-        projects.delete(id)
-      }
-      window.once('closed', dispose)
-      projects.set(id, { root, analysis, dispose })
-      notify()
-      return analysis
+      return await attachProject(id, window, await realpath(choice.filePaths[0]))
+    } finally {
+      opening.delete(id)
+    }
+  },
+  // Re-opens a folder the user already chose with the native picker and registered as an agent
+  // workspace. The path comes from the workspace row in main, never from the renderer.
+  'workstation.activate': async ({ workspaceId }, ctx) => {
+    const { id, window } = owner(ctx.senderId)
+    if (opening.has(id)) throw new Error('Folder selection in progress')
+    const workspace = agentWorkspaceService.getById(workspaceId)
+    if (workspace.type !== AGENT_WORKSPACE_TYPE.USER) throw new Error('Only user project folders can be opened')
+    const current = projects.get(id)
+    const root = await realpath(workspace.path)
+    if (current?.root === root) return current.analysis
+    opening.add(id)
+    try {
+      return await attachProject(id, window, root)
     } finally {
       opening.delete(id)
     }

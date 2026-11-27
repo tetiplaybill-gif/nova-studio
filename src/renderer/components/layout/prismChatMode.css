@@ -132,3 +132,125 @@
   color: color-mix(in srgb, var(--prism-muted) 60%, transparent);
   font-size: 11.5px;
 }
+
+/* Code mode: project folders with their coding conversations. */
+.obs-code-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0 6px;
+  padding: 8px;
+  border: 1px dashed color-mix(in srgb, var(--prism-line) 90%, transparent);
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  color: var(--prism-muted);
+  font-size: 12px;
+  text-align: start;
+}
+.obs-code-empty:is(:hover, :focus-visible) {
+  color: var(--prism-ink);
+  border-color: color-mix(in srgb, var(--prism-ink) 22%, transparent);
+}
+.obs-code-folders,
+.obs-code-sessions {
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.obs-code-folder-head {
+  display: flex;
+  align-items: center;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
+}
+.obs-code-folder-head:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--prism-ink) 5%, transparent);
+}
+.obs-code-folder-link {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px;
+  color: var(--prism-ink);
+  font-size: 13px;
+  font-weight: 520;
+  text-align: start;
+}
+.obs-code-folder-link span,
+.obs-code-session span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obs-code-chevron {
+  flex: none;
+  color: var(--prism-muted);
+  transition: transform 160ms ease;
+}
+.obs-code-folder-link[aria-expanded='false'] .obs-code-chevron {
+  transform: rotate(-90deg);
+}
+.obs-code-folder[data-active] .obs-code-folder-link svg:not(.obs-code-chevron) {
+  color: var(--prism-accent, var(--prism-ink));
+}
+.obs-code-folder-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  color: var(--prism-muted);
+  opacity: 0;
+}
+.obs-code-folder-head:is(:hover, :focus-within) .obs-code-folder-action,
+.obs-code-folder-action[aria-expanded='true'] {
+  opacity: 1;
+}
+.obs-code-folder-action:is(:hover, :focus-visible) {
+  color: var(--prism-ink);
+  background: color-mix(in srgb, var(--prism-ink) 8%, transparent);
+}
+.obs-code-sessions {
+  margin: 1px 0 4px 18px;
+}
+.obs-code-session-row {
+  display: flex;
+  align-items: center;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
+}
+.obs-code-session {
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
+  color: color-mix(in srgb, var(--prism-ink) 86%, transparent);
+  font-size: 12.5px;
+  text-align: start;
+}
+.obs-code-session-row:hover,
+.obs-code-session[aria-current] {
+  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
+}
+.obs-code-session[aria-current] {
+  color: var(--prism-ink);
+}
+.obs-code-session-empty {
+  color: var(--prism-muted);
+  font-size: 12px;
+}
+.obs-code-session-more {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  opacity: 0;
+}
+.obs-code-session-row:is(:hover, :focus-within) .obs-code-session-more,
+.obs-code-session-more[aria-expanded='true'] {
+  opacity: 1;
+}

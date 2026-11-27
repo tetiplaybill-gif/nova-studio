@@ -2,6 +2,16 @@
 
 Updated 2026-11-26 by Codex
 
+## 2026-11-27 · Code mode, project folders and thought translation (Claude, local, not pushed)
+
+- Code mode now codes in-app. New conversation (rail) and the per-folder + create a session for **NOVA Code**, a Pi-runtime agent (`type: 'pi'`, runs in-process through the internal gateway, nothing to download) created on first use with the default chat model and `permission_mode: 'default'` (asks before edits and commands). See `src/renderer/services/novaCode/novaCodeAgent.ts`; the agent is found by `configuration.nova_role === 'code'`.
+- The Code sidebar lists user agent workspaces as project folders (`CodeFolder.tsx`, `useNovaCode.ts`): expand to see that folder's conversations; per-folder new conversation, Open Git & terminal, reveal, rename, remove (existing work-directory delete semantics: conversations go, files on disk stay); per-conversation rename/delete. Adding a folder uses the native picker once, opens it as the window project and registers it.
+- `workstation.activate` re-opens a registered folder as the window project without a dialog; main reads the path from the workspace row (user type only), never from the renderer. `workstation.open` and `activate` share `attachProject`.
+- Reasoning blocks get an on-demand Translate control (stacked under the original, one translate-model call per click, target = `feature.translate.action.preferred_lang`).
+- NOVA Center: refresh no longer wraps, and a shared progress bar plus spinning refresh icon show while any portal request is in flight.
+- Startup fix: the packaged app hung on an invisible "JavaScript error" box because `node_modules/.pnpm/electron-updater@6.7.0…/out/main.js` carried a duplicated `PortableUpdater` export (seen before on 2026-11-26). Removed the duplicate line to match the pinned patch. If a preview opens no window, run the bundle unpackaged (`./node_modules/.bin/electron .`) to see the load error.
+- Checks: scoped ESLint, typecheck:node/web, `pnpm i18n:check` (all 17 locales), 51 Vitest files / 542 tests including the new `novaCodeAgent.test.ts`, build, package, strict codesign.
+
 ## 2026-11-27 · Prism follow-up by Claude (local, not pushed)
 
 - Branch `nova/prism-codex-baseline`. `5d774bf047` commits Codex's previously uncommitted Prism work, with the lint fixes the repo hooks required (shared ToolWorkbench and Prism stylesheets moved out of page/window folders, barrel imports, `setActiveCredentialKey`, studio constants in `@shared/types/studioCanvas`, sorted preference keys).

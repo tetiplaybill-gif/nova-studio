@@ -11,6 +11,7 @@ import ChatMarkdown from '../markdown/ChatMarkdown'
 import { useMessageRenderConfig } from '../MessageListProvider'
 import ThinkingEffect from './ThinkingEffect'
 import { normalizeThinkingPreview, scanThinkingPreview, type ThinkingPreviewScanState } from './thinkingPreview'
+import { ThoughtTranslation, ThoughtTranslationOutput } from './ThoughtTranslation'
 import { useMinimumDisplayDuration } from './useMinimumDisplayDuration'
 import { useScrollAnchor } from './useScrollAnchor'
 
@@ -192,7 +193,9 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
         type="auto"
         contentProps={{ className: 'px-4 py-3' }}
         className={THINKING_CONTENT_PANEL_CLASSNAME}>
+        {!isStreaming && <ThoughtTranslation id={id} content={content} />}
         <ThinkingBlockContent id={id} content={content} isStreaming={isStreaming} />
+        {!isStreaming && <ThoughtTranslationOutput id={id} />}
       </ScrollArea>
     </div>
   )

@@ -39,6 +39,7 @@ import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
 import Sidebar from '../app/Sidebar'
 import GlobalSearchPopup from '../GlobalSearch/GlobalSearchPopup'
 import { ChatDirectory } from './ChatDirectory'
+import { useNovaCode } from './useNovaCode'
 import { useWorkspaceHistory } from './useWorkspaceHistory'
 import { CodeDirectory } from './WorkstationDirectory'
 import { WorkstationJobs } from './WorkstationJobs'
@@ -84,6 +85,7 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const { activeTab, tabs, setActiveTab, openTab } = useTabs()
+  const novaCode = useNovaCode()
   const compact = useSyncExternalStore(subscribeToCompactWidth, isCompactWidth)
   const [foldedOverride, setFoldedOverride] = useState<boolean | null>(null)
   const folded = foldedOverride ?? compact
@@ -263,11 +265,12 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
             <div className="obs-library">
               <button
                 type="button"
-                aria-label={t('chat.conversation.new')}
-                title={t('chat.conversation.new')}
-                onClick={() => go('/app/home')}>
+                aria-label={mode === 'code' ? t('nova_ui.prism.code.new_conversation') : t('chat.conversation.new')}
+                title={mode === 'code' ? t('nova_ui.prism.code.new_conversation') : t('chat.conversation.new')}
+                disabled={mode === 'code' && novaCode.busy}
+                onClick={() => (mode === 'code' ? void novaCode.startConversation() : go('/app/home'))}>
                 <Plus size={16} aria-hidden="true" />
-                <span>{t('chat.conversation.new')}</span>
+                <span>{mode === 'code' ? t('nova_ui.prism.code.new_conversation') : t('chat.conversation.new')}</span>
               </button>
               {mode === 'code' && (
                 <button

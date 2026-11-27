@@ -1,12 +1,26 @@
-import { ChevronDown, FileCode2, FolderOpen, Pin, Plus } from 'lucide-react'
+import { ChevronDown, FileCode2, FolderPlus, Pin, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useQuery } from '@data/hooks/useDataApi'
 import { useTabs } from '@renderer/hooks/tab'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
+import { toast } from '@renderer/services/toast'
 import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
+import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { getDefaultRouteTitle } from '@renderer/utils/routeTitle'
+import { type AgentWorkspaceEntity, AGENT_WORKSPACE_TYPE } from '@shared/data/api/schemas/agentWorkspaces'
 import type { ProjectAnalysis } from '@shared/ipc/schemas/workstation'
+import { CONVERSATION_ROUTES } from '@shared/utils/conversationRoute'
+
+import { CodeFolder } from './CodeFolder'
+import { useNovaCode } from './useNovaCode'
+
+function samePath(a: string | undefined, b: string) {
+  if (!a) return false
+  const trim = (value: string) => value.replace(/[\\/]+$/, '')
+  return trim(a) === trim(b)
+}
 
 export function CodeDirectory() {
   const { i18n, t } = useTranslation()
@@ -15,6 +29,20 @@ export function CodeDirectory() {
   const [project, setProject] = useState<ProjectAnalysis | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const { addFolder, startConversation, busy } = useNovaCode()
+  const { data: workspaces } = useQuery('/agent-workspaces')
+  const activeRoute = activeTab ? parseAppRouteUrl(activeTab.url) : undefined
+  const activeSessionId =
+    activeRoute?.pathname === CONVERSATION_ROUTES.agent.path
+      ? activeRoute.searchParams.get(CONVERSATION_ROUTES.agent.keyParam)
+      : null
+  const folders = (workspaces ?? []).filter((workspace) => workspace.type === AGENT_WORKSPACE_TYPE.USER)
+  const activeFolderId = folders.find((workspace) => samePath(project?.root, workspace.path))?.id
+  useEffect(() => {
+    if (activeFolderId)
+      setExpanded((current) => (current.has(activeFolderId) ? current : new Set(current).add(activeFolderId)))
+  }, [activeFolderId])
   const revision = useRef(0)
   const refresh = useCallback(async () => {
     const request = ++revision.current
@@ -48,19 +76,36 @@ export function CodeDirectory() {
     setActiveTab(tab.id)
   }
 
-  async function openProject() {
+  async function addProject() {
     setLoading(true)
     setError(false)
     try {
-      const opened = await ipcApi.request('workstation.open', {})
-      if (opened) {
-        setProject(opened)
+      const workspace = await addFolder()
+      if (workspace) {
+        setExpanded((current) => new Set(current).add(workspace.id))
+        void refresh()
         showProject()
       }
     } catch {
       setError(true)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function activate(workspace: AgentWorkspaceEntity) {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(workspace.id) && samePath(project?.root, workspace.path)) next.delete(workspace.id)
+      else next.add(workspace.id)
+      return next
+    })
+    if (samePath(project?.root, workspace.path)) return
+    try {
+      const opened = await ipcApi.request('workstation.activate', { workspaceId: workspace.id })
+      if (opened) setProject(opened)
+    } catch (err) {
+      toast.error(formatErrorMessageWithPrefix(err, t('nova_ui.prism.code.folder_unavailable')))
     }
   }
 
@@ -73,20 +118,40 @@ export function CodeDirectory() {
         <span>{t('nova_ui.prism.projects')}</span>
         <button
           type="button"
-          aria-label={t('nova_ui.prism.open_project')}
+          aria-label={t('nova_ui.prism.code.add_folder')}
+          title={t('nova_ui.prism.code.add_folder')}
           disabled={loading}
-          onClick={() => void openProject()}>
+          onClick={() => void addProject()}>
           <Plus size={15} aria-hidden="true" />
         </button>
       </div>
       {error && <p role="alert">{t('common.error')}</p>}
-      {project ? (
-        <button className="obs-project-link" type="button" title={project.root} onClick={showProject}>
-          <FolderOpen size={15} aria-hidden="true" />
-          <span>{project.name}</span>
+      {folders.length === 0 ? (
+        <button className="obs-code-empty" type="button" disabled={loading} onClick={() => void addProject()}>
+          <FolderPlus size={15} aria-hidden="true" />
+          <span>{t('nova_ui.prism.code.no_folders')}</span>
         </button>
       ) : (
-        <p>{t('nova_ui.prism.no_project')}</p>
+        <ul className="obs-code-folders">
+          {folders.map((workspace) => (
+            <CodeFolder
+              key={workspace.id}
+              workspace={workspace}
+              active={samePath(project?.root, workspace.path)}
+              expanded={expanded.has(workspace.id)}
+              activeSessionId={activeSessionId}
+              busy={busy}
+              onToggle={() => void activate(workspace)}
+              onNewConversation={() => void startConversation(workspace.id)}
+              onShowProject={() =>
+                void (async () => {
+                  await activate(workspace)
+                  showProject()
+                })()
+              }
+            />
+          ))}
+        </ul>
       )}
       <details open>
         <summary>

@@ -180,3 +180,30 @@
     inset 0 1px light-dark(#fff, rgb(255 255 255 / 6%)),
     0 24px 60px light-dark(rgb(40 60 90 / 12%), rgb(0 0 0 / 40%));
 }
+
+/* On-demand thought translation: a quiet control above the reasoning, the translation stacked below. */
+.prism-thought-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px -6px 4px 0;
+}
+.prism-thought-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+.prism-thought-tools button:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--prism-chat-ink, var(--foreground));
+  background: color-mix(in srgb, var(--prism-chat-ink, var(--foreground)) 7%, transparent);
+}
+.prism-thought-translation {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+  color: color-mix(in srgb, var(--prism-chat-ink, var(--foreground)) 78%, transparent);
+  font-size: 13px;
+}

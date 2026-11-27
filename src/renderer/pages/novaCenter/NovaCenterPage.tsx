@@ -11,7 +11,7 @@ import {
   Sparkles,
   Wallet
 } from 'lucide-react'
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ToolWorkbench } from '@renderer/components/ToolWorkbench/ToolWorkbench'
@@ -65,6 +65,23 @@ const STATE_KEYS: Record<string, string> = {
 
 const site = (path: string) => () => void openExternalWebsite(`${NOVA_WEBSITE_URL}${path}`)
 
+/** Number of portal requests in flight, so the page can show one shared loading indicator. */
+let inFlight = 0
+const inFlightListeners = new Set<() => void>()
+function trackInFlight(delta: number) {
+  inFlight = Math.max(0, inFlight + delta)
+  for (const listener of inFlightListeners) listener()
+}
+function usePortalLoading() {
+  return useSyncExternalStore(
+    (listener) => {
+      inFlightListeners.add(listener)
+      return () => inFlightListeners.delete(listener)
+    },
+    () => inFlight > 0
+  )
+}
+
 /** Loads one portal operation and keeps its result, error and busy state together. */
 function usePortal(request: NovaPortalRequest | null) {
   const [result, setResult] = useState<NovaPortalResult | null>(null)
@@ -73,9 +90,13 @@ function usePortal(request: NovaPortalRequest | null) {
   const load = useCallback(async () => {
     if (!key) return
     setBusy(true)
-    const next = await portal(JSON.parse(key) as NovaPortalRequest)
-    setResult(next)
-    setBusy(false)
+    trackInFlight(1)
+    try {
+      setResult(await portal(JSON.parse(key) as NovaPortalRequest))
+    } finally {
+      trackInFlight(-1)
+      setBusy(false)
+    }
   }, [key])
   useEffect(() => {
     void load()
@@ -670,6 +691,7 @@ export default function NovaCenterPage() {
   const { t } = useTranslation()
   const [section, setSection] = useState<Section>('overview')
   const [generation, setGeneration] = useState(0)
+  const loading = usePortalLoading()
   const content = {
     overview: <Overview onNavigate={setSection} />,
     keys: <Keys />,
@@ -684,11 +706,17 @@ export default function NovaCenterPage() {
       title={t('nova_center.title')}
       icon={Wallet}
       actions={
-        <button type="button" className="nova-center-refresh" onClick={() => setGeneration((value) => value + 1)}>
-          <RefreshCw size={14} aria-hidden /> {t('nova_center.refresh')}
+        <button
+          type="button"
+          className="nova-center-refresh"
+          aria-busy={loading || undefined}
+          onClick={() => setGeneration((value) => value + 1)}>
+          <RefreshCw size={14} aria-hidden className={loading ? 'motion-safe:animate-spin' : undefined} />
+          {t('nova_center.refresh')}
         </button>
       }>
-      <div className="nova-center">
+      <div className="nova-center" aria-busy={loading || undefined}>
+        {loading && <div className="nova-center-progress" role="progressbar" aria-label={t('nova_center.loading')} />}
         <nav className="nova-center-nav" aria-label={t('nova_center.title')}>
           {SECTIONS.map(({ id, icon: Icon, labelKey }) => (
             <button
