@@ -64,7 +64,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   cursor: pointer;
 }
 .prism-library-icon:is(:hover, [aria-expanded='true']),
@@ -110,7 +110,7 @@
   margin: 6px 8px 8px 3px;
   background: var(--prism-panel, var(--card));
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: 12px;
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
   padding: 12px;
   overflow: auto;
 }

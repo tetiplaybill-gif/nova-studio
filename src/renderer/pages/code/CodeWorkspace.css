@@ -62,7 +62,7 @@
 .obs-code-terminal-dock .nova-repo-controls button {
   padding: 3px 8px;
   border: 1px solid var(--prism-line);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   color: var(--prism-ink);
 }
 .obs-code-terminal-dock .nova-repo-controls button:disabled {
@@ -72,7 +72,7 @@
   height: clamp(115px, 25vh, 220px);
   color: var(--prism-ink);
   border: 1px solid var(--prism-line);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   overflow: hidden;
   background: var(--prism-canvas);
   padding: 5px;

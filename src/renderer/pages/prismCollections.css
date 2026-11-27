@@ -37,7 +37,7 @@
   )
   [data-slot='menu-item'][data-active] {
   color: var(--library-ink);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: color-mix(in srgb, var(--library-light) 12%, var(--library-paper));
   box-shadow: inset 2px 0 var(--library-light);
 }
@@ -47,7 +47,7 @@
 [data-ui='settings.content'] [data-prism-setting='card'] {
   --settings-group-background: var(--library-paper);
   border: 1px solid var(--library-line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
   box-shadow: inset 0 1px color-mix(in srgb, var(--library-ink) 5%, transparent);
 }
 :is([data-ui='knowledge.navigation'], [data-ui='files.navigation'], [data-ui='settings.navigation'])
@@ -103,7 +103,7 @@
 [data-prism-catalog-item] {
   background: var(--library-paper);
   border-color: var(--library-line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
   transition:
     border-color 0.16s ease-out,
     background-color 0.16s ease-out;

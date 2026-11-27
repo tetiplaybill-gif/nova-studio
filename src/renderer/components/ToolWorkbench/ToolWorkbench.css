@@ -52,7 +52,7 @@
   align-items: center;
   padding: 2px;
   border: 1px solid var(--prism-line);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: var(--prism-well);
 }
 .optical-scenes button,
@@ -65,7 +65,7 @@
   min-height: 28px;
   padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
   color: var(--prism-muted);
   font-size: 12px;
   line-height: 1.3;
@@ -230,7 +230,7 @@
   padding: 6px 10px;
   font-family: var(--font-mono, monospace);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
 }
 .optical-release-index button[aria-expanded='true'] {
   color: var(--prism-ink);
@@ -357,7 +357,7 @@
 .optical-workbench:not([data-ui='code.view'], [data-leading]) > .optical-work-area > .optical-inspector {
   margin: 6px 8px 8px 3px;
   border: 1px solid var(--prism-line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
 }
 .optical-workbench:not([data-ui='code.view'], [data-leading])
   > .optical-work-area

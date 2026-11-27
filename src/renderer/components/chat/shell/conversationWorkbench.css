@@ -53,7 +53,7 @@
   background: var(--prism-panel, var(--card));
   color: var(--prism-muted, var(--muted-foreground));
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   font:
     0.72rem ui-monospace,
     monospace;
@@ -85,7 +85,7 @@
   text-align: start;
   min-height: 28px;
   padding: 4px 8px;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--prism-radius-scale, 1));
   font-size: 0.8rem;
 }
 .prism-turn-inspector li button:hover,
@@ -105,7 +105,7 @@
   margin: 6px 4px 4px;
   padding: 5px 8px;
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   background: var(--prism-well, var(--background));
   color: inherit;
   font-size: 0.8rem;

@@ -35,7 +35,7 @@
   border-color: var(--prism-chat-line);
 }
 :is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer] {
-  border-radius: 18px;
+  border-radius: calc(18px * var(--prism-radius-scale, 1));
   color: var(--prism-chat-ink);
   background: var(--prism-chat-paper);
   box-shadow:
@@ -46,7 +46,7 @@
     border-color 160ms ease-out;
 }
 .prism-session-route [data-composer-stage] [data-prism-composer] {
-  border-radius: 16px;
+  border-radius: calc(16px * var(--prism-radius-scale, 1));
 }
 :is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]:not(.border-dashed):not(.ring-2) {
   border: 1px solid var(--prism-chat-line);

@@ -56,7 +56,7 @@
   justify-content: center;
   gap: 7px;
   white-space: nowrap;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   padding: 5px 9px;
   color: var(--deck-muted);
   font-size: 12px;
@@ -84,7 +84,7 @@
   max-width: 100%;
   padding: 2px;
   border: 1px solid var(--deck-edge);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: var(--deck-panel);
 }
 .nova-control-deck button:hover,
@@ -109,7 +109,7 @@
   width: min(100%, 1240px);
   margin-inline: auto;
   border: 1px solid var(--deck-edge);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--prism-radius-scale, 1));
   background: var(--prism-canvas, var(--background));
 }
 .nova-control-deck[data-transparent] .nova-control-body {
@@ -171,7 +171,7 @@
   padding: 6px 8px;
   gap: 9px;
   text-align: start;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   font-size: 13px;
 }
 .nova-control-directory nav button > svg,
@@ -206,7 +206,7 @@
   aspect-ratio: 2.2;
   overflow: hidden;
   border: 1px solid var(--deck-edge);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   pointer-events: none;
 }
 .nova-theme-preview-surface {
@@ -233,7 +233,7 @@
 .nova-theme-preview i {
   display: block;
   height: clamp(2px, 0.35cqi, 4px);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: var(--prism-line, var(--border));
 }
 .nova-theme-preview-directory i:nth-child(2) {
@@ -258,14 +258,14 @@
   min-height: 8px;
   padding-inline-end: 4%;
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   background: var(--prism-raised, var(--card));
 }
 .nova-theme-preview-composer span {
   width: min(23%, 12px);
   aspect-ratio: 1;
   background: var(--prism-accent, var(--primary));
-  border-radius: 3px;
+  border-radius: calc(3px * var(--prism-radius-scale, 1));
 }
 [data-control-group] {
   margin-block-start: 14px;
@@ -276,7 +276,7 @@
 }
 [data-control-group='card'] {
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: 8px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: var(--prism-panel, var(--card));
 }
 [data-control-group='plain'] {
@@ -504,7 +504,7 @@ details[data-setting-fold][open] > summary {
   max-width: 100%;
   padding: 5px 8px;
   border: 1px solid var(--deck-edge);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--prism-radius-scale, 1));
   color: var(--deck-ink);
   background: var(--prism-panel, var(--card));
 }
