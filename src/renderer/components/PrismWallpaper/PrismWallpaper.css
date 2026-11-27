@@ -1,0 +1,43 @@
+.prism-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.prism-wallpaper img,
+.prism-wallpaper video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(var(--prism-wallpaper-blur, 0px));
+  transform: scale(1.04);
+}
+/* With a wallpaper the workspace surfaces become glass over it. */
+:root[data-prism-wallpaper='on'] .obs-workbench {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+:root[data-prism-wallpaper='on'] .obs-workbench > :not(.prism-wallpaper) {
+  position: relative;
+  z-index: 1;
+}
+:root[data-prism-wallpaper='on'][data-prism-tone] {
+  --prism-wallpaper-canvas: light-dark(#f4f7fb, #0e0e11);
+  --prism-wallpaper-rail: light-dark(#e8eef6, #09090b);
+  /* Page backgrounds go clear; the workspace frame and rail carry one veil over the picture. */
+  --prism-canvas: transparent;
+  --prism-rail: color-mix(in srgb, var(--prism-wallpaper-rail) var(--prism-wallpaper-veil, 72%), transparent);
+}
+:root[data-prism-wallpaper='on'][data-prism-tone='warm'][data-prism-tone] {
+  --prism-wallpaper-canvas: light-dark(#f6f4ee, #141413);
+  --prism-wallpaper-rail: light-dark(#ebe6dc, #10100f);
+}
+:root[data-prism-wallpaper='on'] .obs-workbench-body,
+:root[data-prism-wallpaper='on'] .obs-title-strip {
+  background: transparent;
+}
+:root[data-prism-wallpaper='on'] [data-ui='app.content'] {
+  background: color-mix(in srgb, var(--prism-wallpaper-canvas) var(--prism-wallpaper-veil, 72%), transparent);
+}

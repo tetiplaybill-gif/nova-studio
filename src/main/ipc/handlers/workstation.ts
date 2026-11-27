@@ -28,6 +28,7 @@ import {
   projectFiles
 } from '@main/services/workstation/repositoryActions'
 import { InseparableEndOfFile } from '@main/services/workstation/selectedPatch'
+import { clearWallpaper, importWallpaper, WALLPAPER_EXTENSIONS } from '@main/services/workstation/wallpaper'
 import type { ProjectAnalysis, workstationRequestSchemas } from '@shared/ipc/schemas/workstation'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 
@@ -90,7 +91,22 @@ async function confirmAction(sender: WindowId | null, id: string, title: string,
   }
 }
 let changingVault = false
+const mediaRoot = () => application.getPath('feature.nova_media.data')
+
 export const workstationHandlers: IpcHandlersFor<typeof workstationRequestSchemas> = {
+  'workstation.wallpaper_choose': async (_input, ctx) => {
+    const { window } = owner(ctx.senderId)
+    const choice = await dialog.showOpenDialog(window, {
+      properties: ['openFile'],
+      filters: [{ name: 'Image or video', extensions: WALLPAPER_EXTENSIONS }]
+    })
+    if (choice.canceled || !choice.filePaths[0] || window.isDestroyed()) return null
+    return importWallpaper(mediaRoot(), choice.filePaths[0])
+  },
+  'workstation.wallpaper_clear': async (_input, ctx) => {
+    owner(ctx.senderId)
+    await clearWallpaper(mediaRoot())
+  },
   'workstation.mcp_host': async ({ serverId }, ctx) => {
     owner(ctx.senderId)
     return stdioHostMode(mcpServerService.getById(serverId))

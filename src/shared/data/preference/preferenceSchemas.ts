@@ -724,6 +724,7 @@ export interface PreferenceSchemas {
     'ui.theme_user.font_family': string
     // redux/settings/windowStyle
     'ui.window_style': PreferenceTypes.WindowStyle
+    'workstation.companion': 'off' | 'spark' | 'orbit' | 'comet'
     'workstation.lod_percent': number
     'workstation.model_defaults': Record<string, string>
     'workstation.prism_accent': 'palette' | 'cobalt' | 'iris' | 'amber' | 'mono'
@@ -732,6 +733,9 @@ export interface PreferenceSchemas {
     'workstation.prism_tone': 'cool' | 'warm'
     'workstation.reduce_motion': boolean
     'workstation.render_workers': number
+    'workstation.wallpaper_blur': number
+    'workstation.wallpaper_file': string | null
+    'workstation.wallpaper_veil': number
   }
 }
 
@@ -1082,6 +1086,7 @@ export const DefaultPreferences: PreferenceSchemas = {
     'ui.theme_user.color_primary': '#657ac2',
     'ui.theme_user.font_family': '',
     'ui.window_style': 'transparent',
+    'workstation.companion': 'spark',
     'workstation.lod_percent': 30,
     'workstation.model_defaults': {},
     'workstation.prism_accent': 'palette',
@@ -1089,7 +1094,10 @@ export const DefaultPreferences: PreferenceSchemas = {
     'workstation.prism_radius': 'standard',
     'workstation.prism_tone': 'cool',
     'workstation.reduce_motion': false,
-    'workstation.render_workers': 2
+    'workstation.render_workers': 2,
+    'workstation.wallpaper_blur': 0,
+    'workstation.wallpaper_file': null,
+    'workstation.wallpaper_veil': 72
   }
 }
 

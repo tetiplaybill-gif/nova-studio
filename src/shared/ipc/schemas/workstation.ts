@@ -66,7 +66,14 @@ const actionOutcome = z.enum([
 export type RepositoryAction = z.infer<typeof action>
 export type RepositoryOutcome = z.infer<typeof actionOutcome>
 export type RepositoryRefs = z.infer<typeof references>
+const wallpaperImport = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), path: z.string(), kind: z.enum(['image', 'video']), name: z.string() }),
+  z.object({ ok: z.literal(false), error: z.enum(['unsupported', 'too_large']) })
+])
+export type WallpaperImportResult = z.infer<typeof wallpaperImport>
 export const workstationRequestSchemas = {
+  'workstation.wallpaper_choose': defineRoute({ input: z.void(), output: wallpaperImport.nullable() }),
+  'workstation.wallpaper_clear': defineRoute({ input: z.void(), output: z.void() }),
   'workstation.mcp_host': defineRoute({
     input: z.object({ serverId: z.string().min(1).max(255) }),
     output: z.enum(['isolated', 'trusted', 'unavailable'])

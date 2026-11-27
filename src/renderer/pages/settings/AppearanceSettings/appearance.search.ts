@@ -42,6 +42,18 @@ export const entries: SettingsSearchEntry[] = [
     aliases: ['glow', 'ambient', 'aura', '光晕', '环境光']
   },
   {
+    anchorId: 'prism-companion',
+    titleKey: 'settings.workstation.companion',
+    groupKey: 'settings.theme.title',
+    aliases: ['companion', 'mascot', 'pet', 'pixel', '伙伴', '吉祥物', '像素']
+  },
+  {
+    anchorId: 'prism-wallpaper',
+    titleKey: 'settings.workstation.wallpaper',
+    groupKey: 'settings.theme.title',
+    aliases: ['wallpaper', 'background', 'video', '壁纸', '背景', '视频']
+  },
+  {
     anchorId: 'theme-color-primary',
     titleKey: 'settings.theme.color_primary',
     groupKey: 'settings.theme.title'

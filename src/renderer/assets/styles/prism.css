@@ -254,3 +254,30 @@ kbd {
   border-radius: calc(10px * var(--prism-radius-scale, 1));
   background: var(--prism-panel);
 }
+.prism-companion-preview {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+}
+.prism-beta {
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--prism-accent);
+  border-radius: 999px;
+  color: var(--prism-accent);
+  font-size: 0.65rem;
+  vertical-align: middle;
+}
+.prism-wallpaper-name {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--prism-muted);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prism-range {
+  width: min(240px, 40vw);
+  accent-color: var(--prism-accent);
+}

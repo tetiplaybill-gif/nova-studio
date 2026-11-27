@@ -20,6 +20,7 @@ import { loggerService } from '@logger'
 import ChatPreferenceSections from '@renderer/components/chat/settings/ChatPreferenceSections'
 import ResetIcon from '@renderer/components/icons/ResetIcon'
 import { LazyCodeEditor } from '@renderer/components/LazyCodeEditor'
+import { CompanionSprite } from '@renderer/components/PrismCompanion/PrismCompanion'
 import {
   SettingDescription,
   SettingDivider,
@@ -123,6 +124,13 @@ const PRISM_RADII = [
   { value: 'round', labelKey: 'settings.workstation.prismRadiusRound' }
 ] as const
 
+const PRISM_COMPANIONS = [
+  { value: 'off', labelKey: 'settings.workstation.companionOff' },
+  { value: 'spark', labelKey: 'settings.workstation.companionSpark' },
+  { value: 'orbit', labelKey: 'settings.workstation.companionOrbit' },
+  { value: 'comet', labelKey: 'settings.workstation.companionComet' }
+] as const
+
 const PRISM_GLOWS = [
   { value: 'off', labelKey: 'settings.workstation.prismGlowOff' },
   { value: 'soft', labelKey: 'settings.workstation.prismGlowSoft' },
@@ -139,6 +147,36 @@ const AppearanceSettings: FC = () => {
   const [accent, setAccent] = usePreference('workstation.prism_accent')
   const [radius, setRadius] = usePreference('workstation.prism_radius')
   const [glow, setGlow] = usePreference('workstation.prism_glow')
+  const [companion, setCompanion] = usePreference('workstation.companion')
+  const [wallpaperFile, setWallpaperFile] = usePreference('workstation.wallpaper_file')
+  const [wallpaperVeil, setWallpaperVeil] = usePreference('workstation.wallpaper_veil')
+  const [wallpaperBlur, setWallpaperBlur] = usePreference('workstation.wallpaper_blur')
+  const [wallpaperName, setWallpaperName] = useState<string | null>(null)
+  const chooseWallpaper = async () => {
+    try {
+      const result = await ipcApi.request('workstation.wallpaper_choose')
+      if (!result) return
+      if (!result.ok) {
+        toast.error(
+          t(
+            result.error === 'too_large'
+              ? 'settings.workstation.wallpaperTooLarge'
+              : 'settings.workstation.wallpaperUnsupported'
+          )
+        )
+        return
+      }
+      setWallpaperName(result.name)
+      savePrism(setWallpaperFile(result.path))
+    } catch {
+      toast.error(t('settings.workstation.saveError'))
+    }
+  }
+  const removeWallpaper = async () => {
+    savePrism(setWallpaperFile(null))
+    setWallpaperName(null)
+    await ipcApi.request('workstation.wallpaper_clear').catch(() => undefined)
+  }
   const savePrism = (save: Promise<void>) => void save.catch(() => toast.error(t('settings.workstation.saveError')))
   const [reduceMotion, setReduceMotion] = usePreference('workstation.reduce_motion')
   const [windowStyle, setWindowStyle] = usePreference('ui.window_style')
@@ -436,6 +474,79 @@ const AppearanceSettings: FC = () => {
             ))}
           </div>
         </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-prism-companion"
+          label={<SettingRowTitle>{t('settings.workstation.companion')}</SettingRowTitle>}>
+          <div className="prism-tones" role="group" aria-label={t('settings.workstation.companion')}>
+            {PRISM_COMPANIONS.map(({ value, labelKey }) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={value === (companion ?? 'spark')}
+                onClick={() => savePrism(setCompanion(value))}>
+                {value !== 'off' && <CompanionSprite id={value} className="prism-companion-preview" />}
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          id="setting-appearance-prism-wallpaper"
+          label={
+            <SettingRowTitle>
+              {t('settings.workstation.wallpaper')} <span className="prism-beta">{t('settings.workstation.beta')}</span>
+            </SettingRowTitle>
+          }>
+          <div className="prism-tones">
+            <button type="button" onClick={() => void chooseWallpaper()}>
+              {wallpaperFile ? t('settings.workstation.wallpaperChange') : t('settings.workstation.wallpaperChoose')}
+            </button>
+            {wallpaperFile && (
+              <button type="button" onClick={() => void removeWallpaper()}>
+                {t('settings.workstation.wallpaperRemove')}
+              </button>
+            )}
+          </div>
+        </SettingRow>
+        {wallpaperFile && (
+          <>
+            <SettingRow
+              id="setting-appearance-prism-wallpaper-veil"
+              label={
+                <SettingRowTitle>
+                  {t('settings.workstation.wallpaperVeil')}
+                  {wallpaperName && <span className="prism-wallpaper-name">{wallpaperName}</span>}
+                </SettingRowTitle>
+              }>
+              <input
+                type="range"
+                className="prism-range"
+                min={20}
+                max={95}
+                step={1}
+                value={wallpaperVeil ?? 72}
+                aria-label={t('settings.workstation.wallpaperVeil')}
+                onChange={(event) => savePrism(setWallpaperVeil(Number(event.target.value)))}
+              />
+            </SettingRow>
+            <SettingRow
+              id="setting-appearance-prism-wallpaper-blur"
+              label={<SettingRowTitle>{t('settings.workstation.wallpaperBlur')}</SettingRowTitle>}>
+              <input
+                type="range"
+                className="prism-range"
+                min={0}
+                max={24}
+                step={1}
+                value={wallpaperBlur ?? 0}
+                aria-label={t('settings.workstation.wallpaperBlur')}
+                onChange={(event) => savePrism(setWallpaperBlur(Number(event.target.value)))}
+              />
+            </SettingRow>
+          </>
+        )}
         <SettingDivider />
         <SettingRow
           id="setting-appearance-theme-color-primary"

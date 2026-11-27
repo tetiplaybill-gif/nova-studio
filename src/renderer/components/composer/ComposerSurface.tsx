@@ -14,6 +14,7 @@ import { ScrollArea } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import NarrowLayout from '@renderer/components/chat/layout/NarrowLayout'
+import { PrismCompanion } from '@renderer/components/PrismCompanion/PrismCompanion'
 import type { QuickPanelInputAdapter } from '@renderer/components/QuickPanel'
 import SendMessageButton from '@renderer/components/SendMessageButton'
 import { toast } from '@renderer/services/toast'
@@ -348,6 +349,7 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
             }`
       }>
       {props.topContent}
+      {!props.embedded && <PrismCompanion busy={Boolean(props.isLoading)} />}
       <div className={props.leadingContent ? 'flex items-start' : 'contents'}>
         {props.leadingContent ? <div className="shrink-0 pt-1.5 pl-3.5">{props.leadingContent}</div> : null}
         <div className="group/composer-editor relative flex min-w-0 flex-1">

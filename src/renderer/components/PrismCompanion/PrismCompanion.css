@@ -1,0 +1,76 @@
+.prism-companion {
+  position: absolute;
+  right: 22px;
+  bottom: calc(100% - 4px);
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  image-rendering: pixelated;
+}
+.prism-companion svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 0 color-mix(in srgb, #000 22%, transparent));
+}
+/* At rest nothing animates, so the companion costs no frames. */
+.prism-companion:hover svg,
+.prism-companion[data-busy] svg {
+  animation: prism-companion-bob 0.9s steps(2, jump-none) infinite;
+}
+.prism-companion[data-busy] .prism-companion-eye,
+.prism-companion:hover .prism-companion-eye {
+  animation: prism-companion-blink 3.2s steps(1) infinite;
+}
+.prism-companion[data-hop='a'] svg {
+  animation: prism-companion-hop-a 0.42s steps(4) 1;
+}
+.prism-companion[data-hop='b'] svg {
+  animation: prism-companion-hop-b 0.42s steps(4) 1;
+}
+.prism-companion:focus-visible {
+  outline: 1px solid var(--prism-accent, var(--ring));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+@keyframes prism-companion-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-2px);
+  }
+}
+@keyframes prism-companion-blink {
+  0%,
+  92% {
+    opacity: 1;
+  }
+  94% {
+    opacity: 0;
+  }
+}
+@keyframes prism-companion-hop-a {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes prism-companion-hop-b {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+:root[data-prism-motion='reduced'] .prism-companion svg,
+:root[data-prism-motion='reduced'] .prism-companion-eye {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prism-companion svg,
+  .prism-companion-eye {
+    animation: none !important;
+  }
+}

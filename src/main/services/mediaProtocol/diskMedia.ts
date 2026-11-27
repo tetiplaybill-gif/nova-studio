@@ -36,7 +36,7 @@ export class DiskMedia {
     const parts = path.relative(base, canonical).split(path.sep)
     if (
       parts.length !== 2 ||
-      !['videos', 'speech', 'studio-assets'].includes(parts[0]) ||
+      !['videos', 'speech', 'studio-assets', 'wallpaper'].includes(parts[0]) ||
       !mime[path.extname(canonical).toLowerCase()]
     )
       return null

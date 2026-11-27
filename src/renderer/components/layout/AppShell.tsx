@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { isMarkdownFilePreview, useOpenFilePreviewTab } from '@renderer/components/FilePreview'
+import { PrismWallpaper } from '@renderer/components/PrismWallpaper/PrismWallpaper'
 import { useCommandHandler, useCommandRuntime } from '@renderer/hooks/command'
 import { useTabs } from '@renderer/hooks/tab'
 import { useLeadingWindowControlsOverlay } from '@renderer/hooks/useLeadingWindowControlsOverlay'
@@ -243,6 +244,7 @@ const AppShellContent = () => {
   const leftControls = (isMac || hasLeadingWindowControls) && !isFullscreen
   return (
     <div data-ui="app.shell" className={cn('obs-workbench', isMacTransparentWindow && 'obs-window-translucent')}>
+      <PrismWallpaper />
       <div className="obs-title-strip">
         {leftControls && (
           <div className="obs-traffic" data-testid="macos-traffic-light-spacer" aria-hidden="true">
