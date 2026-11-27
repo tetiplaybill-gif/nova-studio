@@ -12,7 +12,8 @@ export const novaHandlers: IpcHandlersFor<typeof novaRequestSchemas> = {
   'nova.sign_in': ({ email, password, otp }) => novaAccountService.signIn(email, password, otp),
   'nova.create_key': () => novaAccountService.createKey(),
   'nova.summary': () => novaAccountService.summary(),
-  'nova.sign_out': () => novaAccountService.signOut()
+  'nova.sign_out': () => novaAccountService.signOut(),
+  'nova.portal': (request) => novaAccountService.portal(request)
 }
 
 export const novaMediaHandlers: IpcHandlersFor<typeof novaMediaRequestSchemas> = {

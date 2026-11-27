@@ -17,7 +17,8 @@ import {
   ScanSearch,
   Settings,
   Sparkles,
-  Store
+  Store,
+  Wallet
 } from 'lucide-react'
 
 import type { Tab } from '@renderer/hooks/tab'
@@ -42,6 +43,7 @@ export const ROUTE_ICONS: Record<string, IconComponent> = {
   '/app/translate': Languages,
   '/app/mini-app': LayoutGrid,
   '/app/launchpad': Rocket,
+  '/app/nova': Wallet,
   '/app/knowledge': FileSearch,
   '/app/file-preview': ScanSearch,
   '/app/files': Folder,

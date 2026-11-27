@@ -358,3 +358,109 @@ describe('NovaAccountService', () => {
     expect(site.seen).toHaveLength(1)
   })
 })
+
+describe('NovaAccountService website portal', () => {
+  const OTHER_KEY_ID = '01JX0000000000000000000009'
+
+  const signedIn = async (extra: Record<string, Reply[]>) => {
+    const site = fakeSite({
+      ...signInRoutes(),
+      'POST /api/platform/keys': [{ body: { id: KEY_ID, key: 'sk-nova-studio' } }],
+      ...extra
+    })
+    const nova = service(site.fetch)
+    await nova.signIn('buyer@example.com', 'secret', '')
+    await nova.createKey()
+    site.seen.length = 0
+    return { nova, site }
+  }
+
+  it('serves public operations signed out and refuses account operations without a request', async () => {
+    const site = fakeSite({
+      'GET /api/bootstrap': [{ body: { user: null, site: { name: 'NOVA', announcement: 'Hello', secret: 'x' } } }],
+      'GET /api/platform/status': [{ body: { state: 'operational' } }]
+    })
+    const nova = service(site.fetch)
+
+    expect(await nova.portal({ op: 'overview' })).toEqual({
+      ok: true,
+      data: { signedIn: false, site: { name: 'NOVA', announcement: 'Hello' } }
+    })
+    expect(await nova.portal({ op: 'status' })).toEqual({ ok: true, data: { state: 'operational' } })
+    expect(await nova.portal({ op: 'wallet' })).toEqual({ ok: false, error: 'signed_out' })
+    expect(site.seen.map((request) => request.path)).toEqual(['/api/bootstrap', '/api/platform/status'])
+  })
+
+  it('marks this computer’s key and never revokes or renames it', async () => {
+    const { nova, site } = await signedIn({
+      'GET /api/platform/keys': [
+        {
+          body: {
+            enabled: true,
+            wallet: { available_micro: 5_000_000 },
+            keys: [
+              { id: KEY_ID, name: `${NOVA_KEY_LABEL} · Mac` },
+              { id: OTHER_KEY_ID, name: 'CI' }
+            ],
+            credit_codes: [{ code: 'hidden' }]
+          }
+        }
+      ],
+      'DELETE /api/platform/keys/01JX0000000000000000000009': [{ body: { status: 'revoked' } }]
+    })
+    const overview = await nova.portal({ op: 'overview' })
+    expect(overview.ok && (overview.data.api as { keys: { id: string; current: boolean }[] }).keys).toEqual([
+      { id: KEY_ID, name: `${NOVA_KEY_LABEL} · Mac`, current: true },
+      { id: OTHER_KEY_ID, name: 'CI', current: false }
+    ])
+    expect(overview.ok && 'credit_codes' in (overview.data.api as object)).toBe(false)
+
+    expect(await nova.portal({ op: 'key.revoke', id: KEY_ID })).toEqual({ ok: false, error: 'protected_key' })
+    expect(await nova.portal({ op: 'key.update', id: OTHER_KEY_ID, name: `${NOVA_KEY_LABEL} · fake` })).toEqual({
+      ok: false,
+      error: 'protected_key'
+    })
+    expect(await nova.portal({ op: 'key.create', name: `${NOVA_KEY_LABEL} · fake` })).toEqual({
+      ok: false,
+      error: 'protected_key'
+    })
+    expect(await nova.portal({ op: 'key.revoke', id: OTHER_KEY_ID })).toEqual({
+      ok: true,
+      data: { status: 'revoked' }
+    })
+    expect(site.seen.filter((request) => request.method === 'DELETE').map((request) => request.path)).toEqual([
+      `/api/platform/keys/${OTHER_KEY_ID}`
+    ])
+  })
+
+  it('passes the website’s own refusal message through and maps an expired session', async () => {
+    const { nova } = await signedIn({
+      'POST /api/platform/credit-codes/redeem': [{ status: 422, body: { message: '兑换码无效或已使用。' } }],
+      'GET /api/platform/usage': [{ status: 401, body: {} }]
+    })
+
+    expect(await nova.portal({ op: 'redeem', code: 'NOVA-1234' })).toEqual({
+      ok: false,
+      error: 'rejected',
+      message: '兑换码无效或已使用。'
+    })
+    expect(await nova.portal({ op: 'usage', days: 30 })).toEqual({ ok: false, error: 'signed_out' })
+  })
+
+  it('sends the chosen filters as query parameters on fixed endpoints', async () => {
+    const { nova, site } = await signedIn({
+      'GET /api/products': [{ body: { data: [], total: 0 } }],
+      'GET /api/platform/usage': [{ body: { days: 7, daily: [] } }]
+    })
+
+    await nova.portal({ op: 'products', category: 'cdk', q: ' claude ', page: 2 })
+    await nova.portal({ op: 'usage', days: 7 })
+
+    const fetchMock = site.fetch as unknown as { mock: { calls: [string][] } }
+    const urls = fetchMock.mock.calls.slice(-2).map(([url]) => url)
+    expect(urls).toEqual([
+      `${NOVA_ORIGIN}/api/products?category=cdk&q=claude&page=2`,
+      `${NOVA_ORIGIN}/api/platform/usage?days=7`
+    ])
+  })
+})

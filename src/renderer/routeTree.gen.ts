@@ -31,6 +31,7 @@ import { Route as AppKnowledgeRouteImport } from './routes/app/knowledge'
 import { Route as AppLaunchpadRouteImport } from './routes/app/launchpad'
 import { Route as AppMarketplaceRouteImport } from './routes/app/marketplace'
 import { Route as AppNotesRouteImport } from './routes/app/notes'
+import { Route as AppNovaRouteImport } from './routes/app/nova'
 import { Route as AppReleaseNotesRouteImport } from './routes/app/release-notes'
 import { Route as AppScheduledTasksRouteImport } from './routes/app/scheduled-tasks'
 import { Route as AppTranslateRouteImport } from './routes/app/translate'
@@ -194,6 +195,11 @@ const AppMarketplaceRoute = AppMarketplaceRouteImport.update({
 const AppNotesRoute = AppNotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppNovaRoute = AppNovaRouteImport.update({
+  id: '/nova',
+  path: '/nova',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReleaseNotesRoute = AppReleaseNotesRouteImport.update({
@@ -495,6 +501,7 @@ export interface FileRoutesByFullPath {
   '/app/launchpad': typeof AppLaunchpadRoute
   '/app/marketplace': typeof AppMarketplaceRoute
   '/app/notes': typeof AppNotesRoute
+  '/app/nova': typeof AppNovaRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/translate': typeof AppTranslateRoute
@@ -572,6 +579,7 @@ export interface FileRoutesByTo {
   '/app/launchpad': typeof AppLaunchpadRoute
   '/app/marketplace': typeof AppMarketplaceRoute
   '/app/notes': typeof AppNotesRoute
+  '/app/nova': typeof AppNovaRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/translate': typeof AppTranslateRoute
@@ -648,6 +656,7 @@ export interface FileRoutesById {
   '/app/launchpad': typeof AppLaunchpadRoute
   '/app/marketplace': typeof AppMarketplaceRoute
   '/app/notes': typeof AppNotesRoute
+  '/app/nova': typeof AppNovaRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/translate': typeof AppTranslateRoute
@@ -728,6 +737,7 @@ export interface FileRouteTypes {
     | '/app/launchpad'
     | '/app/marketplace'
     | '/app/notes'
+    | '/app/nova'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/translate'
@@ -805,6 +815,7 @@ export interface FileRouteTypes {
     | '/app/launchpad'
     | '/app/marketplace'
     | '/app/notes'
+    | '/app/nova'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/translate'
@@ -880,6 +891,7 @@ export interface FileRouteTypes {
     | '/app/launchpad'
     | '/app/marketplace'
     | '/app/notes'
+    | '/app/nova'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/translate'
@@ -1101,6 +1113,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/app/notes'
       preLoaderRoute: typeof AppNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/nova': {
+      id: '/app/nova'
+      path: '/nova'
+      fullPath: '/app/nova'
+      preLoaderRoute: typeof AppNovaRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/release-notes': {
@@ -1499,6 +1518,7 @@ interface AppRouteChildren {
   AppLaunchpadRoute: typeof AppLaunchpadRoute
   AppMarketplaceRoute: typeof AppMarketplaceRoute
   AppNotesRoute: typeof AppNotesRoute
+  AppNovaRoute: typeof AppNovaRoute
   AppReleaseNotesRoute: typeof AppReleaseNotesRoute
   AppScheduledTasksRoute: typeof AppScheduledTasksRoute
   AppTranslateRoute: typeof AppTranslateRoute
@@ -1524,6 +1544,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLaunchpadRoute: AppLaunchpadRoute,
   AppMarketplaceRoute: AppMarketplaceRoute,
   AppNotesRoute: AppNotesRoute,
+  AppNovaRoute: AppNovaRoute,
   AppReleaseNotesRoute: AppReleaseNotesRoute,
   AppScheduledTasksRoute: AppScheduledTasksRoute,
   AppTranslateRoute: AppTranslateRoute,

@@ -15,7 +15,8 @@ import {
   Plus,
   Search,
   Settings2,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Wallet
 } from 'lucide-react'
 import {
   Activity,
@@ -51,7 +52,8 @@ const tools = [
   [Clapperboard, 'Studio', '创作工作室', '/app/create'],
   [AudioLines, 'Voice', '语音', '/app/audio'],
   [Files, 'Files', '文件', '/app/files'],
-  [Blocks, 'Extensions', '扩展', '/app/marketplace']
+  [Blocks, 'Extensions', '扩展', '/app/marketplace'],
+  [Wallet, 'NOVA Center', 'NOVA 中心', '/app/nova']
 ] as const
 const otherTools = [
   'agents',

@@ -12,6 +12,8 @@ import {
   NOVA_ORIGIN,
   type NovaAccountSummary,
   type NovaKeyResult,
+  type NovaPortalRequest,
+  type NovaPortalResult,
   type NovaSignInResult,
   type NovaStatus
 } from '@shared/ipc/schemas/nova'
@@ -58,6 +60,24 @@ class NovaHttpError extends Error {
 }
 
 class NovaOfflineError extends Error {}
+
+class NovaProtectedKeyError extends Error {}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+}
+
+function pick(source: Record<string, unknown> | null, keys: readonly string[]): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  if (!source) return result
+  for (const key of keys) if (key in source) result[key] = source[key]
+  return result
+}
+
+/** Laravel answers a paginator or a bare list; the renderer always receives `{ data: [...] }`. */
+function wrapList(body: Record<string, unknown> | null): Record<string, unknown> {
+  return body ?? { data: [] }
+}
 
 /** A header value is safe only if it cannot smuggle a second header or cookie. */
 function headerSafe(value: string): boolean {
@@ -305,6 +325,109 @@ export class NovaAccountService {
     }
   }
 
+  /**
+   * Website features shown inside NOVA Studio. Every operation maps to one fixed cdkai.cc endpoint;
+   * the session cookies stay here. Public operations (status, shop, site notice) also work signed out.
+   * This computer's own Studio key cannot be revoked or renamed from here, so the app cannot lock
+   * itself out.
+   */
+  public async portal(input: NovaPortalRequest): Promise<NovaPortalResult> {
+    const account = await this.load()
+    const anonymous: StoredAccount = { cookies: {}, csrf: '', email: '', name: '', keyId: null }
+    const isPublic = input.op === 'status' || input.op === 'products' || input.op === 'overview'
+    if (!account && !isPublic) return { ok: false, error: 'signed_out' }
+    const session = account ?? anonymous
+    const query = (params: Record<string, string | number | undefined>) => {
+      const search = new URLSearchParams()
+      for (const [key, value] of Object.entries(params))
+        if (value !== undefined && value !== '') search.set(key, String(value))
+      const text = search.toString()
+      return text ? `?${text}` : ''
+    }
+    try {
+      const data = await (async (): Promise<Record<string, unknown>> => {
+        switch (input.op) {
+          case 'overview': {
+            const boot = (await this.request(session, 'GET', '/api/bootstrap')) ?? {}
+            const site = pick(asRecord(boot.site), ['name', 'tagline', 'announcement', 'api_base_url', 'telegram'])
+            const user = asRecord(boot.user)
+            if (!account || !user) return { signedIn: false, site }
+            const api = (await this.request(account, 'GET', '/api/platform/keys')) ?? {}
+            const keys = Array.isArray(api.keys)
+              ? api.keys.map((key) => {
+                  const record = asRecord(key) ?? {}
+                  return { ...record, current: record.id === account.keyId }
+                })
+              : []
+            return {
+              signedIn: true,
+              site,
+              user: pick(user, ['name', 'email', 'balance_minor', 'held_minor', 'email_verified_at', 'role']),
+              api: { ...pick(api, ['enabled', 'group', 'wallet', 'base_url', 'min_topup_usd']), keys }
+            }
+          }
+          case 'wallet':
+            return (await this.request(session, 'GET', `/api/wallet${query({ page: input.page })}`)) ?? {}
+          case 'orders':
+            return wrapList(await this.request(session, 'GET', `/api/orders${query({ page: input.page })}`))
+          case 'usage':
+            return (await this.request(session, 'GET', `/api/platform/usage${query({ days: input.days })}`)) ?? {}
+          case 'requests':
+            return (await this.request(session, 'GET', `/api/platform/requests${query({ page: input.page })}`)) ?? {}
+          case 'products':
+            return (
+              (await this.request(
+                session,
+                'GET',
+                `/api/products${query({ category: input.category, q: input.q?.trim(), page: input.page })}`
+              )) ?? {}
+            )
+          case 'status':
+            return (await this.request(session, 'GET', '/api/platform/status')) ?? {}
+          case 'key.create': {
+            if (input.name.startsWith(NOVA_KEY_LABEL)) throw new NovaProtectedKeyError()
+            const body: Record<string, unknown> = { name: input.name }
+            if (input.spendLimitUsd) body.spend_limit_usd = input.spendLimitUsd
+            if (input.expiresDays) body.expires_days = input.expiresDays
+            return (await this.request(session, 'POST', '/api/platform/keys', body)) ?? {}
+          }
+          case 'key.update': {
+            if (input.id === account?.keyId || input.name?.startsWith(NOVA_KEY_LABEL)) throw new NovaProtectedKeyError()
+            const body: Record<string, unknown> = {}
+            if (input.name !== undefined) body.name = input.name
+            if (input.spendLimitUsd !== undefined) body.spend_limit_usd = input.spendLimitUsd
+            return (await this.request(session, 'PATCH', `/api/platform/keys/${input.id}`, body)) ?? {}
+          }
+          case 'key.revoke':
+            if (input.id === account?.keyId) throw new NovaProtectedKeyError()
+            return (await this.request(session, 'DELETE', `/api/platform/keys/${input.id}`)) ?? {}
+          case 'redeem':
+            return (
+              (await this.request(session, 'POST', '/api/platform/credit-codes/redeem', { code: input.code })) ?? {}
+            )
+        }
+      })()
+      if (account) await this.save()
+      return { ok: true, data }
+    } catch (error) {
+      return { ok: false, ...this.portalError(error) }
+    }
+  }
+
+  private portalError(error: unknown): Omit<Extract<NovaPortalResult, { ok: false }>, 'ok'> {
+    if (error instanceof NovaProtectedKeyError) return { error: 'protected_key' }
+    if (error instanceof NovaOfflineError) return { error: 'offline' }
+    if (error instanceof NovaHttpError) {
+      const message = typeof error.body?.message === 'string' ? error.body.message.slice(0, 300) : undefined
+      if (error.status === 401 || error.status === 419) return { error: 'signed_out' }
+      if (error.status === 429) return { error: 'too_many_attempts' }
+      if (error.status === 404) return { error: 'not_found' }
+      if (error.status === 403 || error.status === 409 || error.status === 422) return { error: 'rejected', message }
+    }
+    logger.warn('A NOVA website request failed', error as Error)
+    return { error: 'unavailable' }
+  }
+
   private signInError(error: unknown): Exclude<NovaSignInResult, { ok: true }>['error'] {
     if (error instanceof NovaOfflineError) return 'offline'
     if (error instanceof NovaHttpError) {
@@ -330,7 +453,7 @@ export class NovaAccountService {
 
   private async request(
     account: StoredAccount,
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: Record<string, unknown>
   ): Promise<Record<string, unknown> | null> {

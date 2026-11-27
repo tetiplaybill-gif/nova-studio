@@ -1,0 +1,258 @@
+.nova-center {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 18px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  container-type: inline-size;
+}
+.nova-center-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nova-center-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
+  color: var(--prism-muted, var(--muted-foreground));
+  text-align: start;
+}
+.nova-center-nav button:hover,
+.nova-center-nav button[aria-current='page'] {
+  color: var(--prism-ink, var(--foreground));
+  background: var(--prism-wash, var(--accent));
+}
+.nova-center-body {
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 24px;
+}
+.nova-center-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.nova-center-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.nova-center-card,
+.nova-center-product,
+.nova-center-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  background: var(--prism-panel, var(--card));
+  box-shadow: 0 1px 0 var(--prism-glint, transparent) inset;
+}
+.nova-center-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nova-center-card h2,
+.nova-center-product h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 560;
+}
+.nova-center-figure {
+  font-size: 1.6rem;
+  font-weight: 520;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.nova-center-muted {
+  margin: 0;
+  color: var(--prism-muted, var(--muted-foreground));
+  font-size: 0.78rem;
+}
+.nova-center-announcement,
+.nova-center-notice {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--prism-accent, var(--primary)) 45%, transparent);
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  background: color-mix(in srgb, var(--prism-accent, var(--primary)) 10%, transparent);
+  font-size: 0.8rem;
+}
+.nova-center button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+}
+.nova-center-actions,
+.nova-center-links,
+.nova-center-chips,
+.nova-center-inline,
+.nova-center-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.nova-center-toolbar {
+  justify-content: space-between;
+}
+.nova-center-actions button,
+.nova-center-links button,
+.nova-center-chips button,
+.nova-center-inline button,
+.nova-center-card header button,
+.nova-center-product button,
+.nova-center-row-actions button,
+.nova-center-notice button,
+.nova-center-refresh {
+  padding: 5px 10px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  color: var(--prism-ink, var(--foreground));
+}
+.nova-center button.primary,
+.nova-center-chips button[aria-pressed='true'] {
+  border-color: var(--prism-accent, var(--primary));
+  background: color-mix(in srgb, var(--prism-accent, var(--primary)) 18%, transparent);
+}
+.nova-center button.danger {
+  border-color: color-mix(in srgb, #d0453b 60%, transparent);
+  color: #e0675e;
+}
+.nova-center button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.nova-center-inline input {
+  min-width: 0;
+  flex: 1 1 150px;
+  padding: 5px 9px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--background));
+  color: inherit;
+  font-size: 0.8rem;
+}
+.nova-center-secret code {
+  padding: 8px;
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--background));
+  font-size: 0.78rem;
+  word-break: break-all;
+  user-select: all;
+}
+.nova-center-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.nova-center-table th {
+  text-align: start;
+  font-weight: 500;
+  color: var(--prism-muted, var(--muted-foreground));
+}
+.nova-center-table th,
+.nova-center-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--prism-line, var(--border));
+  vertical-align: middle;
+}
+.nova-center-table td.negative {
+  color: #e0675e;
+}
+.nova-center-table td.positive {
+  color: #4fb38a;
+}
+.nova-center-row-actions {
+  text-align: end;
+  white-space: nowrap;
+}
+.nova-center-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: 999px;
+  color: var(--prism-muted, var(--muted-foreground));
+  font-size: 0.7rem;
+}
+.nova-center-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 90px;
+  padding: 8px;
+  border: 1px solid var(--prism-line, var(--border));
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+}
+.nova-center-bars span {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--prism-accent, var(--primary));
+  opacity: 0.75;
+}
+.nova-center-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.nova-center-product p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.nova-center-product footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.nova-center-product footer button {
+  margin-inline-start: auto;
+}
+.nova-center-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  font-weight: 520;
+}
+.nova-center-state span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #4fb38a;
+}
+.nova-center-state[data-state='degraded'] span {
+  background: #e0a33b;
+}
+.nova-center-state[data-state='outage'] span,
+.nova-center-state[data-state='closed'] span {
+  background: #d0453b;
+}
+@container (max-width: 640px) {
+  .nova-center {
+    grid-template-columns: 1fr;
+  }
+  .nova-center-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
