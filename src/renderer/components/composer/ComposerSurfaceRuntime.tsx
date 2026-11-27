@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, ScrollArea, Tooltip } from '@cherrystudio/ui'
 import { cn } from '@cherrystudio/ui/lib/utils'
 import NarrowLayout from '@renderer/components/chat/layout/NarrowLayout'
+import { PrismCompanion } from '@renderer/components/PrismCompanion/PrismCompanion'
 import type {
   QuickPanelInputAdapter,
   QuickPanelInputEvent,
@@ -2454,6 +2455,7 @@ export default function ComposerSurfaceRuntime({
           "border-2 border-dashed border-success before:pointer-events-none before:absolute before:inset-0 before:z-5 before:rounded-[18px] before:bg-success/[0.03] before:content-['']",
         isExpanded && 'expanded'
       )}>
+      {!embedded && <PrismCompanion busy={Boolean(isLoading)} />}
       {!isCompact && !embedded ? (
         <>
           <div

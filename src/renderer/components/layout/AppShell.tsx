@@ -258,6 +258,7 @@ const AppShellContent = () => {
           <i />
           NOVA Studio
         </span>
+        <div id="obs-title-nav" className="obs-title-nav" />
         {tabBar}
       </div>
       <div className="obs-workbench-body">

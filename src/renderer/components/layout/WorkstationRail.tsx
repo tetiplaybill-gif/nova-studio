@@ -28,6 +28,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { useSidebarResize } from '@renderer/components/Sidebar'
@@ -43,6 +44,7 @@ import { CodeDirectory } from './WorkstationDirectory'
 import { WorkstationJobs } from './WorkstationJobs'
 
 import './Workstation.css'
+import './prismChatMode.css'
 
 const modes = [
   [Code2, 'Code', '编程', '/app/code'],
@@ -70,7 +72,7 @@ const otherTools = [
   'release-notes'
 ]
 
-const compactQuery = '(max-width: 1000px)'
+const compactQuery = '(max-width: 760px)'
 function subscribeToCompactWidth(listener: () => void) {
   const media = window.matchMedia(compactQuery)
   media.addEventListener('change', listener)
@@ -89,6 +91,8 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
   const resizeDirectory = useCallback((width: number) => setDirectoryWidth(Math.min(280, Math.max(180, width))), [])
   const { sidebarRef, startResizing } = useSidebarResize(directoryWidth, resizeDirectory)
   const history = useWorkspaceHistory()
+  const [titleNav, setTitleNav] = useState<HTMLElement | null>(null)
+  useEffect(() => setTitleNav(document.getElementById('obs-title-nav')), [])
   const navigationId = useId()
   const [selectedMode, setSelectedMode] = useState<'code' | 'chat'>('code')
   const [allTools, showTools] = useState(false)
@@ -137,66 +141,122 @@ export function WorkstationRail({ isFullscreen }: { isFullscreen: boolean }) {
       style={{ '--obs-directory-width': `${directoryWidth}px` } as CSSProperties}>
       <div ref={sidebarRef} className="obs-directory-frame">
         <nav id={navigationId} aria-label={zh ? '工作区' : 'Workspaces'} className="obs-directory-rail">
-          <header className="obs-rail-head">
-            <button
-              type="button"
-              title={t('nova_ui.nav.home')}
-              aria-label={t('nova_ui.nav.home')}
-              aria-current={current === '/app/home' ? 'page' : undefined}
-              onClick={() => go('/app/home')}>
-              <House size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              title={folded ? (zh ? '展开侧栏' : 'Expand sidebar') : zh ? '折叠侧栏' : 'Collapse sidebar'}
-              aria-expanded={!folded}
-              aria-controls={navigationId}
-              onClick={() => setFoldedOverride(!folded)}>
-              {folded ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-            </button>
-            <button
-              type="button"
-              title={t('nova_ui.prism.back')}
-              aria-label={t('nova_ui.prism.back')}
-              disabled={!history.back}
-              onClick={history.back}>
-              <ArrowLeft size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              title={t('nova_ui.prism.forward')}
-              aria-label={t('nova_ui.prism.forward')}
-              disabled={!history.forward}
-              onClick={history.forward}>
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="obs-search"
-              title={zh ? '搜索' : 'Search'}
-              aria-label={zh ? '搜索' : 'Search'}
-              onClick={() => void GlobalSearchPopup.show()}>
-              <Search size={15} />
-            </button>
-          </header>
-          <div className="obs-modes" data-mode={mode} role="group" aria-label={t('nova_ui.prism.mode')}>
-            <span className="obs-mode-indicator" aria-hidden="true" />
-            {modes.map(([Icon, en, cn, url], index) => {
-              const next = index === 0 ? 'code' : 'chat'
-              return (
+          {folded ? (
+            <header className="obs-rail-head">
+              <button
+                type="button"
+                title={t('nova_ui.nav.home')}
+                aria-label={t('nova_ui.nav.home')}
+                aria-current={current === '/app/home' ? 'page' : undefined}
+                onClick={() => go('/app/home')}>
+                <House size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                title={folded ? (zh ? '展开侧栏' : 'Expand sidebar') : zh ? '折叠侧栏' : 'Collapse sidebar'}
+                aria-expanded={!folded}
+                aria-controls={navigationId}
+                onClick={() => setFoldedOverride(!folded)}>
+                {folded ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              </button>
+              <button
+                type="button"
+                title={t('nova_ui.prism.back')}
+                aria-label={t('nova_ui.prism.back')}
+                disabled={!history.back}
+                onClick={history.back}>
+                <ArrowLeft size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                title={t('nova_ui.prism.forward')}
+                aria-label={t('nova_ui.prism.forward')}
+                disabled={!history.forward}
+                onClick={history.forward}>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="obs-search"
+                title={zh ? '搜索' : 'Search'}
+                aria-label={zh ? '搜索' : 'Search'}
+                onClick={() => void GlobalSearchPopup.show()}>
+                <Search size={15} />
+              </button>
+            </header>
+          ) : (
+            titleNav &&
+            createPortal(
+              <>
                 <button
-                  key={url}
                   type="button"
-                  title={zh ? cn : en}
-                  aria-label={zh ? cn : en}
-                  aria-pressed={mode === next}
-                  aria-current={current === url ? 'page' : undefined}
-                  onClick={() => switchMode(next, url)}>
-                  <Icon size={14} aria-hidden="true" />
-                  <span>{zh ? cn : en}</span>
+                  title={t('nova_ui.nav.home')}
+                  aria-label={t('nova_ui.nav.home')}
+                  aria-current={current === '/app/home' ? 'page' : undefined}
+                  onClick={() => go('/app/home')}>
+                  <House size={15} aria-hidden="true" />
                 </button>
-              )
-            })}
+                <button
+                  type="button"
+                  title={t('nova_ui.prism.back')}
+                  aria-label={t('nova_ui.prism.back')}
+                  disabled={!history.back}
+                  onClick={history.back}>
+                  <ArrowLeft size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  title={t('nova_ui.prism.forward')}
+                  aria-label={t('nova_ui.prism.forward')}
+                  disabled={!history.forward}
+                  onClick={history.forward}>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </>,
+              titleNav
+            )
+          )}
+          <div className={folded ? undefined : 'obs-rail-top'}>
+            <div className="obs-modes" data-mode={mode} role="group" aria-label={t('nova_ui.prism.mode')}>
+              <span className="obs-mode-indicator" aria-hidden="true" />
+              {modes.map(([Icon, en, cn, url], index) => {
+                const next = index === 0 ? 'code' : 'chat'
+                return (
+                  <button
+                    key={url}
+                    type="button"
+                    title={zh ? cn : en}
+                    aria-label={zh ? cn : en}
+                    aria-pressed={mode === next}
+                    aria-current={current === url ? 'page' : undefined}
+                    onClick={() => switchMode(next, url)}>
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{zh ? cn : en}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {!folded && (
+              <>
+                <button
+                  type="button"
+                  className="obs-search"
+                  title={zh ? '搜索' : 'Search'}
+                  aria-label={zh ? '搜索' : 'Search'}
+                  onClick={() => void GlobalSearchPopup.show()}>
+                  <Search size={15} />
+                </button>
+                <button
+                  type="button"
+                  title={folded ? (zh ? '展开侧栏' : 'Expand sidebar') : zh ? '折叠侧栏' : 'Collapse sidebar'}
+                  aria-expanded={!folded}
+                  aria-controls={navigationId}
+                  onClick={() => setFoldedOverride(!folded)}>
+                  {folded ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+                </button>
+              </>
+            )}
           </div>
 
           {(mode === 'code' || folded) && (

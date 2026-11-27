@@ -22,6 +22,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
 import { CherryCloudModelSelector } from '@renderer/components/cherryCloud/CherryCloudModelSelector'
 import { writeChatDraftCache } from '@renderer/components/composer/variants/chat/chatDraftCache'
+import { PrismSparkle } from '@renderer/components/PrismSparkle/PrismSparkle'
 import { useIsActiveTab, useTabs } from '@renderer/hooks/tab'
 import { useKnowledgeBases } from '@renderer/hooks/useKnowledgeBase'
 import { useDefaultModel } from '@renderer/hooks/useModel'
@@ -62,6 +63,7 @@ export default function MissionControl() {
   const { openTab } = useTabs()
   const { createTopic } = useTopicMutations()
   const { summary, status, unavailable } = useNovaSummary()
+  const greetingName = summary?.name?.trim() ?? ''
   const accountLabel = summary?.keyActive
     ? t('nova_ui.settings.balance', { amount: formatUsd(summary.balanceUsd) })
     : status?.signedIn === false
@@ -205,10 +207,10 @@ export default function MissionControl() {
           <header>
             <h1 id="obs-home-title">
               <small className="obs-intro">
-                <i className="obs-diamond" aria-hidden="true" />
-                {zh ? '工作台' : 'Mission Control'}
+                <PrismSparkle size={20} />
+                {greetingName ? (zh ? `你好，${greetingName}` : `Hello, ${greetingName}`) : zh ? '你好' : 'Hello'}
               </small>
-              {zh ? '有什么我可以帮你的？' : 'How can I help?'}
+              {zh ? '有什么我可以帮你的？' : 'How can I help you?'}
             </h1>
           </header>
           <form
@@ -219,7 +221,7 @@ export default function MissionControl() {
             }}>
             <textarea
               aria-label={zh ? '对话草稿' : 'Chat draft'}
-              placeholder={zh ? '从一个问题开始…' : 'Start with a question…'}
+              placeholder={zh ? '问点什么，或整理一份想法…' : 'Ask anything, or organize a thought…'}
               value={draft}
               rows={2}
               onChange={(event) => setDraft(event.target.value)}
@@ -297,6 +299,7 @@ export default function MissionControl() {
                     className="obs-compose-model"
                     title={draftModel?.name}
                     aria-label={t('button.select_model')}>
+                    <PrismSparkle size={13} />
                     <span>{draftModel?.name ?? t('button.select_model')}</span>
                     <ChevronDown size={13} aria-hidden="true" />
                   </button>

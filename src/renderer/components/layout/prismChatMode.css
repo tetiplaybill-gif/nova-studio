@@ -1,0 +1,134 @@
+/*
+ * Prism "Chat mode" shell: one quiet sidebar (Code/Chat switch with search and
+ * collapse beside it), a borderless title bar, and conversation rows set as text.
+ * NOVA's own implementation of the look; no third-party code.
+ */
+
+/* Title bar: blends into the canvas; tabs read as quiet text. */
+.obs-title-strip {
+  background: var(--prism-canvas);
+  border-bottom-color: color-mix(in srgb, var(--prism-line) 55%, transparent);
+}
+.obs-title-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 6px;
+  -webkit-app-region: no-drag;
+}
+.obs-title-nav:empty {
+  display: none;
+}
+.obs-title-nav button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  color: var(--prism-muted);
+}
+.obs-title-nav button:is(:hover, :focus-visible) {
+  background: var(--prism-wash);
+  color: var(--prism-ink);
+}
+.obs-title-nav button:disabled {
+  opacity: 0.35;
+}
+.obs-title-nav button[aria-current] {
+  color: var(--prism-ink);
+}
+.obs-wordmark {
+  padding-inline: 10px 8px;
+}
+.obs-title-strip [data-ui='app.tab-bar'] .shell-navigation-item {
+  background: transparent;
+  box-shadow: none;
+  color: var(--prism-muted);
+}
+.obs-title-strip [data-ui='app.tab-bar'] .shell-navigation-item[data-active='true'] {
+  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
+  box-shadow: none;
+  color: var(--prism-ink);
+}
+
+/* Sidebar */
+.obs-directory {
+  background: light-dark(var(--prism-rail), color-mix(in srgb, #fff 3.5%, var(--prism-canvas)));
+  border-inline-end-color: color-mix(in srgb, var(--prism-line) 60%, transparent);
+}
+.obs-rail-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0 4px;
+}
+.obs-rail-top .obs-modes {
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+  border-color: color-mix(in srgb, var(--prism-line) 70%, transparent);
+  background: color-mix(in srgb, var(--prism-ink) 4%, var(--prism-rail));
+  border-radius: 999px;
+}
+.obs-rail-top .obs-modes button {
+  flex: 1;
+  justify-content: center;
+  min-height: 24px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.obs-rail-top .obs-modes button[aria-pressed='true'] {
+  color: var(--prism-ink);
+  font-weight: 560;
+}
+.obs-rail-top > button {
+  flex: none;
+  justify-content: center;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: calc(6px * var(--prism-radius-scale, 1));
+}
+.obs-directory-rail {
+  gap: 6px;
+  padding: 10px 10px 10px;
+}
+.obs-directory-rail button {
+  font-size: 13px;
+}
+.obs-library button,
+.obs-directory-rail > button {
+  color: var(--prism-ink);
+}
+
+/* Conversation rows: titles as text, no icons; folders and sections stay muted. */
+.obs-chat-topic-link > svg:first-child {
+  display: none;
+}
+.obs-chat-topic-row .obs-chat-topic-link {
+  min-height: 30px;
+  color: var(--prism-ink);
+  font-size: 13px;
+  font-weight: 450;
+}
+.obs-chat-topic-row .obs-chat-topic-link[aria-current] {
+  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
+  box-shadow: none;
+}
+.obs-rail-foot {
+  border-top-color: color-mix(in srgb, var(--prism-line) 55%, transparent);
+}
+.obs-rail-foot button {
+  color: var(--prism-muted);
+  font-size: 12.5px;
+}
+
+/* Section labels stay small and quiet so conversation titles carry the column. */
+.obs-chat-directory details > summary {
+  color: color-mix(in srgb, var(--prism-muted) 82%, transparent);
+  font-size: 11.5px;
+}
+.obs-chat-directory details > p {
+  color: color-mix(in srgb, var(--prism-muted) 60%, transparent);
+  font-size: 11.5px;
+}
