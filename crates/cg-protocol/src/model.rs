@@ -716,7 +716,7 @@ impl AntigravityProxyStatus {
     }
 }
 
-/// Asynchronous release check phase for ClaudeGuard and external components.
+/// Asynchronous release check phase for NovaGuard and external components.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateCheckPhase {
@@ -742,7 +742,7 @@ impl UpdateCheckPhase {
     }
 }
 
-/// Update check status for a single tracked component (ClaudeGuard or antigravity-proxy).
+/// Update check status for a single tracked component (NovaGuard or antigravity-proxy).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentUpdateStatus {
@@ -771,7 +771,7 @@ pub struct ComponentUpdateStatus {
 fn default_claudeguard_update_status() -> ComponentUpdateStatus {
     ComponentUpdateStatus {
         id: "claudeguard".into(),
-        name: "ClaudeGuard 主程序".into(),
+        name: "ClaudeGuard 上游版本".into(),
         repo: "daha1216/ClaudeGuard".into(),
         installed_version: Some(env!("CARGO_PKG_VERSION").into()),
         ..ComponentUpdateStatus::default()

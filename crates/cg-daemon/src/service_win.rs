@@ -1,6 +1,6 @@
-//! Windows Service (`ClaudeGuardService`) host, SCM installer helpers, and `--console` mode.
+//! Windows Service (`NovaGuardService`) host, SCM installer helpers, and `--console` mode.
 //!
-//! Runs `claudeguard-daemon.exe` as an auto-start `LocalSystem` Windows Service via
+//! Runs `nova-guard-daemon.exe` as an auto-start `LocalSystem` Windows Service via
 //! `StartServiceCtrlDispatcherW` / `RegisterServiceCtrlHandlerExW` / `SetServiceStatus`,
 //! or in foreground `--console` mode for local development and integration testing.
 
@@ -15,15 +15,15 @@ use crate::ipc_pipe::PipeServer;
 use crate::journal::{HealReport, RecoveryExecutor};
 use cg_platform::PlatformDriver;
 
-/// Windows Service internal name (`ClaudeGuardService`).
-pub const SERVICE_NAME: &str = "ClaudeGuardService";
+/// Windows Service internal name (`NovaGuardService`).
+pub const SERVICE_NAME: &str = "NovaGuardService";
 
 /// Human-readable display name shown in `services.msc`.
-pub const SERVICE_DISPLAY_NAME: &str = "ClaudeGuard Daemon Service";
+pub const SERVICE_DISPLAY_NAME: &str = "NovaGuard Daemon Service";
 
 /// Service description registered in SCM.
 pub const SERVICE_DESCRIPTION: &str =
-    "ClaudeGuard v5 kernel WFP network egress guard, WAL crash recovery, Sovereign Vaults, and Named Pipe IPC coordinator";
+    "NOVA Guard v5 kernel WFP network egress guard, WAL crash recovery, Sovereign Vaults, and Named Pipe IPC coordinator";
 
 /// Behavior on Windows Service stop or OS shutdown control signals.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,7 +377,7 @@ pub fn run_console_until(
 ) -> Result<(), String> {
     let runtime = DaemonRuntime::start(config.clone(), driver, probe_runner, recovery_executor)?;
     eprintln!(
-        "claudeguard-daemon --console listening on {} (data_dir={}; heal={:?})",
+        "nova-guard-daemon --console listening on {} (data_dir={}; heal={:?})",
         runtime.pipe_name(),
         config.data_dir.display(),
         runtime.heal_report().status
@@ -691,7 +691,7 @@ mod win_service {
         })
     }
 
-    /// Installs or updates `ClaudeGuardService` (`LocalSystem`, `SERVICE_AUTO_START`) and optionally starts it.
+    /// Installs or updates `NovaGuardService` (`LocalSystem`, `SERVICE_AUTO_START`) and optionally starts it.
     pub fn install_service(
         exe_path: &Path,
         start_now: bool,
@@ -813,7 +813,7 @@ mod win_service {
         })
     }
 
-    /// Stops (if running) and deletes `ClaudeGuardService` from SCM (idempotent if absent).
+    /// Stops (if running) and deletes `NovaGuardService` from SCM (idempotent if absent).
     pub fn uninstall_service() -> Result<bool, String> {
         let svc_name_w = to_wide_null(SERVICE_NAME);
         let scm = unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ALL_ACCESS) }
@@ -845,7 +845,7 @@ mod win_service {
         Ok(true)
     }
 
-    /// Queries the current status of `ClaudeGuardService` from SCM without requiring admin rights.
+    /// Queries the current status of `NovaGuardService` from SCM without requiring admin rights.
     pub fn query_service_status() -> Result<ServiceState, String> {
         let svc_name_w = to_wide_null(SERVICE_NAME);
         let scm = unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) }
@@ -944,7 +944,7 @@ mod tests {
 
     fn test_pipe() -> String {
         let n = SVC_TEST_PIPE_SEQ.fetch_add(1, Ordering::Relaxed);
-        format!(r"\\.\pipe\ClaudeGuardV4-svc-{}-{n}", std::process::id())
+        format!(r"\\.\pipe\NovaGuardV5-svc-{}-{n}", std::process::id())
     }
 
     #[test]
@@ -983,15 +983,15 @@ mod tests {
 
         // ImagePath sanitization & canonicalization.
         assert_eq!(
-            sanitize_service_exe_str(r"\\?\C:\Program Files\ClaudeGuard\claudeguard-daemon.exe")
+            sanitize_service_exe_str(r"\\?\C:\Program Files\NovaGuard\nova-guard-daemon.exe")
                 .unwrap(),
-            r#""C:\Program Files\ClaudeGuard\claudeguard-daemon.exe""#
+            r#""C:\Program Files\NovaGuard\nova-guard-daemon.exe""#
         );
         assert_eq!(
-            sanitize_service_exe_str(r"\\?\UNC\server\share\claudeguard-daemon.exe").unwrap(),
-            r#""\\?\UNC\server\share\claudeguard-daemon.exe""#
+            sanitize_service_exe_str(r"\\?\UNC\server\share\nova-guard-daemon.exe").unwrap(),
+            r#""\\?\UNC\server\share\nova-guard-daemon.exe""#
         );
-        assert!(sanitize_service_exe_str("中文路径\\claudeguard-daemon.exe").is_ok());
+        assert!(sanitize_service_exe_str("中文路径\\nova-guard-daemon.exe").is_ok());
         assert!(sanitize_service_exe_str(r#"C:\bad"quote\daemon.exe"#).is_err());
         assert!(
             format_service_binary_path(Path::new(r"C:\nonexistent-cg-test\daemon.exe")).is_err()
@@ -1010,7 +1010,7 @@ mod tests {
                     step_id: 1,
                     description: "leftover lockdown".into(),
                     action: WalAction::AddFirewallRule {
-                        rule_name: "ClaudeGuard Lockdown (claude)".into(),
+                        rule_name: "NovaGuard Lockdown (claude)".into(),
                         program: None,
                         direction: FirewallDirection::Outbound,
                     },
@@ -1020,7 +1020,7 @@ mod tests {
             .unwrap();
 
         let exec = Arc::new(MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Lockdown (claude)".into()],
+            firewall_rules: vec!["NovaGuard Lockdown (claude)".into()],
             ..Default::default()
         }));
         let driver: Arc<dyn PlatformDriver> = Arc::new(UnsupportedPlatformDriver::default());
@@ -1058,7 +1058,7 @@ mod tests {
                     step_id: 1,
                     description: "active cut".into(),
                     action: WalAction::GlobalFirewallCut {
-                        rule_name: "ClaudeGuard Cut All".into(),
+                        rule_name: "NovaGuard Cut All".into(),
                     },
                 }],
                 BaselineState::default(),
@@ -1068,7 +1068,7 @@ mod tests {
             .lock()
             .unwrap()
             .firewall_rules
-            .push("ClaudeGuard Cut All".into());
+            .push("NovaGuard Cut All".into());
 
         runtime
             .shutdown_graceful(StopBehavior::PreserveFailClosed)
@@ -1091,7 +1091,7 @@ mod tests {
             .lock()
             .unwrap()
             .firewall_rules
-            .push("ClaudeGuard Block Out (claude)".into());
+            .push("NovaGuard Block Out (claude)".into());
         runtime2
             .shutdown_graceful(StopBehavior::RunFlowBCleanup)
             .unwrap();

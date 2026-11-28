@@ -8,7 +8,7 @@ use std::io::Read;
 pub const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
 
 /// User-Agent sent on anchor probe requests.
-pub const USER_AGENT: &str = "ClaudeGuard/4.0";
+pub const USER_AGENT: &str = "NOVA-Guard/5.0";
 
 /// Reads at most [`MAX_BODY_BYTES`] from a stream, replacing invalid UTF-8 lossily.
 pub fn read_body_limited(reader: impl Read) -> String {

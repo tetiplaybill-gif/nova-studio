@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use tempfile::NamedTempFile;
 
 /// Non-secret user-readable offline hook policy file written under `<user_home>` so non-elevated
-/// `claudeguard-cli --hook-gate` honors `FailOpenWithWarn` and `Disarmed` when the service is offline.
+/// `nova-guard-cli --hook-gate` honors `FailOpenWithWarn` and `Disarmed` when the service is offline.
 pub const HOOK_POLICY_FILE: &str = ".claudeguard-hook-policy.json";
 
 /// Public, credential-free offline hook policy mirrored for non-admin CLI processes.
@@ -29,30 +29,30 @@ pub struct PublicHookPolicy {
 }
 
 /// Primary start marker injected into PowerShell `$PROFILE`.
-pub const PWSH_BLOCK_START: &str = "# >>> ClaudeGuard v5 Hook >>>";
+pub const PWSH_BLOCK_START: &str = "# >>> NOVA Guard v5 Hook >>>";
 /// Primary end marker injected into PowerShell `$PROFILE`.
-pub const PWSH_BLOCK_END: &str = "# <<< ClaudeGuard v5 Hook <<<";
+pub const PWSH_BLOCK_END: &str = "# <<< NOVA Guard v5 Hook <<<";
 
 /// Legacy/alternate spec markers recognized cleanly when upgrading or stripping blocks.
-const ALT_PWSH_BLOCK_START: &str = "# >>> ClaudeGuard v5 CLI Shield >>>";
-const ALT_PWSH_BLOCK_END: &str = "# <<< ClaudeGuard v5 CLI Shield <<<";
+const ALT_PWSH_BLOCK_START: &str = "# >>> NOVA Guard v5 CLI Shield >>>";
+const ALT_PWSH_BLOCK_END: &str = "# <<< NOVA Guard v5 CLI Shield <<<";
 
-/// Resolves the `claudeguard-cli.exe` path adjacent to the current executable, falling back
-/// to the standard install path `C:\Program Files\ClaudeGuard\claudeguard-cli.exe`.
+/// Resolves the `nova-guard-cli.exe` path adjacent to the current executable, falling back
+/// to the standard install path `C:\Program Files\NovaGuard\nova-guard-cli.exe`.
 pub fn resolve_cli_exe_path() -> PathBuf {
     if let Ok(cur) = std::env::current_exe() {
         if let Some(dir) = cur.parent() {
-            let sibling = dir.join("claudeguard-cli.exe");
+            let sibling = dir.join("nova-guard-cli.exe");
             if sibling.is_file() {
                 return sibling;
             }
-            let sibling_unix = dir.join("claudeguard-cli");
+            let sibling_unix = dir.join("nova-guard-cli");
             if sibling_unix.is_file() {
                 return sibling_unix;
             }
         }
     }
-    PathBuf::from(r"C:\Program Files\ClaudeGuard\claudeguard-cli.exe")
+    PathBuf::from(r"C:\Program Files\NovaGuard\nova-guard-cli.exe")
 }
 
 /// Resolves the active interactive user's home directory (Session-0 safe).
@@ -158,10 +158,10 @@ pub fn default_claude_settings_path(user_home: &Path) -> PathBuf {
     user_home.join(".claude").join("settings.json")
 }
 
-/// Returns true if a hook command string is managed by ClaudeGuard.
+/// Returns true if a hook command string is managed by NovaGuard.
 pub fn is_claudeguard_hook_command(cmd: &str) -> bool {
     let low = cmd.to_ascii_lowercase();
-    low.contains("claudeguard-cli") && low.contains("--hook-gate")
+    low.contains("nova-guard-cli") && low.contains("--hook-gate")
 }
 
 fn entry_is_claudeguard_managed(entry: &Value) -> bool {
@@ -266,7 +266,7 @@ pub fn merge_claude_settings_value(
             .as_array_mut()
             .ok_or_else(|| format!("settings.json 中的 `hooks.{event_key}` 必须为 JSON 数组"))?;
 
-        // Strip previous ClaudeGuard entries while preserving all user-defined hooks intact.
+        // Strip previous NovaGuard entries while preserving all user-defined hooks intact.
         arr.retain(|item| !entry_is_claudeguard_managed(item));
 
         if install {
@@ -277,7 +277,7 @@ pub fn merge_claude_settings_value(
     Ok(())
 }
 
-/// Checks whether a Claude Code `settings.json` file currently contains ClaudeGuard's
+/// Checks whether a Claude Code `settings.json` file currently contains NovaGuard's
 /// `UserPromptSubmit` hook entry.
 pub fn is_claude_settings_hook_installed(settings_path: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(settings_path) else {
@@ -292,7 +292,7 @@ pub fn is_claude_settings_hook_installed(settings_path: &Path) -> bool {
         .is_some_and(|arr| arr.iter().any(entry_is_claudeguard_managed))
 }
 
-/// Idempotently installs or removes ClaudeGuard hooks in `settings_path`.
+/// Idempotently installs or removes NovaGuard hooks in `settings_path`.
 ///
 /// Refuses to overwrite invalid JSON syntax; saves `<settings_path>.cg-bak` before modifying.
 pub fn sync_claude_code_settings(
@@ -371,7 +371,7 @@ pub fn render_pwsh_profile_block(cli_exe: &Path) -> String {
     let exe_esc = cli_exe.to_string_lossy().replace('\'', "''");
     format!(
         "{start}\r\n\
-function Invoke-ClaudeGuardCliWrap {{\r\n\
+function Invoke-NovaGuardCliWrap {{\r\n\
     param([string]$AgentId, [string]$ExeName, [string[]]$ForwardArgs)\r\n\
     $cgCli = '{exe_esc}'\r\n\
     if (Test-Path -LiteralPath $cgCli) {{\r\n\
@@ -383,22 +383,22 @@ function Invoke-ClaudeGuardCliWrap {{\r\n\
         if ($LASTEXITCODE -ne 0) {{ return }}\r\n\
     }}\r\n\
     $realCmd = Get-Command -Name $ExeName -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Where-Object {{ $_.Source -ne $PSCommandPath }} | Select-Object -First 1\r\n\
-    if ($null -eq $realCmd) {{ Write-Error \"ClaudeGuard: executable not found: $ExeName\"; return }}\r\n\
+    if ($null -eq $realCmd) {{ Write-Error \"NovaGuard: executable not found: $ExeName\"; return }}\r\n\
     if ($MyInvocation.ExpectingInput) {{\r\n\
         $input | & $realCmd.Source @ForwardArgs\r\n\
     }} else {{\r\n\
         & $realCmd.Source @ForwardArgs\r\n\
     }}\r\n\
 }}\r\n\
-function claude {{ Invoke-ClaudeGuardCliWrap -AgentId 'claude-code' -ExeName 'claude' -ForwardArgs $args }}\r\n\
-function codex  {{ Invoke-ClaudeGuardCliWrap -AgentId 'codex'       -ExeName 'codex'  -ForwardArgs $args }}\r\n\
+function claude {{ Invoke-NovaGuardCliWrap -AgentId 'claude-code' -ExeName 'claude' -ForwardArgs $args }}\r\n\
+function codex  {{ Invoke-NovaGuardCliWrap -AgentId 'codex'       -ExeName 'codex'  -ForwardArgs $args }}\r\n\
 {end}",
         start = PWSH_BLOCK_START,
         end = PWSH_BLOCK_END,
     )
 }
 
-/// Strips any existing ClaudeGuard marked block from a PowerShell profile string.
+/// Strips any existing NovaGuard marked block from a PowerShell profile string.
 pub fn strip_pwsh_profile_block(existing: &str) -> String {
     let clean = existing.strip_prefix('\u{feff}').unwrap_or(existing);
     let mut kept_lines: Vec<&str> = Vec::new();
@@ -428,7 +428,7 @@ pub fn strip_pwsh_profile_block(existing: &str) -> String {
     }
 }
 
-/// Pure updater returning updated PowerShell profile text with the ClaudeGuard wrapper block
+/// Pure updater returning updated PowerShell profile text with the NovaGuard wrapper block
 /// idempotently inserted or removed.
 pub fn merge_pwsh_profile_text(existing: &str, cli_exe: &Path, install: bool) -> String {
     let base = strip_pwsh_profile_block(existing);
@@ -443,7 +443,7 @@ pub fn merge_pwsh_profile_text(existing: &str, cli_exe: &Path, install: bool) ->
     }
 }
 
-/// Checks whether a PowerShell `$PROFILE` file currently contains the ClaudeGuard wrapper block.
+/// Checks whether a PowerShell `$PROFILE` file currently contains the NovaGuard wrapper block.
 pub fn is_pwsh_profile_wrapped(profile_path: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(profile_path) else {
         return false;
@@ -451,7 +451,7 @@ pub fn is_pwsh_profile_wrapped(profile_path: &Path) -> bool {
     raw.contains(PWSH_BLOCK_START) || raw.contains(ALT_PWSH_BLOCK_START)
 }
 
-/// Idempotently injects or removes the ClaudeGuard wrapper block in `profile_path`.
+/// Idempotently injects or removes the NovaGuard wrapper block in `profile_path`.
 pub fn sync_pwsh_profile(profile_path: &Path, cli_exe: &Path, install: bool) -> Result<(), String> {
     vault_win::ensure_no_reparse_points_chain(profile_path)?;
     if let Some(parent) = profile_path.parent() {
@@ -632,13 +632,13 @@ pub fn configure_cli_hooks_in(
     ))
 }
 
-/// Derives the Sovereign Vaults root directory (`<user_home>\AppData\Local\ClaudeGuard\Vaults`)
+/// Derives the Sovereign Vaults root directory (`<user_home>\AppData\Local\NovaGuard\Vaults`)
 /// for an interactive user profile so Session-0 `LocalSystem` never writes into `systemprofile`.
 pub fn vaults_root_for_user(user_home: &Path) -> PathBuf {
     user_home
         .join("AppData")
         .join("Local")
-        .join("ClaudeGuard")
+        .join("NovaGuard")
         .join("Vaults")
 }
 
@@ -751,7 +751,7 @@ pub fn read_public_hook_policy() -> Option<PublicHookPolicy> {
 }
 
 /// Mirrors `PublicHookPolicy` to interactive user home(s) when operating on the production
-/// `%ProgramData%\ClaudeGuard` directory, or inside `data_dir` itself for hermetic test/custom dirs.
+/// `%ProgramData%\NovaGuard` directory, or inside `data_dir` itself for hermetic test/custom dirs.
 pub fn sync_public_hook_policy_for_data_dir(
     data_dir: &Path,
     hook_fail_mode: HookFailMode,
@@ -772,7 +772,7 @@ pub fn sync_public_hook_policy_for_data_dir(
     }
 }
 
-/// Strips ClaudeGuard CLI hooks, Sovereign Vault hooks, PowerShell `$PROFILE` blocks, WSL2 gate shims,
+/// Strips NovaGuard CLI hooks, Sovereign Vault hooks, PowerShell `$PROFILE` blocks, WSL2 gate shims,
 /// and `.claudeguard-*` helper files across all discovered interactive user profiles (`--unhook-all`).
 pub fn unhook_all_user_profiles(vaults: &[AccountVault]) -> Result<usize, String> {
     let cli_exe = resolve_cli_exe_path();
@@ -957,7 +957,7 @@ mod tests {
         });
         std::fs::write(&settings, serde_json::to_string_pretty(&existing).unwrap()).unwrap();
 
-        let cli = Path::new(r"C:\Program Files\ClaudeGuard\claudeguard-cli.exe");
+        let cli = Path::new(r"C:\Program Files\NovaGuard\nova-guard-cli.exe");
         // Install twice to prove strict idempotency.
         sync_claude_code_settings(&settings, cli, None, true).unwrap();
         sync_claude_code_settings(&settings, cli, None, true).unwrap();
@@ -975,7 +975,7 @@ mod tests {
         assert_eq!(
             ups.len(),
             2,
-            "must keep user hook + exactly 1 ClaudeGuard hook"
+            "must keep user hook + exactly 1 NovaGuard hook"
         );
         assert_eq!(ups[0]["hooks"][0]["command"], "my-custom-linter --check");
         assert!(ups[1]["hooks"][0]["command"]
@@ -987,7 +987,7 @@ mod tests {
         assert_eq!(pre.len(), 1);
         assert_eq!(pre[0]["matcher"], "WebFetch|WebSearch|Bash");
 
-        // Uninstall removes ONLY ClaudeGuard hooks while keeping user hooks 100% intact.
+        // Uninstall removes ONLY NovaGuard hooks while keeping user hooks 100% intact.
         sync_claude_code_settings(&settings, cli, None, false).unwrap();
         assert!(!is_claude_settings_hook_installed(&settings));
         let after_rm: Value =
@@ -1009,7 +1009,7 @@ mod tests {
         let broken = "{ \"hooks\": [ invalid json ";
         std::fs::write(&settings, broken).unwrap();
 
-        let cli = Path::new(r"C:\Program Files\ClaudeGuard\claudeguard-cli.exe");
+        let cli = Path::new(r"C:\Program Files\NovaGuard\nova-guard-cli.exe");
         let err = sync_claude_code_settings(&settings, cli, None, true).unwrap_err();
         assert!(err.contains("JSON 语法错误"));
         assert_eq!(
@@ -1031,7 +1031,7 @@ mod tests {
         std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
         std::fs::write(&profile, "oh-my-posh init pwsh | Invoke-Expression\r\n").unwrap();
 
-        let cli = Path::new(r"C:\Program Files\ClaudeGuard\claudeguard-cli.exe");
+        let cli = Path::new(r"C:\Program Files\NovaGuard\nova-guard-cli.exe");
         let vaults = vec![sample_vault("work-us"), sample_vault("jp-alt")];
 
         let st = configure_cli_hooks_in(&home, Some(&vroot), cli, &vaults, true, true, true)

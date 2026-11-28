@@ -288,12 +288,12 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
             .filter(|s| !s.is_empty())
             .unwrap_or("出口违规隔离中");
         return block(format!(
-            "🛡️ [ClaudeGuard 熔断拦截] 守卫已触发隔离熔断（{detail}），已阻断提示词发送以防封号"
+            "🛡️ [NovaGuard 熔断拦截] 守卫已触发隔离熔断（{detail}），已阻断提示词发送以防封号"
         ));
     }
     if snap.lockdown {
         return block(
-            "🛡️ [ClaudeGuard 锁死拦截] 当前处于防裸连锁死状态，请恢复合规代理并核验通过后再试"
+            "🛡️ [NovaGuard 锁死拦截] 当前处于防裸连锁死状态，请恢复合规代理并核验通过后再试"
                 .to_string(),
         );
     }
@@ -303,36 +303,36 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
         Lifecycle::Unconfigured => {
             return match snap.config.hook_fail_mode {
                 HookFailMode::FailOpenWithWarn => {
-                    allow("警告：ClaudeGuard 尚未完成初始化配置（按 FailOpenWithWarn 放行）".into())
+                    allow("警告：NovaGuard 尚未完成初始化配置（按 FailOpenWithWarn 放行）".into())
                 }
                 HookFailMode::FailClosed => block(
-                    "🛡️ [ClaudeGuard 未初始化] 请先完成引导配置并布防后再发送提示词".to_string(),
+                    "🛡️ [NovaGuard 未初始化] 请先完成引导配置并布防后再发送提示词".to_string(),
                 ),
             };
         }
         Lifecycle::Disarmed => {
-            return allow("ClaudeGuard 已解除布防，门禁放行".to_string());
+            return allow("NovaGuard 已解除布防，门禁放行".to_string());
         }
         Lifecycle::Stopping => {
             return match snap.config.hook_fail_mode {
                 HookFailMode::FailOpenWithWarn => {
-                    allow("警告：ClaudeGuard 服务正在停止（按 FailOpenWithWarn 放行）".into())
+                    allow("警告：NovaGuard 服务正在停止（按 FailOpenWithWarn 放行）".into())
                 }
                 HookFailMode::FailClosed => {
-                    block("🛡️ [ClaudeGuard 服务停止中] 已按安全优先策略拦截提示词".to_string())
+                    block("🛡️ [NovaGuard 服务停止中] 已按安全优先策略拦截提示词".to_string())
                 }
             };
         }
         Lifecycle::Maintenance => {
             return block(
-                "🛡️ [ClaudeGuard 维护模式拦截] 守卫处于维护状态，暂不允许发送提示词".to_string(),
+                "🛡️ [NovaGuard 维护模式拦截] 守卫处于维护状态，暂不允许发送提示词".to_string(),
             );
         }
         Lifecycle::Armed => {}
     }
 
     if snap.is_paused_at(now_secs) {
-        return allow("ClaudeGuard 临时暂停中，门禁放行".to_string());
+        return allow("NovaGuard 临时暂停中，门禁放行".to_string());
     }
 
     // 3. Dedicated-port Vault lookup FIRST so a fresh valid dedicated-port egress probe is
@@ -360,7 +360,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                         ProtectionState::Monitoring | ProtectionState::Pending
                     ) {
                         return block(format!(
-                            "🛡️ [ClaudeGuard 状态拦截] 当前保护状态为 {:?}，暂不允许发送提示词",
+                            "🛡️ [NovaGuard 状态拦截] 当前保护状态为 {:?}，暂不允许发送提示词",
                             snap.protection
                         ));
                     }
@@ -387,7 +387,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
         }
         if snap.protection != ProtectionState::Monitoring {
             return block(format!(
-                "🛡️ [ClaudeGuard 状态拦截] 当前保护状态为 {:?}，暂不允许发送提示词",
+                "🛡️ [NovaGuard 状态拦截] 当前保护状态为 {:?}，暂不允许发送提示词",
                 snap.protection
             ));
         }
@@ -414,7 +414,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
     };
     if burst_eval.hook_decision == HookDecision::Block {
         return block(format!(
-            "🛡️ [ClaudeGuard BurstGuard 拦截] {}",
+            "🛡️ [NovaGuard BurstGuard 拦截] {}",
             burst_eval.reason
         ));
     }
@@ -429,7 +429,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                         .cooldown_until
                         .map_or(0, |until| until.saturating_sub(now_secs));
                     return block(format!(
-                        "🛡️ [ClaudeGuard 时空瞬移冷却] 检测到异常跨国跃迁（{} -> {}，{}km），剩余冷却 {}s",
+                        "🛡️ [NovaGuard 时空瞬移冷却] 检测到异常跨国跃迁（{} -> {}，{}km），剩余冷却 {}s",
                         alert.from_country, alert.to_country, alert.distance_km, remain
                     ));
                 }
@@ -443,7 +443,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                 ))
         {
             return block(
-                "🛡️ [ClaudeGuard 机房 IP 拦截] 当前出口属于云机房/VPS 或高风险共享代理段，已按策略阻断提示词"
+                "🛡️ [NovaGuard 机房 IP 拦截] 当前出口属于云机房/VPS 或高风险共享代理段，已按策略阻断提示词"
                     .to_string(),
             );
         }
@@ -458,12 +458,12 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
             .find(|v| v.id.eq_ignore_ascii_case(vid))
         else {
             return block(format!(
-                "🛡️ [ClaudeGuard 分身保险箱拦截] 未找到标识为「{vid}」的保险箱配置"
+                "🛡️ [NovaGuard 分身保险箱拦截] 未找到标识为「{vid}」的保险箱配置"
             ));
         };
         if !vault.enabled {
             return block(format!(
-                "🛡️ [ClaudeGuard 分身保险箱拦截] 保险箱「{}」已停用",
+                "🛡️ [NovaGuard 分身保险箱拦截] 保险箱「{}」已停用",
                 vault.name
             ));
         }
@@ -474,7 +474,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
         {
             if rt.cooldown_remaining_secs > 0 || rt.state == VaultRuntimeState::CoolingDown {
                 return block(format!(
-                    "🛡️ [ClaudeGuard 分身保险箱冷却] 保险箱「{}」换 IP 冷却中（剩余 {}s）",
+                    "🛡️ [NovaGuard 分身保险箱冷却] 保险箱「{}」换 IP 冷却中（剩余 {}s）",
                     vault.name, rt.cooldown_remaining_secs
                 ));
             }
@@ -488,14 +488,14 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
         if let Err(reason) =
             check_vault_egress_contract(vault, obs_ip.as_deref(), obs_country.as_deref(), obs_asn)
         {
-            return block(format!("🛡️ [ClaudeGuard 分身契约拦截] {reason}"));
+            return block(format!("🛡️ [NovaGuard 分身契约拦截] {reason}"));
         }
         if !uses_dedicated_port
             && snap.risk_assessment.evaluated_at > 0
             && snap.risk_assessment.score < vault.min_safety_score
         {
             return block(format!(
-                "🛡️ [ClaudeGuard 安全分不足] 当前出口安全分 {} 低于保险箱「{}」要求阈值 {}",
+                "🛡️ [NovaGuard 安全分不足] 当前出口安全分 {} 低于保险箱「{}」要求阈值 {}",
                 snap.risk_assessment.score, vault.name, vault.min_safety_score
             ));
         }
@@ -503,7 +503,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
         && snap.risk_assessment.score < snap.config.min_global_safety_score
     {
         return block(format!(
-            "🛡️ [ClaudeGuard 安全分拦截] 当前 10D 出口安全分 {} 低于全局阈值 {}",
+            "🛡️ [NovaGuard 安全分拦截] 当前 10D 出口安全分 {} 低于全局阈值 {}",
             snap.risk_assessment.score, snap.config.min_global_safety_score
         ));
     }
@@ -973,7 +973,7 @@ impl CoordinatorHandle {
     }
 
     /// Attaches the shared runtime `WslBridgeServer` slot so `SaveConfig` / `CompleteOnboarding`
-    /// can dynamically start, stop, or refresh `.claudeguard-wsl-token` without restarting the service.
+    /// can dynamically start, stop, or refresh `.nova-guard-wsl-token` without restarting the service.
     pub fn attach_wsl_runtime(
         &self,
         wsl_bridge: crate::wsl_bridge::SharedWslBridge,

@@ -1,0 +1,35 @@
+# NOVA Guard 5.0.0
+
+本版直接基于 [ClaudeGuard v5.0.0](https://github.com/daha1216/ClaudeGuard/releases/tag/v5.0.0)，对应提交 `96ce9cce7528d6667f1e7002c8514cc5d2e5559d`。窗口、底部导航、HUD 和主题使用上游的 Rust GPUI 实现。NOVA 提供应用标识、图标、服务和发行包。[开源声明](NOTICE)
+
+## Windows 10/11 x64
+
+使用 Visual Studio C++ 构建工具、Windows SDK、Inno Setup 6 和支持 Rust 2024 的工具链。从仓库根目录运行：
+
+```powershell
+./make-release.ps1
+```
+
+`installer/` 下包含安装包、便携包及 SHA-256 校验文件。安装版注册 `NovaGuardService`。CLI 和 GUI 均通过 `\\.\pipe\NovaGuardV5` 连接该服务。用户配置、系统规则以及安装器 AppId 使用 NOVA 的独立标识。更新页里的「ClaudeGuard 上游版本」用于阅读上游版本说明。
+
+`scripts/test-windows-package.ps1` 在干净的 Windows 构建机上验收实际安装、服务启动、IPC 和卸载。测试预先写入撤防标志；真实网络切换与 WFP 拦截需要 Windows 测试机验收。
+
+## Apple 芯片 Mac 界面预览
+
+```sh
+bash scripts/package-macos-preview.sh
+open 'target/preview/NOVA Guard 预览.app'
+```
+
+双击后进入上游的演示模式，可切换页面和主题。窗口内「界面演示」表示各页面使用演示数据。Windows 服务、系统托盘和 WFP 网络防护在 Windows 上执行。Mac 预览包使用本机临时签名。
+
+## 验证
+
+```sh
+cargo fmt --all --check
+cargo fmt --manifest-path crates/cg-gui/Cargo.toml --check
+cargo test --locked -p cg-core -p cg-protocol
+cargo test --locked --manifest-path crates/cg-gui/Cargo.toml --lib
+```
+
+Windows 工作流另行运行整个工作区测试及 GUI 与实际守护进程的命名管道测试。

@@ -2527,7 +2527,7 @@ impl RealEngineActor {
                     .is_empty()
             });
             if has_any_installed_exes {
-                match self.driver.firewall().enumerate_rules("ClaudeGuard Block") {
+                match self.driver.firewall().enumerate_rules("NovaGuard Block") {
                     Ok(rules) => {
                         let active = rules.iter().filter(|r| r.enabled).count();
                         app_isolation_intact = active > 0;
@@ -2792,7 +2792,7 @@ impl RealEngineActor {
                 });
             }
             if let Some(reason) = blocked_reason {
-                self.emit_notification("launch_blocked", "ClaudeGuard 已阻止启动", &reason, now);
+                self.emit_notification("launch_blocked", "NovaGuard 已阻止启动", &reason, now);
             }
         }
 
@@ -2832,18 +2832,18 @@ impl RealEngineActor {
                         let detail = if snapshot.config.enforce_access_path
                             && snapshot.access.is_uncovered()
                         {
-                            "🛡️ [ClaudeGuard 裸连拦截] 实时复核确认未检测到活跃代理通道（TUN/系统代理均离线），已阻断提示词发送".to_string()
+                            "🛡️ [NovaGuard 裸连拦截] 实时复核确认未检测到活跃代理通道（TUN/系统代理均离线），已阻断提示词发送".to_string()
                         } else if let Some(failed) = snapshot
                             .targets
                             .iter()
                             .find(|t| t.state == crate::protocol::TargetState::Fail)
                         {
                             format!(
-                                "🛡️ [ClaudeGuard 出口违规拦截] {} 未通过合规核验：{}",
+                                "🛡️ [NovaGuard 出口违规拦截] {} 未通过合规核验：{}",
                                 failed.name, failed.reason
                             )
                         } else {
-                            "🛡️ [ClaudeGuard 复核未通过] 出口探测仍未确认合规，已阻止提示词发送"
+                            "🛡️ [NovaGuard 复核未通过] 出口探测仍未确认合规，已阻止提示词发送"
                                 .to_string()
                         };
                         PipeResponse::FastGateVerdict {
@@ -3200,7 +3200,7 @@ impl RealEngineActor {
                     if !decision.allowed && self.engine.lifecycle == Lifecycle::Armed {
                         self.emit_notification(
                             "launch_blocked",
-                            "ClaudeGuard 已阻止启动",
+                            "NovaGuard 已阻止启动",
                             &decision.reason,
                             now,
                         );
@@ -3629,7 +3629,7 @@ impl RealEngineActor {
                 let fw_rules = self
                     .driver
                     .firewall()
-                    .enumerate_rules("ClaudeGuard")
+                    .enumerate_rules("NovaGuard")
                     .unwrap_or_default();
                 self.cached_agents = build_agent_statuses(
                     &self.engine.config,
@@ -4195,7 +4195,7 @@ impl RealEngineActor {
                                                 decision: HookDecision::Block,
                                                 safety_score: snap_clone.risk_assessment.score,
                                                 reason: format!(
-                                                    "🛡️ [ClaudeGuard 独立端口探测失败] 无法通过独立代理端口 {port} 验证出口合规性"
+                                                    "🛡️ [NovaGuard 独立端口探测失败] 无法通过独立代理端口 {port} 验证出口合规性"
                                                 ),
                                                 latency_path: "dedicated_port_probe".into(),
                                             }
@@ -4296,7 +4296,7 @@ impl RealEngineActor {
                             allowed: false,
                             decision: HookDecision::Block,
                             safety_score: snap.risk_assessment.score,
-                            reason: "🛡️ [ClaudeGuard 门禁拦截] 当前未能启动或完成实时出口合规复核"
+                            reason: "🛡️ [NovaGuard 门禁拦截] 当前未能启动或完成实时出口合规复核"
                                 .into(),
                             latency_path: "sync_probe_fallback".into(),
                         },
@@ -5171,7 +5171,7 @@ impl RealEngineActor {
                     "触发紧急一键锁死（Panic Lockdown）：已锁定出站并终止 GUI {gui_killed} / CLI {cli_killed} / 保险箱 {vault_killed} 个进程"
                 );
                 self.engine.push_log(now, LogLevel::Audit, "panic", &msg);
-                self.emit_notification("trip", "ClaudeGuard 紧急锁死已触发", &msg, now);
+                self.emit_notification("trip", "NovaGuard 紧急锁死已触发", &msg, now);
                 self.engine.last_receipt = Some(receipt.clone());
                 let snap = self.publish_snapshot(snapshot_store, now);
                 let _ = reply.send(PipeResponse::Ack {
@@ -6547,7 +6547,7 @@ pub fn compute_deep_risk_assessment(
     }
 
     // Gate raw daemon UDP STUN probing strictly on `AccessLevel::Tun && !Skip` (`#42 [CRIT-1]`).
-    // In `SystemProxy` mode, HTTP proxies do not intercept raw OS UDP sockets in `claudeguard-daemon`,
+    // In `SystemProxy` mode, HTTP proxies do not intercept raw OS UDP sockets in `nova-guard-daemon`,
     // so probing STUN from the daemon would falsely observe domestic ISP UDP and trigger Grade-F lockouts!
     let stun_leak = if allow_network
         && snap.config.enable_stun_dns_audit
@@ -7968,9 +7968,9 @@ pub fn build_agent_statuses(
             .iter()
             .map(|p| p.to_string_lossy().to_string())
             .collect();
-        let rule_prefix_out = format!("ClaudeGuard Block Out ({})", a.id);
-        let rule_prefix_in = format!("ClaudeGuard Block In ({})", a.id);
-        let rule_prefix_lock = format!("ClaudeGuard Lockdown ({})", a.id);
+        let rule_prefix_out = format!("NovaGuard Block Out ({})", a.id);
+        let rule_prefix_in = format!("NovaGuard Block In ({})", a.id);
+        let rule_prefix_lock = format!("NovaGuard Lockdown ({})", a.id);
         let fw_count = fw_rules
             .iter()
             .filter(|r| {
@@ -8472,7 +8472,7 @@ impl BackgroundMonitorHandle {
                             process_scanner.cached_snapshot()
                         };
                         let (fw_rules, fw_query_ok) =
-                            match driver.firewall().enumerate_rules("ClaudeGuard") {
+                            match driver.firewall().enumerate_rules("NovaGuard") {
                                 Ok(rules) => (rules, true),
                                 Err(PlatformError::Unsupported { .. }) => (Vec::new(), false),
                                 Err(_) => (Vec::new(), false),
@@ -9483,7 +9483,7 @@ mod tests {
         let tripped_snap = coord.snapshot();
         assert_eq!(tripped_snap.protection, ProtectionState::Quarantined);
         assert!(tripped_snap.tripped.is_some());
-        assert!(!driver.fw.enumerate_rules("ClaudeGuard").unwrap().is_empty());
+        assert!(!driver.fw.enumerate_rules("NovaGuard").unwrap().is_empty());
         assert!(JournalStore::new(dir.path()).path().exists());
 
         // CheckLaunchGate must refuse launch while quarantined/failing.
@@ -9512,7 +9512,7 @@ mod tests {
         let recovered = coord.snapshot();
         assert_eq!(recovered.protection, ProtectionState::Monitoring);
         assert!(recovered.tripped.is_none());
-        assert!(driver.fw.enumerate_rules("ClaudeGuard").unwrap().is_empty());
+        assert!(driver.fw.enumerate_rules("NovaGuard").unwrap().is_empty());
         assert!(!JournalStore::new(dir.path()).path().exists());
 
         match coord.dispatch(PipeRequest::CheckLaunchGate {
@@ -10075,7 +10075,7 @@ mod tests {
                     next.claudeguard.release_url =
                         Some("https://github.com/daha1216/ClaudeGuard/releases/tag/v4.1.0".into());
                     next.claudeguard.checked_at = Some(now_secs);
-                    next.claudeguard.note = "发现新版 ClaudeGuard：4.0.0 -> 4.1.0".into();
+                    next.claudeguard.note = "发现新版 NovaGuard：4.0.0 -> 4.1.0".into();
                 }
                 if component.is_none() || component == Some("antigravity_proxy") {
                     next.antigravity_proxy.phase = UpdateCheckPhase::NotInstalled;
@@ -11084,10 +11084,10 @@ mod tests {
         assert!(slot.installed_version.is_none());
         assert_eq!(slot.phase, UpdateCheckPhase::NotInstalled);
 
-        // ClaudeGuard itself preserves phase even if telemetry incoming has None installed_version.
+        // NovaGuard itself preserves phase even if telemetry incoming has None installed_version.
         let mut cg_slot = ComponentUpdateStatus {
             id: "claudeguard".into(),
-            name: "ClaudeGuard".into(),
+            name: "NovaGuard".into(),
             ..ComponentUpdateStatus::default()
         };
         cg_slot.installed_version = Some("4.0.0".into());
@@ -11098,7 +11098,7 @@ mod tests {
             &mut cg_slot,
             ComponentUpdateStatus {
                 id: "claudeguard".into(),
-                name: "ClaudeGuard".into(),
+                name: "NovaGuard".into(),
                 ..ComponentUpdateStatus::default()
             },
         );
@@ -11484,7 +11484,7 @@ mod tests {
             level: None,
         });
 
-        let rules_after_msix = driver.fw.enumerate_rules("ClaudeGuard Block").unwrap();
+        let rules_after_msix = driver.fw.enumerate_rules("NovaGuard Block").unwrap();
         assert!(
             rules_after_msix
                 .iter()
@@ -11520,7 +11520,7 @@ mod tests {
         assert!(
             driver
                 .fw
-                .enumerate_rules("ClaudeGuard Block")
+                .enumerate_rules("NovaGuard Block")
                 .unwrap()
                 .is_empty(),
             "Flow A must release ALL KNOWN_GUI_AGENT_IDS including agents unchecked while tripped"
@@ -11973,7 +11973,7 @@ mod tests {
         assert!(tripped_snap.tripped.is_some());
         assert!(tripped_snap.lockdown);
         assert!(JournalStore::new(dir.path()).path().exists());
-        assert!(!driver.fw.enumerate_rules("ClaudeGuard").unwrap().is_empty());
+        assert!(!driver.fw.enumerate_rules("NovaGuard").unwrap().is_empty());
 
         // OS shutdown notification arrives within 20s -> false uncovered trip & WAL rolled back!
         match coord.dispatch(PipeRequest::NotifySystemShutdown) {
@@ -11992,7 +11992,7 @@ mod tests {
             "false shutdown trip WAL must not persist across reboot"
         );
         assert!(
-            driver.fw.enumerate_rules("ClaudeGuard").unwrap().is_empty(),
+            driver.fw.enumerate_rules("NovaGuard").unwrap().is_empty(),
             "false shutdown trip firewall rules must be cleaned before reboot"
         );
         assert!(
@@ -12458,7 +12458,7 @@ mod tests {
 
     #[test]
     fn discover_vault_pids_and_liveness_pruning_never_use_dummy_pid_zero() {
-        let vaults_root = std::path::Path::new(r"C:\Users\alice\AppData\Local\ClaudeGuard\Vaults");
+        let vaults_root = std::path::Path::new(r"C:\Users\alice\AppData\Local\NovaGuard\Vaults");
         let procs = CachedProcessSnapshot {
             procs: vec![
                 process_win::ProcInfo {
@@ -12466,7 +12466,7 @@ mod tests {
                     ppid: 0,
                     name_l: "claude.exe".into(),
                     path_l: r"c:\programs\claude\claude.exe".into(),
-                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\claudeguard\vaults\jp\claude-desktop""#.into(),
+                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\novaguard\vaults\jp\claude-desktop""#.into(),
                     start_time: 1,
                 },
                 process_win::ProcInfo {
@@ -12474,7 +12474,7 @@ mod tests {
                     ppid: 10,
                     name_l: "claude.exe".into(),
                     path_l: r"c:\programs\claude\claude.exe".into(),
-                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\claudeguard\vaults\jp\claude-desktop""#.into(),
+                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\novaguard\vaults\jp\claude-desktop""#.into(),
                     start_time: 2,
                 },
                 process_win::ProcInfo {
@@ -12482,7 +12482,7 @@ mod tests {
                     ppid: 10,
                     name_l: "claude.exe".into(),
                     path_l: r"c:\programs\claude\claude.exe".into(),
-                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\claudeguard\vaults\jp-work\claude-desktop""#.into(),
+                    cmd_l: r#"claude.exe --user-data-dir="c:\users\alice\appdata\local\novaguard\vaults\jp-work\claude-desktop""#.into(),
                     start_time: 3,
                 },
                 process_win::ProcInfo {
@@ -12491,7 +12491,7 @@ mod tests {
                     name_l: "antigravity.exe".into(),
                     path_l: r"c:\users\alice\appdata\local\programs\antigravity\antigravity.exe"
                         .into(),
-                    cmd_l: "antigravity.exe --user-data-dir=c:/users/alice/appdata/local/claudeguard/vaults/jp/antigravity_ide".into(),
+                    cmd_l: "antigravity.exe --user-data-dir=c:/users/alice/appdata/local/novaguard/vaults/jp/antigravity_ide".into(),
                     start_time: 4,
                 },
             ],

@@ -490,7 +490,7 @@ pub fn render_notify_page(
                                 .child(make_ev_cell(
                                     "nt-self-upd",
                                     "守护端版本更新",
-                                    "ClaudeGuard 发布正式新版本时通知",
+                                    "ClaudeGuard 上游发布正式新版本时通知",
                                     self_upd_on,
                                     false,
                                     ctrl.clone(),

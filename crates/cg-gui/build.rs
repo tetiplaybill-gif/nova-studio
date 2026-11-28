@@ -104,12 +104,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "daha1216\0"
-            VALUE "FileDescription", "ClaudeGuard v4 Native GPUI Console & Tray HUD\0"
+            VALUE "CompanyName", "NOVA\0"
+            VALUE "FileDescription", "NOVA Guard v5 Native GPUI Console & Tray HUD\0"
             VALUE "FileVersion", "{version_4_str}\0"
-            VALUE "InternalName", "claudeguard-gui\0"
-            VALUE "OriginalFilename", "claudeguard-gui.exe\0"
-            VALUE "ProductName", "ClaudeGuard\0"
+            VALUE "InternalName", "nova-guard-gui\0"
+            VALUE "OriginalFilename", "nova-guard-gui.exe\0"
+            VALUE "ProductName", "NOVA Guard\0"
             VALUE "ProductVersion", "{version_str}\0"
         END
     END
@@ -137,13 +137,13 @@ END
         Ok(status) if status.success() && res_path.is_file() => Some(res_path),
         Ok(status) => {
             println!(
-                "cargo:warning=rc.exe failed with exit status {status}; claudeguard-gui built without PE resources"
+                "cargo:warning=rc.exe failed with exit status {status}; nova-guard-gui built without PE resources"
             );
             None
         }
         Err(err) => {
             println!(
-                "cargo:warning=failed to invoke rc.exe ({err}); claudeguard-gui built without PE resources"
+                "cargo:warning=failed to invoke rc.exe ({err}); nova-guard-gui built without PE resources"
             );
             None
         }
@@ -163,7 +163,7 @@ fn main() {
 
     let Some(rc_exe) = find_rc_exe() else {
         println!(
-            "cargo:warning=Windows SDK rc.exe not found; claudeguard-gui built without ICON/VERSIONINFO resources"
+            "cargo:warning=Windows SDK rc.exe not found; nova-guard-gui built without ICON/VERSIONINFO resources"
         );
         return;
     };
@@ -174,7 +174,7 @@ fn main() {
     let has_icon = assets_dir.join("claude.ico").is_file();
     if !has_icon {
         println!(
-            "cargo:warning=assets/claude.ico not found at {}; claudeguard-gui built without embedded icon",
+            "cargo:warning=assets/claude.ico not found at {}; nova-guard-gui built without embedded icon",
             assets_dir.display()
         );
     }
@@ -201,6 +201,6 @@ fn main() {
         minor,
         patch,
     ) {
-        println!("cargo:rustc-link-arg-bin=claudeguard-gui={}", res.display());
+        println!("cargo:rustc-link-arg-bin=nova-guard-gui={}", res.display());
     }
 }

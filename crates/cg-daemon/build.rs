@@ -86,12 +86,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "daha1216\0"
+            VALUE "CompanyName", "NOVA\0"
             VALUE "FileDescription", "{description}\0"
             VALUE "FileVersion", "{version_4_str}\0"
             VALUE "InternalName", "{bin_name}\0"
             VALUE "OriginalFilename", "{exe_name}\0"
-            VALUE "ProductName", "ClaudeGuard\0"
+            VALUE "ProductName", "NOVA Guard\0"
             VALUE "ProductVersion", "{version_str}\0"
         END
     END
@@ -152,14 +152,14 @@ fn main() {
     if let Some(res) = compile_version_res(
         &rc_exe,
         &out_dir,
-        "claudeguard-daemon",
-        "ClaudeGuard v5 Network Egress Daemon Service",
+        "nova-guard-daemon",
+        "NOVA Guard v5 Network Egress Daemon Service",
         major,
         minor,
         patch,
     ) {
         println!(
-            "cargo:rustc-link-arg-bin=claudeguard-daemon={}",
+            "cargo:rustc-link-arg-bin=nova-guard-daemon={}",
             res.display()
         );
     }
@@ -167,12 +167,12 @@ fn main() {
     if let Some(res) = compile_version_res(
         &rc_exe,
         &out_dir,
-        "claudeguard-cli",
-        "ClaudeGuard v5 CLI & Emergency Recovery Tool",
+        "nova-guard-cli",
+        "NOVA Guard v5 CLI & Emergency Recovery Tool",
         major,
         minor,
         patch,
     ) {
-        println!("cargo:rustc-link-arg-bin=claudeguard-cli={}", res.display());
+        println!("cargo:rustc-link-arg-bin=nova-guard-cli={}", res.display());
     }
 }

@@ -1,4 +1,4 @@
-//! Non-blocking Named Pipe IPC client (`\\.\pipe\ClaudeGuardV4`) + normal-user Safe Launch spawner.
+//! Non-blocking Named Pipe IPC client (`\\.\pipe\NovaGuardV5`) + normal-user Safe Launch spawner.
 //!
 //! All Named Pipe calls execute on background worker threads via `cx.background_executor()`,
 //! never blocking the GPUI render/UI thread.
@@ -561,7 +561,7 @@ impl DaemonClient {
             }
             PipeRequest::ExportDiagnostics => {
                 let demo_zip_path = std::env::temp_dir()
-                    .join("ClaudeGuard-Diagnostics-demo.zip")
+                    .join("NovaGuard-Diagnostics-demo.zip")
                     .to_string_lossy()
                     .into_owned();
                 let receipt = OperationReceipt {
@@ -670,7 +670,7 @@ impl DaemonClient {
                         last_active_at: None,
                         last_ip_masked: Some("198.51.*.*".into()),
                         last_country: vault.pinned_regions.first().cloned(),
-                        vault_dir: format!(r"%LOCALAPPDATA%\ClaudeGuard\vaults\{}", vault.id),
+                        vault_dir: format!(r"%LOCALAPPDATA%\NovaGuard\vaults\{}", vault.id),
                         summary: "主权隔离目录与独立机器码种子已初始化".into(),
                     });
                 }
@@ -812,7 +812,7 @@ impl DaemonClient {
                         name: format!("桌面直启快捷方式 ({})", v.name),
                         status: OperationStatus::Verified,
                         detail: format!(
-                            "已生成 [ClaudeGuard - {}] 桌面快捷方式与终端启动命令",
+                            "已生成 [NovaGuard - {}] 桌面快捷方式与终端启动命令",
                             v.name
                         ),
                     }],
@@ -870,7 +870,7 @@ impl DaemonClient {
                     CleanRoomBackupMeta {
                         backup_id: backup_id.clone(),
                         created_at: now,
-                        file_path: format!(r"%LOCALAPPDATA%\ClaudeGuard\backups\{backup_id}.cgbak"),
+                        file_path: format!(r"%LOCALAPPDATA%\NovaGuard\backups\{backup_id}.cgbak"),
                         archive_bytes: 184_320,
                         item_count: removed_count.max(1),
                         sha256_hex: format!("{now:016x}8a9c4412e7b031f5c2d9a8110044ff23"),
@@ -1862,7 +1862,7 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Requests UAC elevation to start the `ClaudeGuardService` Windows Service (`sc.exe start ClaudeGuardService`).
+/// Requests UAC elevation to start the `NovaGuardService` Windows Service (`sc.exe start NovaGuardService`).
 #[cfg(windows)]
 pub fn start_daemon_service_elevated() -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -1875,7 +1875,7 @@ pub fn start_daemon_service_elevated() -> Result<(), String> {
             None,
             w!("runas"),
             w!("sc.exe"),
-            w!("start ClaudeGuardService"),
+            w!("start NovaGuardService"),
             PCWSTR::null(),
             SW_HIDE,
         )
@@ -1885,14 +1885,14 @@ pub fn start_daemon_service_elevated() -> Result<(), String> {
         if code == 5 {
             return Err("已取消管理员授权（UAC），可复制命令在管理员终端手动启动".into());
         }
-        return Err(format!("拉起 ClaudeGuardService 失败（错误码 {code}）"));
+        return Err(format!("拉起 NovaGuardService 失败（错误码 {code}）"));
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn start_daemon_service_elevated() -> Result<(), String> {
-    Err("仅 Windows 支持通过服务管理器启动 ClaudeGuardService".into())
+    Err("仅 Windows 支持通过服务管理器启动 NovaGuardService".into())
 }
 
 #[cfg(test)]

@@ -15,6 +15,15 @@ pub use cg_protocol::ThemeMode;
 use gpui::{Hsla, Rgba, rgb, rgba};
 use std::path::PathBuf;
 
+#[cfg(target_os = "macos")]
+pub const UI_FONT: &str = ".SystemUIFont";
+#[cfg(not(target_os = "macos"))]
+pub const UI_FONT: &str = "Segoe UI Variable Text";
+#[cfg(target_os = "macos")]
+pub const MONO_FONT: &str = "Menlo";
+#[cfg(not(target_os = "macos"))]
+pub const MONO_FONT: &str = "Cascadia Mono";
+
 /// All user-selectable [`ThemeMode`] options in display order.
 pub const THEME_MODES: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::Auto];
 
@@ -131,16 +140,12 @@ impl ThemeStyle {
     }
 }
 
-/// Path to the local GUI style preference file (`<LOCALAPPDATA>\ClaudeGuard\ui_style.json`).
+/// Path to the local GUI style preference file (`<LOCALAPPDATA>\NovaGuard\ui_style.json`).
 pub fn ui_style_config_path() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .or_else(|| std::env::var_os("APPDATA").filter(|v| !v.is_empty()))?;
-    Some(
-        PathBuf::from(base)
-            .join("ClaudeGuard")
-            .join("ui_style.json"),
-    )
+    Some(PathBuf::from(base).join("NovaGuard").join("ui_style.json"))
 }
 
 /// Checks whether a persisted `ui_style.json` payload carries schema version 2 (`"v":2`).

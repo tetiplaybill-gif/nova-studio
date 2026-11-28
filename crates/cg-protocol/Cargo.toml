@@ -3,7 +3,7 @@ name = "cg-protocol"
 version = "5.0.0"
 edition = "2024"
 license = "MIT"
-description = "ClaudeGuard v4 shared contract types, config migration, snapshots, and Named Pipe wire protocol"
+description = "NovaGuard v4 shared contract types, config migration, snapshots, and Named Pipe wire protocol"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

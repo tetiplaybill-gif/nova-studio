@@ -2,7 +2,7 @@
 //!
 //! Zero `powershell.exe` / `netsh.exe` / `net.exe` invocations: all profile queries, rule
 //! enumeration (`_NewEnum` -> `IEnumVARIANT`), deduplication, per-exe Inbound/Outbound Block
-//! creation, global `ClaudeGuard Cut All`, idempotent removal, and post-mutation readback
+//! creation, global `NovaGuard Cut All`, idempotent removal, and post-mutation readback
 //! verification go directly over COM.
 
 use std::collections::HashSet;
@@ -15,19 +15,19 @@ use crate::traits::{
 #[cfg(any(windows, test))]
 use crate::traits::{FirewallProfileStatus, PlatformError};
 
-/// Prefix shared by all firewall rules managed by ClaudeGuard.
-pub const CG_RULE_PREFIX: &str = "ClaudeGuard";
+/// Prefix shared by all firewall rules managed by NovaGuard.
+pub const CG_RULE_PREFIX: &str = "NovaGuard";
 /// Outbound isolation rule prefix.
-pub const FW_RULE_OUT: &str = "ClaudeGuard Block Out";
+pub const FW_RULE_OUT: &str = "NovaGuard Block Out";
 /// Inbound isolation rule prefix.
-pub const FW_RULE_IN: &str = "ClaudeGuard Block In";
+pub const FW_RULE_IN: &str = "NovaGuard Block In";
 /// Fallback lockdown rule prefix (per-agent outbound block while uncovered).
-pub const LOCKDOWN_RULE_PREFIX: &str = "ClaudeGuard Lockdown";
+pub const LOCKDOWN_RULE_PREFIX: &str = "NovaGuard Lockdown";
 /// Global outbound cut rule name.
-pub const CUT_ALL_RULE: &str = "ClaudeGuard Cut All";
+pub const CUT_ALL_RULE: &str = "NovaGuard Cut All";
 
 /// Canonical per-agent quarantine rule names:
-/// `("ClaudeGuard Block Out (<agent>)", "ClaudeGuard Block In (<agent>)")`.
+/// `("NovaGuard Block Out (<agent>)", "NovaGuard Block In (<agent>)")`.
 pub fn quarantine_rule_names(agent_id: &str) -> (String, String) {
     (
         format!("{FW_RULE_OUT} ({agent_id})"),
@@ -46,7 +46,7 @@ pub fn quarantine_release_names(agent_id: &str) -> Vec<String> {
     names
 }
 
-/// Canonical per-agent lockdown rule name: `"ClaudeGuard Lockdown (<agent>)"`.
+/// Canonical per-agent lockdown rule name: `"NovaGuard Lockdown (<agent>)"`.
 pub fn lockdown_rule_name(agent_id: &str) -> String {
     format!("{LOCKDOWN_RULE_PREFIX} ({agent_id})")
 }
@@ -152,7 +152,7 @@ pub fn agent_lockdown_specs(agent_id: &str, exes: &[PathBuf]) -> Vec<FirewallRul
         .collect()
 }
 
-/// Build global outbound cut rule specification (`ClaudeGuard Cut All`).
+/// Build global outbound cut rule specification (`NovaGuard Cut All`).
 pub fn global_cut_spec() -> FirewallRuleSpec {
     FirewallRuleSpec::global_block_out(CUT_ALL_RULE)
 }
@@ -262,7 +262,7 @@ pub(crate) fn is_prunable_managed_rule_name(name_lower: &str) -> bool {
         || n.starts_with(&FW_RULE_IN.to_ascii_lowercase())
 }
 
-/// Apply per-agent outbound lockdown rules (`ClaudeGuard Lockdown (<agent>)`), prune stale
+/// Apply per-agent outbound lockdown rules (`NovaGuard Lockdown (<agent>)`), prune stale
 /// `KNOWN_GUI_AGENT_IDS` lockdown rules not in `agent_exes`, and verify.
 pub fn apply_lockdown(
     engine: &dyn FirewallEngine,
@@ -297,12 +297,12 @@ pub fn apply_lockdown(
     Ok(cov)
 }
 
-/// Clear all `ClaudeGuard Lockdown*` rules idempotently and verify.
+/// Clear all `NovaGuard Lockdown*` rules idempotently and verify.
 pub fn clear_lockdown(engine: &dyn FirewallEngine) -> PlatformResult<RemoveReport> {
     engine.remove_rules_with_prefix(LOCKDOWN_RULE_PREFIX)
 }
 
-/// Query active `ClaudeGuard Lockdown*` rules for CONTRACT §8.8 `LockdownStatus`.
+/// Query active `NovaGuard Lockdown*` rules for CONTRACT §8.8 `LockdownStatus`.
 pub fn lockdown_status(engine: &dyn FirewallEngine) -> LockdownStatus {
     match engine.enumerate_rules(LOCKDOWN_RULE_PREFIX) {
         Ok(rules) => {
@@ -321,23 +321,23 @@ pub fn lockdown_status(engine: &dyn FirewallEngine) -> LockdownStatus {
     }
 }
 
-/// Apply global outbound cut rule (`ClaudeGuard Cut All`) and verify.
+/// Apply global outbound cut rule (`NovaGuard Cut All`) and verify.
 pub fn apply_global_cut(engine: &dyn FirewallEngine) -> PlatformResult<Coverage> {
     let _ = engine.ensure_profiles_enabled()?;
     engine.ensure_rules(&[global_cut_spec()])
 }
 
-/// Clear global outbound cut rule (`ClaudeGuard Cut All`) idempotently and verify.
+/// Clear global outbound cut rule (`NovaGuard Cut All`) idempotently and verify.
 pub fn clear_global_cut(engine: &dyn FirewallEngine) -> PlatformResult<RemoveReport> {
     engine.remove_rules_by_name(&[CUT_ALL_RULE.to_string()])
 }
 
-/// Remove all `ClaudeGuard*` firewall rules idempotently and verify cleanup via readback.
+/// Remove all `NovaGuard*` firewall rules idempotently and verify cleanup via readback.
 pub fn remove_all_cg_rules(engine: &dyn FirewallEngine) -> PlatformResult<RemoveReport> {
     engine.remove_rules_with_prefix(CG_RULE_PREFIX)
 }
 
-/// Deduplicate all `ClaudeGuard*` firewall rules and return the removed duplicate count.
+/// Deduplicate all `NovaGuard*` firewall rules and return the removed duplicate count.
 pub fn dedupe_all_cg_rules(engine: &dyn FirewallEngine) -> PlatformResult<usize> {
     engine.dedupe_rules(CG_RULE_PREFIX)
 }
@@ -1025,36 +1025,36 @@ mod tests {
         assert_eq!(
             quarantine_rule_names("claude"),
             (
-                "ClaudeGuard Block Out (claude)".to_string(),
-                "ClaudeGuard Block In (claude)".to_string()
+                "NovaGuard Block Out (claude)".to_string(),
+                "NovaGuard Block In (claude)".to_string()
             )
         );
         assert_eq!(
             quarantine_rule_names("chatgpt"),
             (
-                "ClaudeGuard Block Out (chatgpt)".to_string(),
-                "ClaudeGuard Block In (chatgpt)".to_string()
+                "NovaGuard Block Out (chatgpt)".to_string(),
+                "NovaGuard Block In (chatgpt)".to_string()
             )
         );
         let rel = quarantine_release_names("claude");
-        assert!(rel.contains(&"ClaudeGuard Block Out (claude)".to_string()));
-        assert!(rel.contains(&"ClaudeGuard Block Out".to_string()));
+        assert!(rel.contains(&"NovaGuard Block Out (claude)".to_string()));
+        assert!(rel.contains(&"NovaGuard Block Out".to_string()));
         assert_eq!(
             lockdown_rule_name("antigravity"),
-            "ClaudeGuard Lockdown (antigravity)"
+            "NovaGuard Lockdown (antigravity)"
         );
-        assert_eq!(global_cut_spec().name, "ClaudeGuard Cut All");
+        assert_eq!(global_cut_spec().name, "NovaGuard Cut All");
         assert!(global_cut_spec().program.is_none());
     }
 
     #[test]
     fn rule_matching_checks_program_direction_action_and_enabled() {
         let exe = PathBuf::from(r"C:\Apps\Claude\claude.exe");
-        let spec = FirewallRuleSpec::block_out("ClaudeGuard Block Out (claude)", exe.clone());
+        let spec = FirewallRuleSpec::block_out("NovaGuard Block Out (claude)", exe.clone());
 
         assert!(rule_matches_spec(
             &rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"c:\apps\claude\claude.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1065,7 +1065,7 @@ mod tests {
         // Disabled rule does not pass verification.
         assert!(!rule_matches_spec(
             &rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\Claude\claude.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1076,7 +1076,7 @@ mod tests {
         // Wrong direction does not pass.
         assert!(!rule_matches_spec(
             &rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\Claude\claude.exe",
                 RuleDirection::Inbound,
                 RuleAction::Block,
@@ -1087,7 +1087,7 @@ mod tests {
         // Allow rule does not pass Block check.
         assert!(!rule_matches_spec(
             &rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\Claude\claude.exe",
                 RuleDirection::Outbound,
                 RuleAction::Allow,
@@ -1098,7 +1098,7 @@ mod tests {
         // Different exe path (version upgrade) does not pass.
         assert!(!rule_matches_spec(
             &rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\Claude2\claude.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1119,7 +1119,7 @@ mod tests {
 
         let partial = build_coverage(
             Some(&[rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\Claude\claude.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1142,14 +1142,14 @@ mod tests {
     fn dedupe_detects_only_identical_rule_instances() {
         let rules = vec![
             rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\A.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
                 true,
             ),
             rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"c:\apps\a.EXE",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1157,7 +1157,7 @@ mod tests {
             ),
             // Different exe sharing the same rule name must NOT be flagged as duplicate.
             rec(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 r"C:\Apps\B.exe",
                 RuleDirection::Outbound,
                 RuleAction::Block,
@@ -1165,7 +1165,7 @@ mod tests {
             ),
             // Same exe, opposite direction must NOT be flagged as duplicate.
             rec(
-                "ClaudeGuard Block In (claude)",
+                "NovaGuard Block In (claude)",
                 r"C:\Apps\A.exe",
                 RuleDirection::Inbound,
                 RuleAction::Block,
@@ -1193,7 +1193,7 @@ mod tests {
 
         // Inject a duplicate and dedupe.
         engine.rules.lock().unwrap().push(rec(
-            "ClaudeGuard Block Out (claude)",
+            "NovaGuard Block Out (claude)",
             r"C:\Apps\Claude\claude.exe",
             RuleDirection::Outbound,
             RuleAction::Block,
@@ -1272,7 +1272,7 @@ mod tests {
         let remaining = engine.enumerate_rules(LOCKDOWN_RULE_PREFIX).unwrap();
         // `chatgpt` lockdown rule removed AND `Claude_v1\claude.exe` pruned in favor of `Claude_v2\claude.exe`!
         assert_eq!(remaining.len(), 1);
-        assert_eq!(remaining[0].name, "ClaudeGuard Lockdown (claude)");
+        assert_eq!(remaining[0].name, "NovaGuard Lockdown (claude)");
         assert_eq!(
             normalize_program_path(&remaining[0].program),
             r"c:\apps\claude_v2\claude.exe"
@@ -1292,7 +1292,7 @@ mod tests {
         )
         .unwrap();
         assert!(q2.complete());
-        let q_rules = engine.enumerate_rules("ClaudeGuard Block").unwrap();
+        let q_rules = engine.enumerate_rules("NovaGuard Block").unwrap();
         assert_eq!(q_rules.len(), 2);
         assert!(q_rules
             .iter()

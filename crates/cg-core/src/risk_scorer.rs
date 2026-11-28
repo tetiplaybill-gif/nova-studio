@@ -1095,7 +1095,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     }
     d10_penalty = d10_penalty.min(2);
     let d10_rem = if hygiene_issue {
-        Some("通过 ClaudeGuard 安全启动台重新启动 Electron 客户端以注入防漏参数".to_string())
+        Some("通过 NovaGuard 安全启动台重新启动 Electron 客户端以注入防漏参数".to_string())
     } else if mtu_low || high_jitter {
         Some("检查代理链路是否存在多层套娃转发或高负载拥塞".to_string())
     } else {

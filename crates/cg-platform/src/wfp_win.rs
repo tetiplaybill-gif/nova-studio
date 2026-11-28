@@ -21,7 +21,7 @@
 //!   - `2`  Physical NIC Hard-Block (catch-all per-app direct egress block when `strict_tunnel_only`)
 //! - **Real-Time Kernel Attribution (`FwpmNetEventSubscribe4`)**:
 //!   - O(1) `filter_id -> WfpFilterAttribution` lookup discarding unrelated OS drops immediately,
-//!     recording ClaudeGuard drops into a bounded 256-entry ring buffer without blocking RPC threads.
+//!     recording NovaGuard drops into a bounded 256-entry ring buffer without blocking RPC threads.
 //! - **`HybridFirewallEngine`**:
 //!   - Smoothly routes between `WfpFirewallEngine` and `ComFirewallEngine` per `FirewallBackendPref`
 //!     (`AutoWfpFirst`, `WfpOnly`, `ComLegacy`), degrading gracefully when non-elevated or if BFE
@@ -47,24 +47,24 @@ use crate::traits::{
 // ==================== Stable GUIDs, Weights & Constants ====================
 
 /// Raw 128-bit value for [`CLAUDEGUARD_WFP_PROVIDER_GUID`] (dynamic session provider).
-pub const CLAUDEGUARD_WFP_PROVIDER_GUID_U128: u128 = 0x9c4e_7a21_5b38_4f19_a8d2_61e0_c3f9_4b01;
+pub const CLAUDEGUARD_WFP_PROVIDER_GUID_U128: u128 = 0x604e_15b0_b327_5820_b27d_8e45_6f57_bf1e;
 /// Raw 128-bit value for [`CLAUDEGUARD_WFP_SUBLAYER_DYNAMIC_GUID`].
 pub const CLAUDEGUARD_WFP_SUBLAYER_DYNAMIC_GUID_U128: u128 =
-    0x9c4e_7a22_5b38_4f19_a8d2_61e0_c3f9_4b02;
+    0xc38d_1b5c_a135_5724_98b5_7848_9ee6_e31f;
 /// Raw 128-bit value for [`CLAUDEGUARD_WFP_SUBLAYER_PERSISTENT_GUID`].
 pub const CLAUDEGUARD_WFP_SUBLAYER_PERSISTENT_GUID_U128: u128 =
-    0x9c4e_7a23_5b38_4f19_a8d2_61e0_c3f9_4b03;
+    0x1947_df93_8ef5_5ee0_9ac1_afa5_26b2_311c;
 /// Raw 128-bit value for [`CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID`] (persistent/boot-time provider,
 /// kept separate from the dynamic provider to avoid BFE `FWP_E_LIFETIME_MISMATCH`).
 pub const CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID_U128: u128 =
-    0x9c4e_7a24_5b38_4f19_a8d2_61e0_c3f9_4b04;
+    0x7509_247a_7c88_5a8f_9db8_b48a_0e7e_b71b;
 
-/// Stable ClaudeGuard WFP Dynamic Provider GUID.
+/// Stable NovaGuard WFP Dynamic Provider GUID.
 #[cfg(windows)]
 pub const CLAUDEGUARD_WFP_PROVIDER_GUID: windows::core::GUID =
     windows::core::GUID::from_u128(CLAUDEGUARD_WFP_PROVIDER_GUID_U128);
 
-/// Stable ClaudeGuard WFP Persistent / Boot-Time Provider GUID.
+/// Stable NovaGuard WFP Persistent / Boot-Time Provider GUID.
 #[cfg(windows)]
 pub const CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID: windows::core::GUID =
     windows::core::GUID::from_u128(CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID_U128);
@@ -322,7 +322,7 @@ impl WfpEventStore {
             .and_then(|map| map.get(&filter_id).cloned())
     }
 
-    /// Record a kernel-blocked drop event if and only if `filter_id` belongs to ClaudeGuard.
+    /// Record a kernel-blocked drop event if and only if `filter_id` belongs to NovaGuard.
     ///
     /// Returns `true` when the drop matched an owned filter and was recorded; `false` when
     /// discarded as unrelated background OS traffic.
@@ -623,7 +623,7 @@ pub mod win_impl {
     impl WfpSessionHandle {
         pub fn open(dynamic: bool, name: &str) -> PlatformResult<Self> {
             let mut name_w: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-            let mut desc_w: Vec<u16> = "ClaudeGuard v5 WFP Kernel Guard"
+            let mut desc_w: Vec<u16> = "NOVA Guard v5 WFP Kernel Guard"
                 .encode_utf16()
                 .chain(Some(0))
                 .collect();
@@ -1011,7 +1011,7 @@ pub mod win_impl {
         Ok(())
     }
 
-    /// Idempotently register the specified ClaudeGuard WFP Provider and Sublayer.
+    /// Idempotently register the specified NovaGuard WFP Provider and Sublayer.
     ///
     /// Dynamic sessions MUST pass [`CLAUDEGUARD_WFP_PROVIDER_GUID`] with `persistent = false`,
     /// while persistent / boot-time sessions MUST pass [`CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID`]
@@ -1024,9 +1024,9 @@ pub mod win_impl {
         persistent: bool,
     ) -> PlatformResult<()> {
         let prov_label = if persistent {
-            "ClaudeGuard Persistent Security Provider"
+            "NovaGuard Persistent Security Provider"
         } else {
-            "ClaudeGuard Dynamic Security Provider"
+            "NovaGuard Dynamic Security Provider"
         };
         let mut prov_name: Vec<u16> = prov_label.encode_utf16().chain(Some(0)).collect();
         let mut prov_key = provider_guid;
@@ -1049,9 +1049,9 @@ pub mod win_impl {
         }
 
         let sl_label = if persistent {
-            "ClaudeGuard v5 Persistent Boot-Time Sublayer"
+            "NOVA Guard v5 Persistent Boot-Time Sublayer"
         } else {
-            "ClaudeGuard v5 Dynamic Kernel Sublayer"
+            "NOVA Guard v5 Dynamic Kernel Sublayer"
         };
         let mut sl_name: Vec<u16> = sl_label.encode_utf16().chain(Some(0)).collect();
         let sublayer = FWPM_SUBLAYER0 {
@@ -1405,7 +1405,7 @@ pub mod win_impl {
                 WFP_WEIGHT_GLOBAL_CUT,
                 FWP_ACTION_BLOCK,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Global Outbound Cut",
+                "NovaGuard Global Outbound Cut",
                 &mut conds,
             )?;
             attributions.insert(
@@ -1529,7 +1529,7 @@ pub mod win_impl {
                     WFP_WEIGHT_LEAK_SHIELD,
                     FWP_ACTION_BLOCK,
                     FWPM_FILTER_FLAG_NONE,
-                    "ClaudeGuard Leak Shield QUIC UDP:443",
+                    "NovaGuard Leak Shield QUIC UDP:443",
                     &mut conds,
                 )?;
                 attributions.insert(
@@ -1571,7 +1571,7 @@ pub mod win_impl {
                     WFP_WEIGHT_LEAK_SHIELD,
                     FWP_ACTION_BLOCK,
                     FWPM_FILTER_FLAG_NONE,
-                    "ClaudeGuard Leak Shield Direct DNS/DoT",
+                    "NovaGuard Leak Shield Direct DNS/DoT",
                     &mut conds,
                 )?;
                 attributions.insert(
@@ -1622,7 +1622,7 @@ pub mod win_impl {
                 WFP_WEIGHT_LEAK_SHIELD,
                 FWP_ACTION_BLOCK,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Leak Shield Public DoH IPv4",
+                "NovaGuard Leak Shield Public DoH IPv4",
                 &mut conds_v4,
             )?;
             attributions.insert(
@@ -1672,7 +1672,7 @@ pub mod win_impl {
                 WFP_WEIGHT_LEAK_SHIELD,
                 FWP_ACTION_BLOCK,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Leak Shield Public DoH IPv6",
+                "NovaGuard Leak Shield Public DoH IPv6",
                 &mut conds_v6,
             )?;
             attributions.insert(
@@ -1727,7 +1727,7 @@ pub mod win_impl {
                 WFP_WEIGHT_LEAK_SHIELD,
                 FWP_ACTION_BLOCK,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Leak Shield Public IPv6",
+                "NovaGuard Leak Shield Public IPv6",
                 &mut conds_v6,
             )?;
             attributions.insert(
@@ -1816,7 +1816,7 @@ pub mod win_impl {
                             WFP_WEIGHT_LOOPBACK_PERMIT,
                             FWP_ACTION_PERMIT,
                             FWPM_FILTER_FLAG_NONE,
-                            "ClaudeGuard Active Proxy Endpoint Permit (V4)",
+                            "NovaGuard Active Proxy Endpoint Permit (V4)",
                             &mut conds_v4,
                         )?;
                         created.push(fid_v4);
@@ -1846,7 +1846,7 @@ pub mod win_impl {
                             WFP_WEIGHT_LOOPBACK_PERMIT,
                             FWP_ACTION_PERMIT,
                             FWPM_FILTER_FLAG_NONE,
-                            "ClaudeGuard Active Proxy Endpoint Permit (Mapped V6)",
+                            "NovaGuard Active Proxy Endpoint Permit (Mapped V6)",
                             &mut conds_mapped,
                         )?;
                         created.push(fid_mapped);
@@ -1876,7 +1876,7 @@ pub mod win_impl {
                             WFP_WEIGHT_LOOPBACK_PERMIT,
                             FWP_ACTION_PERMIT,
                             FWPM_FILTER_FLAG_NONE,
-                            "ClaudeGuard Active Proxy Endpoint Permit (V6)",
+                            "NovaGuard Active Proxy Endpoint Permit (V6)",
                             &mut conds_v6,
                         )?;
                         created.push(fid_v6);
@@ -1896,7 +1896,7 @@ pub mod win_impl {
                 WFP_WEIGHT_LOOPBACK_PERMIT,
                 FWP_ACTION_PERMIT,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Loopback Permit",
+                "NovaGuard Loopback Permit",
                 &mut conds_lo,
             )?;
             created.push(fid_lo);
@@ -1924,7 +1924,7 @@ pub mod win_impl {
                     WFP_WEIGHT_ACTIVE_TUN_PERMIT,
                     FWP_ACTION_PERMIT,
                     FWPM_FILTER_FLAG_NONE,
-                    "ClaudeGuard Active TUN NET_LUID Permit",
+                    "NovaGuard Active TUN NET_LUID Permit",
                     &mut conds_tun,
                 )?;
                 created.push(fid_tun);
@@ -1958,7 +1958,7 @@ pub mod win_impl {
                     WFP_WEIGHT_ACTIVE_TUN_PERMIT,
                     FWP_ACTION_PERMIT,
                     FWPM_FILTER_FLAG_NONE,
-                    "ClaudeGuard WSL2 Virtual Bridge Permit (Non-DNS)",
+                    "NovaGuard WSL2 Virtual Bridge Permit (Non-DNS)",
                     &mut conds_wsl,
                 )?;
                 created.push(fid_wsl);
@@ -1974,7 +1974,7 @@ pub mod win_impl {
                 WFP_WEIGHT_DIRECT_NIC_BLOCK,
                 FWP_ACTION_BLOCK,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard Physical NIC Hard Block",
+                "NovaGuard Physical NIC Hard Block",
                 &mut conds_blk,
             )?;
             attributions.insert(
@@ -2015,7 +2015,7 @@ pub mod win_impl {
                 WFP_WEIGHT_LAN_EXEMPT_PERMIT,
                 FWP_ACTION_PERMIT,
                 FWPM_FILTER_FLAG_NONE,
-                "ClaudeGuard LAN Dev Exemption (Non-DNS)",
+                "NovaGuard LAN Dev Exemption (Non-DNS)",
                 &mut conds_lan,
             )?;
             created.push(fid_lan);
@@ -2024,10 +2024,10 @@ pub mod win_impl {
         Ok(created)
     }
 
-    /// Idempotently purge all persistent and boot-time ClaudeGuard WFP filters, remove the
+    /// Idempotently purge all persistent and boot-time NovaGuard WFP filters, remove the
     /// persistent sublayer and persistent provider, and verify `remaining == 0` via readback.
     pub fn clear_persistent_filters_native() -> PlatformResult<RemoveReport> {
-        let session = WfpSessionHandle::open(false, "ClaudeGuard Persistent Cleanup")?;
+        let session = WfpSessionHandle::open(false, "NovaGuard Persistent Cleanup")?;
         let engine = session.raw();
 
         let existing = enumerate_sublayer_filter_ids(
@@ -2105,7 +2105,7 @@ pub mod win_impl {
             return Ok((0, HashMap::new()));
         }
 
-        let session = WfpSessionHandle::open(false, "ClaudeGuard Boot-Time Guard")?;
+        let session = WfpSessionHandle::open(false, "NovaGuard Boot-Time Guard")?;
         let engine = session.raw();
 
         let existing = enumerate_sublayer_filter_ids(
@@ -2159,7 +2159,7 @@ pub mod win_impl {
                     true,
                     false,
                     FWPM_FILTER_FLAG_BOOTTIME,
-                    "ClaudeGuard Boot-Time App Guard",
+                    "NovaGuard Boot-Time App Guard",
                     &mut new_attrs,
                 )?;
                 created_ids.extend(ids);
@@ -2256,7 +2256,7 @@ pub mod win_impl {
         /// Open a dynamic WFP session, register Provider + Dynamic Sublayer (`0xFF00`),
         /// enable BFE net-event collection, and attach `FwpmNetEventSubscribe4`.
         pub fn open() -> PlatformResult<Self> {
-            let session = WfpSessionHandle::open(true, "ClaudeGuard v5 Dynamic Session")?;
+            let session = WfpSessionHandle::open(true, "NOVA Guard v5 Dynamic Session")?;
             let engine = session.raw();
 
             {
@@ -2447,7 +2447,7 @@ pub mod win_impl {
                             true,
                             true,
                             FWPM_FILTER_FLAG_NONE,
-                            &format!("ClaudeGuard Quarantine/Lockdown ({agent_id})"),
+                            &format!("NovaGuard Quarantine/Lockdown ({agent_id})"),
                             &mut new_attrs,
                         )?;
                         new_ids.extend(ids);
@@ -3514,7 +3514,7 @@ impl FirewallEngine for WfpFirewallEngine {
     }
 }
 
-/// Free function to idempotently purge all persistent / boot-time ClaudeGuard WFP filters
+/// Free function to idempotently purge all persistent / boot-time NovaGuard WFP filters
 /// (safe to call during emergency `--restore` even without an active dynamic session).
 pub fn clear_persistent_filters() -> PlatformResult<RemoveReport> {
     #[cfg(windows)]
@@ -3932,10 +3932,10 @@ impl HybridFirewallEngine {
         }
     }
 
-    /// Purges ALL ClaudeGuard firewall state across both WFP and COM backends:
+    /// Purges ALL NovaGuard firewall state across both WFP and COM backends:
     /// 1. Dynamic WFP `rule_entries`, `shield_filter_ids`, and `posture_filter_ids`
     /// 2. Persistent / Boot-Time WFP sublayer (`0xFF10`) filters
-    /// 3. Windows Firewall COM `ClaudeGuard*` and `ClaudeGuard-Shield-*` rules
+    /// 3. Windows Firewall COM `NovaGuard*` and `NovaGuard-Shield-*` rules
     pub fn clear_all_claudeguard_state(&self) -> Result<usize, String> {
         let guard = self
             .inner
@@ -3964,7 +3964,7 @@ impl HybridFirewallEngine {
         }
 
         // Also sweep any residual COM firewall / shield rules (e.g. after backend switch or upgrade).
-        match guard.com.remove_rules_with_prefix("ClaudeGuard") {
+        match guard.com.remove_rules_with_prefix("NovaGuard") {
             Ok(rep) => total_removed = total_removed.saturating_add(rep.removed),
             Err(PlatformError::Unsupported { .. }) => {}
             Err(PlatformError::AccessDenied(_))
@@ -4125,10 +4125,10 @@ mod tests {
             CLAUDEGUARD_WFP_SUBLAYER_PERSISTENT_GUID_U128,
             CLAUDEGUARD_WFP_PROVIDER_PERSISTENT_GUID_U128,
         ];
-        assert_eq!(all[0], 0x9c4e_7a21_5b38_4f19_a8d2_61e0_c3f9_4b01);
-        assert_eq!(all[1], 0x9c4e_7a22_5b38_4f19_a8d2_61e0_c3f9_4b02);
-        assert_eq!(all[2], 0x9c4e_7a23_5b38_4f19_a8d2_61e0_c3f9_4b03);
-        assert_eq!(all[3], 0x9c4e_7a24_5b38_4f19_a8d2_61e0_c3f9_4b04);
+        assert_eq!(all[0], 0x604e_15b0_b327_5820_b27d_8e45_6f57_bf1e);
+        assert_eq!(all[1], 0xc38d_1b5c_a135_5724_98b5_7848_9ee6_e31f);
+        assert_eq!(all[2], 0x1947_df93_8ef5_5ee0_9ac1_afa5_26b2_311c);
+        assert_eq!(all[3], 0x7509_247a_7c88_5a8f_9db8_b48a_0e7e_b71b);
 
         let unique: HashSet<u128> = all.into_iter().collect();
         assert_eq!(unique.len(), 4);
@@ -4396,7 +4396,7 @@ mod tests {
         assert_eq!(st_only.active_backend, BACKEND_WFP_UNAVAILABLE);
         assert!(!st_only.dynamic_session_open);
         assert!(!st_only.last_error.is_empty());
-        assert!(auto_fallback.enumerate_rules("ClaudeGuard").is_err());
+        assert!(auto_fallback.enumerate_rules("NovaGuard").is_err());
         assert!(auto_fallback
             .sync_tunnel_only_split_permit(&WfpRuntimePostureSpec::default())
             .is_err());
@@ -4424,28 +4424,28 @@ mod tests {
     #[test]
     fn wfp_rule_name_attribution_inference_matches_protocol_reasons() {
         assert_eq!(
-            infer_reason_from_rule_name("ClaudeGuard Cut All", &None),
+            infer_reason_from_rule_name("NovaGuard Cut All", &None),
             "panic_lockdown"
         );
         assert_eq!(
             infer_reason_from_rule_name(
-                "ClaudeGuard Block Out (claude)",
+                "NovaGuard Block Out (claude)",
                 &Some(PathBuf::from(r"C:\Apps\Claude.exe"))
             ),
             "app_quarantine"
         );
         assert_eq!(
             infer_reason_from_rule_name(
-                "ClaudeGuard-Shield-QUIC-0",
+                "NovaGuard-Shield-QUIC-0",
                 &Some(PathBuf::from(r"C:\Apps\Claude.exe"))
             ),
             "quic_shield"
         );
         assert_eq!(
-            infer_agent_id_from_rule_name("ClaudeGuard Block Out (Antigravity)"),
+            infer_agent_id_from_rule_name("NovaGuard Block Out (Antigravity)"),
             "antigravity"
         );
-        assert_eq!(infer_agent_id_from_rule_name("ClaudeGuard Cut All"), "");
+        assert_eq!(infer_agent_id_from_rule_name("NovaGuard Cut All"), "");
     }
 
     #[cfg(windows)]

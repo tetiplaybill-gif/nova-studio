@@ -3,18 +3,18 @@ name = "cg-daemon"
 version = "5.0.0"
 edition = "2021"
 license = "MIT"
-description = "ClaudeGuard v4 Windows service daemon, WAL crash recovery journal, Named Pipe IPC, and emergency CLI"
+description = "NovaGuard v4 Windows service daemon, WAL crash recovery journal, Named Pipe IPC, and emergency CLI"
 
 [lib]
 name = "cg_daemon"
 path = "src/lib.rs"
 
 [[bin]]
-name = "claudeguard-daemon"
+name = "nova-guard-daemon"
 path = "src/main.rs"
 
 [[bin]]
-name = "claudeguard-cli"
+name = "nova-guard-cli"
 path = "src/bin/claudeguard-cli.rs"
 
 [dependencies]

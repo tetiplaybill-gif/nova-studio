@@ -1,4 +1,4 @@
-//! `claudeguard-cli.exe` binary entrypoint.
+//! `nova-guard-cli.exe` binary entrypoint.
 
 use std::sync::Arc;
 

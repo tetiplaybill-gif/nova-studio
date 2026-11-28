@@ -53,7 +53,7 @@ pub(crate) fn copy_utf16_truncated(src: &str, dst: &mut [u16]) -> usize {
 #[cfg(any(windows, test))]
 pub(crate) fn non_empty_balloon_texts<'a>(title: &'a str, body: &'a str) -> (&'a str, &'a str) {
     let safe_title = if title.trim().is_empty() {
-        "ClaudeGuard"
+        cg_protocol::brand::DISPLAY_NAME
     } else {
         title.trim()
     };
@@ -379,10 +379,10 @@ mod win_impl {
         AlreadyRunning,
     }
 
-    /// Acquires `Local\ClaudeGuardV4GuiSingleInstance` so simultaneous launches never spawn
+    /// Acquires `Local\NovaGuardV5GuiSingleInstance` so simultaneous launches never spawn
     /// duplicate system-tray icons before `FindWindowW` becomes visible.
     pub fn acquire_single_instance() -> SingleInstanceOutcome {
-        match unsafe { CreateMutexW(None, false, w!("Local\\ClaudeGuardV4GuiSingleInstance")) } {
+        match unsafe { CreateMutexW(None, false, w!("Local\\NovaGuardV5GuiSingleInstance")) } {
             Ok(handle) => {
                 let already_exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
                 if already_exists {
@@ -442,7 +442,7 @@ mod win_impl {
                 channel,
                 tone: AtomicU8::new(0),
                 paused: AtomicBool::new(false),
-                tooltip: Mutex::new("ClaudeGuard v5 · 守护中".to_string()),
+                tooltip: Mutex::new("NOVA Guard v5 · 守护中".to_string()),
                 pending_balloons: Mutex::new(VecDeque::with_capacity(MAX_PENDING_BALLOONS)),
                 hotkeys: Mutex::new(HotkeyDesiredConfig {
                     enabled: true,
@@ -598,7 +598,7 @@ mod win_impl {
         ready_tx: std::sync::mpsc::Sender<Result<(), String>>,
     ) {
         let hinstance = HINSTANCE::from(unsafe { GetModuleHandleW(None) }.unwrap_or_default());
-        let class_name = w!("ClaudeGuardV4TrayWindow");
+        let class_name = w!("NovaGuardV5TrayWindow");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(tray_wnd_proc),
             hInstance: hinstance,
@@ -611,7 +611,7 @@ mod win_impl {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 class_name,
-                w!("ClaudeGuardV4Tray"),
+                w!("NovaGuardV5Tray"),
                 WINDOW_STYLE(0),
                 0,
                 0,
@@ -1025,7 +1025,7 @@ mod win_impl {
             .tooltip
             .lock()
             .map(|s| s.clone())
-            .unwrap_or_else(|_| "ClaudeGuard v5".to_string());
+            .unwrap_or_else(|_| "NovaGuard v5".to_string());
         super::copy_utf16_truncated(&tip_text, &mut nid.szTip);
 
         let cmd = if add { NIM_ADD } else { NIM_MODIFY };
@@ -1057,7 +1057,7 @@ mod win_impl {
         unsafe { Shell_NotifyIconW(NIM_DELETE, &nid) }.as_bool()
     }
 
-    /// Generates a 4x4 supersampled anti-aliased miniature ClaudeGuard Sapphire Shield
+    /// Generates a 4x4 supersampled anti-aliased miniature NovaGuard Sapphire Shield
     /// tray icon with a crisp lower-right semantic status gem at the system's small-icon DPI.
     fn create_badge_icon(r: u8, g: u8, b: u8) -> HICON {
         let sys_cx = unsafe { GetSystemMetrics(SM_CXSMICON) };
@@ -1445,7 +1445,7 @@ mod win_impl {
         .is_ok();
         ok && enabled == 0
     }
-    /// Signals an already-running ClaudeGuard v4 tray window if present.
+    /// Signals an already-running NovaGuard v4 tray window if present.
     /// - In normal mode (`!is_demo`), wakes the existing instance (`ToggleHud` or `OpenConsole`)
     ///   and returns `true` so the caller can exit cleanly without spawning duplicate tray icons.
     /// - In `--demo` mode, asks any lingering tray instance to quit (`CMD_QUIT_GUI`) so demo runs
@@ -1457,8 +1457,7 @@ mod win_impl {
     ) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
 
-        let Ok(hwnd) =
-            (unsafe { FindWindowW(w!("ClaudeGuardV4TrayWindow"), w!("ClaudeGuardV4Tray")) })
+        let Ok(hwnd) = (unsafe { FindWindowW(w!("NovaGuardV5TrayWindow"), w!("NovaGuardV5Tray")) })
         else {
             return false;
         };
@@ -1578,12 +1577,14 @@ mod win_impl {
 
 /// Embedded 64×64 full-bleed RGBA master of the freestanding Sapphire Origami Crystal Shield
 /// so the Windows notification tray matches the exact jewel-like crispness of the Desktop & Taskbar icon.
+#[cfg(any(windows, test))]
 const TRAY_SHIELD_64_RGBA: &[u8] = include_bytes!("../assets/icons/brands/tray_shield_64.rgba");
 
-/// Renders a 2x2 supersampled anti-aliased miniature ClaudeGuard Freestanding Sapphire Crystal Shield
+/// Renders a 2x2 supersampled anti-aliased miniature NovaGuard Freestanding Sapphire Crystal Shield
 /// directly from the embedded 64×64 artwork master, composited with a compact lower-right semantic
 /// status gem (crisp pearl halo cutout for both Light & Dark Windows 11 taskbars).
 /// Returns little-endian `0xAARRGGBB` pixels suitable for Win32 32bpp `CreateBitmap`.
+#[cfg(any(windows, test))]
 fn render_tray_shield_argb(size: usize, status_rgb: (u8, u8, u8)) -> Vec<u32> {
     const SRC_DIM: usize = 64;
     const SS: usize = 2;
@@ -1793,7 +1794,7 @@ mod tests {
 
     #[test]
     fn smooth_window_controls_return_false_for_missing_window() {
-        let missing = "__ClaudeGuard_NonExistent_Window_Title_Test__";
+        let missing = "__NovaGuard_NonExistent_Window_Title_Test__";
         assert!(!minimize_window_smooth(missing));
         assert!(!toggle_maximize_window_smooth(missing));
         assert!(!restore_window_if_minimized(missing));
@@ -1829,7 +1830,10 @@ mod tests {
         );
         assert_eq!(
             non_empty_balloon_texts("", ""),
-            ("ClaudeGuard", "ClaudeGuard")
+            (
+                cg_protocol::brand::DISPLAY_NAME,
+                cg_protocol::brand::DISPLAY_NAME
+            )
         );
     }
 

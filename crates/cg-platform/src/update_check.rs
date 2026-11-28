@@ -1572,7 +1572,7 @@ pub fn hydrate_summary_locals(
     ensure_slot(
         &mut summary.claudeguard,
         "claudeguard",
-        "ClaudeGuard 主程序",
+        "ClaudeGuard 上游版本",
         CLAUDEGUARD_REPO,
     );
     summary.claudeguard.installed_version = Some(normalize_version(cg_version));
@@ -1684,7 +1684,7 @@ fn ensure_component_defaults(summary: &mut UpdateSummary, cg_version: &str) {
     ensure_slot(
         &mut summary.claudeguard,
         "claudeguard",
-        "ClaudeGuard 主程序",
+        "ClaudeGuard 上游版本",
         CLAUDEGUARD_REPO,
     );
     summary.claudeguard.installed_version = Some(normalize_version(cg_version));
@@ -1803,8 +1803,10 @@ where
     let cur = normalize_version(cg_version);
     let mut next = prev.clone();
     next.id = "claudeguard".to_string();
-    next.name = "ClaudeGuard 主程序".to_string();
+    next.name = "ClaudeGuard 上游版本".to_string();
     next.repo = CLAUDEGUARD_REPO.to_string();
+    // This row tracks the source project. Its installer cannot update this distribution.
+    next.asset_url = None;
     next.installed_version = Some(cur.clone());
     next.checked_at = Some(now_secs);
 
@@ -1812,13 +1814,15 @@ where
         Ok(rel) => {
             next.latest_version = Some(rel.version.clone());
             next.release_url = (!rel.html_url.is_empty()).then_some(rel.html_url);
-            next.asset_url = rel.asset_url;
             if is_version_newer(&rel.version, &cur) {
                 next.phase = UpdateCheckPhase::UpdateAvailable;
-                next.note = format!("发现新版 ClaudeGuard：当前 v{cur} -> 最新 v{}", rel.version);
+                next.note = format!(
+                    "发现上游新版 ClaudeGuard：当前 v{cur} -> 最新 v{}",
+                    rel.version
+                );
             } else {
                 next.phase = UpdateCheckPhase::UpToDate;
-                next.note = format!("当前 v{cur} 已是 ClaudeGuard 最新版");
+                next.note = format!("当前 v{cur} 与 ClaudeGuard 上游正式版一致");
             }
         }
         Err(err) => {
@@ -2531,7 +2535,7 @@ mod tests {
             "err={proxy_err}"
         );
 
-        // 3. Direct request sends ClaudeGuard/4.0 User-Agent & Accept: application/vnd.github+json.
+        // 3. Direct request sends NOVA-Guard/5.0 User-Agent & Accept: application/vnd.github+json.
         let ok_body = r#"{"tag_name":"v2.7.0","html_url":"https://github.com/yuaotian/antigravity-proxy/releases/tag/v2.7.0","assets":[{"name":"version.dll","browser_download_url":"https://example.invalid/version.dll"}]}"#;
         let (ok_addr, ok_h) = serve_once_capturing_req(format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ok_body}",
@@ -2551,7 +2555,7 @@ mod tests {
         );
         let raw_req = ok_h.join().unwrap();
         let req_l = raw_req.to_ascii_lowercase();
-        assert!(req_l.contains("user-agent: claudeguard/4.0"));
+        assert!(req_l.contains("user-agent: nova-guard/5.0"));
         assert!(req_l.contains("accept: application/vnd.github+json"));
 
         // 4. HTTP 403 / 429 rate-limit mapping and JSON error message extraction.
@@ -2611,7 +2615,7 @@ mod tests {
                     tag_name: "v4.0.0".into(),
                     version: "4.0.0".into(),
                     html_url: "https://github.com/daha1216/ClaudeGuard/releases/tag/v4.0.0".into(),
-                    asset_url: None,
+                    asset_url: Some("https://example.invalid/upstream-setup.exe".into()),
                     published_at: None,
                 }),
                 ANTIGRAVITY_PROXY_REPO => Ok(GithubReleaseInfo {
@@ -2628,6 +2632,7 @@ mod tests {
         assert_eq!(s1.claude_msix_version.as_deref(), Some("5.1231.2.0"));
         assert_eq!(s1.codex_msix_version.as_deref(), Some("26.1111.2228.0"));
         assert_eq!(s1.claudeguard.phase, UpdateCheckPhase::UpToDate);
+        assert!(s1.claudeguard.asset_url.is_none());
         assert_eq!(
             s1.antigravity_proxy.phase,
             UpdateCheckPhase::UpdateAvailable

@@ -123,7 +123,7 @@ impl NotifyPrefs {
     }
 }
 
-/// ClaudeGuard v4 persisted configuration (`%APPDATA%\ClaudeGuard\config.json`).
+/// NovaGuard v4 persisted configuration (`%APPDATA%\NovaGuard\config.json`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]

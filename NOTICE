@@ -1,0 +1,8 @@
+NOVA Guard 5.0.0
+Modified distribution of ClaudeGuard v5.0.0 by NOVA, 2026-11-28.
+Upstream: https://github.com/daha1216/ClaudeGuard
+Source revision: 96ce9cce7528d6667f1e7002c8514cc5d2e5559d
+
+ClaudeGuard copyright (c) 2026 daha1216. The core, daemon, CLI and Windows platform code carry the upstream MIT license (LICENSE). The upstream README and CONTRIBUTING identify the GPUI interface as Apache-2.0, while its Cargo manifest declares MIT. Both license texts accompany this distribution. NOVA branding is specific to this fork. Third-party client icons and names identify their respective products. NOVA is the publisher of this modified build.
+
+The modifications change the product identity, Windows installation and service namespaces, and release packaging. The macOS target is an explicitly labelled interface preview.

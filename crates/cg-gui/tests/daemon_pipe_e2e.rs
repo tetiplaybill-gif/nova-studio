@@ -1,5 +1,5 @@
 //! Live Windows Named Pipe integration tests verifying `cg_gui::ipc::DaemonClient`
-//! interoperates cleanly with real `claudeguard-daemon.exe --console`.
+//! interoperates cleanly with real `nova-guard-daemon.exe --console`.
 
 use cg_gui::ipc::{DaemonClient, TransportEndpoint, TransportError};
 use cg_gui::protocol::{
@@ -52,8 +52,8 @@ fn locate_daemon_bin() -> Option<PathBuf> {
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
-        manifest_dir.join(r"..\..\target-ws\debug\claudeguard-daemon.exe"),
-        manifest_dir.join(r"..\..\target-ws\release\claudeguard-daemon.exe"),
+        manifest_dir.join(r"..\..\target-ws\debug\nova-guard-daemon.exe"),
+        manifest_dir.join(r"..\..\target-ws\release\nova-guard-daemon.exe"),
     ];
     candidates.into_iter().find(|p| p.is_file())
 }
@@ -105,7 +105,7 @@ fn disconnected_pipe_fails_closed_with_daemon_offline() {
 #[test]
 fn gui_daemon_client_roundtrips_live_daemon_over_named_pipe() {
     let daemon_bin = locate_daemon_bin().expect(
-        "claudeguard-daemon.exe must exist at D:\\ClaudeGuard-v4\\target-ws\\debug\\claudeguard-daemon.exe or CG_DAEMON_BIN",
+        "nova-guard-daemon.exe must exist at D:\\NovaGuard-v4\\target-ws\\debug\\nova-guard-daemon.exe or CG_DAEMON_BIN",
     );
     let data_dir = TempDirGuard::new("cg-gui-e2e");
     let pipe = unique_pipe();
@@ -122,7 +122,7 @@ fn gui_daemon_client_roundtrips_live_daemon_over_named_pipe() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn claudeguard-daemon --console");
+        .expect("spawn nova-guard-daemon --console");
     let _child_guard = ChildGuard(child);
 
     let client = DaemonClient::new(TransportEndpoint::Pipe(pipe.clone()));
@@ -250,7 +250,7 @@ fn gui_daemon_client_roundtrips_live_daemon_over_named_pipe() {
 #[test]
 fn onboarding_from_default_config_arms_daemon_without_reprompting() {
     let daemon_bin = locate_daemon_bin().expect(
-        "claudeguard-daemon.exe must exist at D:\\ClaudeGuard-v4\\target-ws\\debug\\claudeguard-daemon.exe or CG_DAEMON_BIN",
+        "nova-guard-daemon.exe must exist at D:\\NovaGuard-v4\\target-ws\\debug\\nova-guard-daemon.exe or CG_DAEMON_BIN",
     );
     let data_dir = TempDirGuard::new("cg-gui-onboard-e2e");
     let pipe = unique_pipe();
@@ -267,7 +267,7 @@ fn onboarding_from_default_config_arms_daemon_without_reprompting() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn claudeguard-daemon --console");
+        .expect("spawn nova-guard-daemon --console");
     let _child_guard = ChildGuard(child);
 
     let client = DaemonClient::new(TransportEndpoint::Pipe(pipe.clone()));

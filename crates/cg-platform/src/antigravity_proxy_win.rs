@@ -674,7 +674,7 @@ pub fn inspect_antigravity_proxy_in_dir(
             }
         }
         AntigravityProxyState::PortMismatch => format!(
-            "config.json 代理端口 ({}) 与 ClaudeGuard 守护端口 ({}) 不一致",
+            "config.json 代理端口 ({}) 与 NovaGuard 守护端口 ({}) 不一致",
             proxy_port.unwrap_or(0),
             expected_proxy_port
         ),

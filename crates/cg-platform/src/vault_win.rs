@@ -394,11 +394,11 @@ pub fn validate_vault_id(vault_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Computes `<home>\AppData\Local\ClaudeGuard\Vaults` for a resolved interactive user home.
+/// Computes `<home>\AppData\Local\NovaGuard\Vaults` for a resolved interactive user home.
 pub fn vaults_root_for_user_home(home: &Path) -> PathBuf {
     home.join("AppData")
         .join("Local")
-        .join("ClaudeGuard")
+        .join("NovaGuard")
         .join("Vaults")
 }
 
@@ -412,7 +412,7 @@ fn is_service_profile_path(path: &Path) -> bool {
         || low.contains(r"\windows\serviceprofiles\")
 }
 
-/// Resolves the default `%LOCALAPPDATA%\ClaudeGuard\Vaults` root directory, routing to the
+/// Resolves the default `%LOCALAPPDATA%\NovaGuard\Vaults` root directory, routing to the
 /// interactive user's profile when invoked from Session 0 (`LocalSystem`) or a service profile.
 pub fn default_vaults_root() -> Result<PathBuf, String> {
     let root = if crate::access_win::is_session_zero() {
@@ -436,7 +436,7 @@ pub fn default_vaults_root() -> Result<PathBuf, String> {
                     .map(|h| h.join("AppData").join("Local"))
             });
         match env_local {
-            Some(base) => base.join("ClaudeGuard").join("Vaults"),
+            Some(base) => base.join("NovaGuard").join("Vaults"),
             None => {
                 let home = crate::process_win::user_home_dirs()
                     .into_iter()
@@ -450,7 +450,7 @@ pub fn default_vaults_root() -> Result<PathBuf, String> {
     Ok(root)
 }
 
-/// Safely resolves `%LOCALAPPDATA%\ClaudeGuard\Vaults\<vault_id>` with strict ID and reparse validation.
+/// Safely resolves `%LOCALAPPDATA%\NovaGuard\Vaults\<vault_id>` with strict ID and reparse validation.
 pub fn resolve_vault_root(vault_id: &str) -> Result<PathBuf, String> {
     let base = default_vaults_root()?;
     resolve_vault_root_under(&base, vault_id)
@@ -465,7 +465,7 @@ pub fn resolve_vault_root_under(vaults_root: &Path, vault_id: &str) -> Result<Pa
     Ok(vault_root)
 }
 
-/// Creates the complete Sovereign Vault directory layout under `%LOCALAPPDATA%\ClaudeGuard\Vaults\<id>`,
+/// Creates the complete Sovereign Vault directory layout under `%LOCALAPPDATA%\NovaGuard\Vaults\<id>`,
 /// writes `meta.json`, and seeds unique randomized IDE telemetry fingerprints (`storage.json`).
 pub fn ensure_vault_layout(vault: &AccountVault) -> Result<VaultPaths, String> {
     let base = default_vaults_root()?;
@@ -584,7 +584,7 @@ pub fn seed_isolated_ide_telemetry_ids(ide_user_data_dir: &Path) -> Result<PathB
 }
 
 fn infer_user_home_from_vaults_root(vaults_root: &Path) -> Option<PathBuf> {
-    // `<home>\AppData\Local\ClaudeGuard\Vaults` -> `<home>`
+    // `<home>\AppData\Local\NovaGuard\Vaults` -> `<home>`
     let cg = vaults_root.parent()?;
     if !cg
         .file_name()
@@ -1064,7 +1064,7 @@ pub fn generate_vault_shortcuts_in(
 
     let cli_str = cli_exe.to_string_lossy();
     if cli_str.trim().is_empty() || cli_str.contains('\0') {
-        return Err("无效的 claudeguard-cli 可执行文件路径".into());
+        return Err("无效的 nova-guard-cli 可执行文件路径".into());
     }
 
     let safe_label = {
@@ -1126,14 +1126,14 @@ pub fn generate_vault_shortcuts_in(
          $env:NO_PROXY = 'localhost,127.0.0.1,::1'\r\n"
     );
     let ps1_body = format!(
-        "# ClaudeGuard v5 主权账号仓终端环境脚本\r\n\
+        "# NOVA Guard v5 主权账号仓终端环境脚本\r\n\
          # Vault: {id} ({name})\r\n\
          $env:CG_VAULT_ID = '{id_esc}'\r\n\
          $env:CLAUDE_CONFIG_DIR = '{claude_dir}'\r\n\
          $env:CODEX_HOME = '{codex_dir}'\r\n\
          $env:CODEX_SQLITE_HOME = '{codex_sql}'\r\n\
          {proxy_line}\
-         Write-Host \"[ClaudeGuard Vault] 已切换至主权隔离仓: {name_esc} ({id_esc})\" -ForegroundColor Cyan\r\n",
+         Write-Host \"[NovaGuard Vault] 已切换至主权隔离仓: {name_esc} ({id_esc})\" -ForegroundColor Cyan\r\n",
         id = vault.id,
         name = safe_label,
         id_esc = escape_ps_single_quoted(&vault.id),
@@ -1230,7 +1230,7 @@ pub fn generate_vault_shortcuts_in(
         let base_name = format!("{prefix} ({safe_label})");
         let lnk_path = desktop_dir.join(format!("{base_name}.lnk"));
         let args = format!("vault launch --vault {} --app {}", vault.id, app_flag);
-        let full_desc = format!("ClaudeGuard - {desc} ({})", vault.id);
+        let full_desc = format!("NovaGuard - {desc} ({})", vault.id);
 
         ensure_no_reparse_points_chain(&lnk_path)?;
         match create_windows_shell_link(
@@ -1657,7 +1657,7 @@ mod tests {
         std::fs::create_dir_all(&desktop).unwrap();
 
         let v = sample_vault("jp-max", "主力 Max (JP)");
-        let cli = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("claudeguard-cli.exe"));
+        let cli = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nova-guard-cli.exe"));
         let created =
             generate_vault_shortcuts_in(&root, &v, &cli, &desktop).expect("generate shortcuts");
         assert!(
@@ -1705,7 +1705,7 @@ mod tests {
         let root = fake_home
             .join("AppData")
             .join("Local")
-            .join("ClaudeGuard")
+            .join("NovaGuard")
             .join("Vaults");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(

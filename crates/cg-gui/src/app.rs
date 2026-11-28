@@ -222,7 +222,7 @@ pub enum PluginCategory {
     Proxy,
 }
 
-/// Command-line startup options for `claudeguard-gui.exe`.
+/// Command-line startup options for `nova-guard-gui.exe`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchArgs {
     pub start_in_tray: bool,
@@ -249,7 +249,7 @@ impl Default for LaunchArgs {
 }
 
 pub const USAGE: &str = concat!(
-    "用法：claudeguard-gui [--tray | --hud] [--nav overview|vaults|cleanroom|targets|breaker|env|audit|updates|notify] [--subtab <name>] [--plugins] [--theme light|dark|auto] [--demo pass|trip|disarmed|wizard] [--pipe <端点>]\n",
+    "用法：nova-guard-gui [--tray | --hud] [--nav overview|vaults|cleanroom|targets|breaker|env|audit|updates|notify] [--subtab <name>] [--plugins] [--theme light|dark|auto] [--demo pass|trip|disarmed|wizard] [--pipe <端点>]\n",
     "\n",
     "  --tray                    启动后驻留系统托盘（0 窗口、0 VRAM），点击托盘呼出 HUD\n",
     "  --hud                     启动即打开 Mode A 快捷托盘 HUD (398x432)\n",
@@ -258,7 +258,7 @@ pub const USAGE: &str = concat!(
     "  --plugins                 启动后自动打开 Antigravity 精选插件与更新弹窗\n",
     "  --theme <mode>            初始主题覆盖：light | dark | auto\n",
     "  --demo <scenario>         独立演示模式：pass | trip | disarmed | wizard（不连接真实守护）\n",
-    "  --pipe / --guardian-pipe  指定 Windows 命名管道端点（默认 \\\\.\\pipe\\ClaudeGuardV4）\n",
+    "  --pipe / --guardian-pipe  指定 Windows 命名管道端点（默认 \\\\.\\pipe\\NovaGuardV5）\n",
     "  --help                    显示帮助并退出\n",
 );
 
@@ -1004,10 +1004,10 @@ impl AppController {
         if self.last_applied_border_rgb != Some(border_rgb) {
             self.last_applied_border_rgb = Some(border_rgb);
             if self.hud_window.is_some() {
-                apply_win11_round_corners("ClaudeGuard Quick HUD", border_rgb);
+                apply_win11_round_corners(cg_protocol::brand::HUD_TITLE, border_rgb);
             }
             if self.console_window.is_some() {
-                apply_win11_round_corners("ClaudeGuard", border_rgb);
+                apply_win11_round_corners(cg_protocol::brand::DISPLAY_NAME, border_rgb);
             }
         }
     }
@@ -1231,7 +1231,7 @@ impl AppController {
 
     pub fn open_path_in_explorer_async(&mut self, path: String, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let res = cx
+            let res: Result<(), String> = cx
                 .background_executor()
                 .spawn(async move {
                     let expanded = expand_windows_env_vars(path.trim().trim_matches('"'));
@@ -1737,14 +1737,14 @@ impl AppController {
                 .map(|v| format!("活跃仓: {v} | "))
                 .unwrap_or_default();
             format!(
-                "ClaudeGuard v5 · {}分 {}级\n{vault_seg}WFP拦截: {} | {}",
+                "NOVA Guard v5 · {}分 {}级\n{vault_seg}WFP拦截: {} | {}",
                 proj.safety_score,
                 proj.safety_grade.code(),
                 proj.wfp_blocked_total,
                 proj.hero.title
             )
         } else {
-            format!("ClaudeGuard v5 · {}", proj.hero.title)
+            format!("NOVA Guard v5 · {}", proj.hero.title)
         };
         let next_state = (tone, paused, tip.clone());
         let vault_menu: Vec<TrayVaultMenuItem> = proj
@@ -1804,7 +1804,7 @@ impl AppController {
             && self.hud_window.is_none()
             && let Some(tray) = self.tray.as_ref()
         {
-            tray.show_balloon("ClaudeGuard 操作提醒", &msg_str, true);
+            tray.show_balloon("NOVA Guard 操作提醒", &msg_str, true);
         }
         self.toast_seq = self.toast_seq.wrapping_add(1);
         let seq = self.toast_seq;
@@ -2575,7 +2575,7 @@ impl AppController {
                         false,
                         Some(ToastAction::CopyText {
                             label: "复制启动命令",
-                            text: "Start-Service ClaudeGuardService".into(),
+                            text: "Start-Service NovaGuardService".into(),
                         }),
                         cx,
                     );
@@ -2615,7 +2615,7 @@ impl AppController {
                         false,
                         Some(ToastAction::CopyText {
                             label: "复制启动命令",
-                            text: "Start-Service ClaudeGuardService".into(),
+                            text: "Start-Service NovaGuardService".into(),
                         }),
                         cx,
                     );
@@ -2683,7 +2683,7 @@ impl AppController {
                 false,
                 Some(ToastAction::CopyText {
                     label: "复制启动命令",
-                    text: "Start-Service ClaudeGuardService".into(),
+                    text: "Start-Service NovaGuardService".into(),
                 }),
                 cx,
             );
@@ -3396,8 +3396,8 @@ impl AppController {
             .filter(|s| !s.is_empty() && !s.starts_with('%'))
             .unwrap_or_else(|| {
                 std::env::var("ProgramData")
-                    .map(|pd| format!(r"{pd}\ClaudeGuard\cleanroom_backups"))
-                    .unwrap_or_else(|_| r"C:\ProgramData\ClaudeGuard\cleanroom_backups".into())
+                    .map(|pd| format!(r"{pd}\NovaGuard\cleanroom_backups"))
+                    .unwrap_or_else(|_| r"C:\ProgramData\NovaGuard\cleanroom_backups".into())
             });
         self.open_path_in_explorer_async(candidate, cx);
     }
@@ -3426,7 +3426,7 @@ pub fn open_hud_window(ctrl: Entity<AppController>, cx: &mut App) {
     if let Some(handle) = existing
         && handle
             .update(cx, |_, window, _| {
-                let _ = ensure_window_on_screen("ClaudeGuard Quick HUD");
+                let _ = ensure_window_on_screen(cg_protocol::brand::HUD_TITLE);
                 window.activate_window();
             })
             .is_ok()
@@ -3461,8 +3461,8 @@ pub fn open_hud_window(ctrl: Entity<AppController>, cx: &mut App) {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
             titlebar: Some(TitlebarOptions {
-                title: Some("ClaudeGuard Quick HUD".into()),
-                appears_transparent: true,
+                title: Some(cg_protocol::brand::HUD_TITLE.into()),
+                appears_transparent: !cfg!(target_os = "macos"),
                 ..Default::default()
             }),
             kind: WindowKind::PopUp,
@@ -3475,8 +3475,8 @@ pub fn open_hud_window(ctrl: Entity<AppController>, cx: &mut App) {
         },
         move |window, cx| cx.new(|cx| HudWindowView::new(ctrl_clone, window, cx)),
     ) {
-        apply_win11_round_corners("ClaudeGuard Quick HUD", border_rgb);
-        let _ = ensure_window_on_screen("ClaudeGuard Quick HUD");
+        apply_win11_round_corners(cg_protocol::brand::HUD_TITLE, border_rgb);
+        let _ = ensure_window_on_screen(cg_protocol::brand::HUD_TITLE);
         ctrl.update(cx, |c, _| c.hud_window = Some(handle));
     }
 }
@@ -3518,8 +3518,8 @@ pub fn open_console_window(ctrl: Entity<AppController>, cx: &mut App) {
     if let Some(handle) = existing
         && handle
             .update(cx, |_, window, _| {
-                let _ = restore_window_if_minimized("ClaudeGuard");
-                let _ = ensure_window_on_screen("ClaudeGuard");
+                let _ = restore_window_if_minimized(cg_protocol::brand::DISPLAY_NAME);
+                let _ = ensure_window_on_screen(cg_protocol::brand::DISPLAY_NAME);
                 window.activate_window();
             })
             .is_ok()
@@ -3564,8 +3564,8 @@ pub fn open_console_window(ctrl: Entity<AppController>, cx: &mut App) {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
             titlebar: Some(TitlebarOptions {
-                title: Some("ClaudeGuard".into()),
-                appears_transparent: true,
+                title: Some(cg_protocol::brand::DISPLAY_NAME.into()),
+                appears_transparent: !cfg!(target_os = "macos"),
                 ..Default::default()
             }),
             kind: WindowKind::Normal,
@@ -3579,8 +3579,8 @@ pub fn open_console_window(ctrl: Entity<AppController>, cx: &mut App) {
         },
         move |window, cx| cx.new(|cx| ConsoleWindowView::new(ctrl_clone, window, cx)),
     ) {
-        apply_win11_round_corners("ClaudeGuard", border_rgb);
-        let _ = ensure_window_on_screen("ClaudeGuard");
+        apply_win11_round_corners(cg_protocol::brand::DISPLAY_NAME, border_rgb);
+        let _ = ensure_window_on_screen(cg_protocol::brand::DISPLAY_NAME);
         ctrl.update(cx, |c, _| c.console_window = Some(handle));
     }
 }
@@ -3709,7 +3709,7 @@ impl Render for HudWindowView {
             .bg(rgb(p.frame_bg))
             .border_1()
             .border_color(rgb(p.frame_border))
-            .font_family("Segoe UI Variable Text")
+            .font_family(crate::theme::UI_FONT)
             .text_color(rgb(p.text_primary))
             .child(
                 div()
@@ -4511,7 +4511,7 @@ impl Render for ConsoleWindowView {
             .bg(rgb(p.frame_bg))
             .border_1()
             .border_color(rgb(p.frame_border))
-            .font_family("Segoe UI Variable Text")
+            .font_family(crate::theme::UI_FONT)
             .text_color(rgb(p.text_primary))
             .px(px(18.))
             .pt(px(14.))
@@ -4886,8 +4886,16 @@ fn render_ceramic_header(
                 .text_size(px(14.))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(p.text_primary))
-                .child("ClaudeGuard"),
+                .child(cg_protocol::brand::DISPLAY_NAME),
         )
+        .when(ctrl_r.client.is_demo(), |header| {
+            header.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(p.text_secondary))
+                    .child("界面演示"),
+            )
+        })
         .child(
             div()
                 .id("header-policy-select")
@@ -5303,69 +5311,74 @@ fn render_ceramic_header(
                             }),
                         ),
                 )
-                .child(div().w(px(1.)).h(px(14.)).bg(rgb(p.card_border)).mx(px(2.)))
-                .child(
-                    win_ctrl_btn("win-min", "icons/ui/win_min.svg", false, p)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            cx.listener(|_, _, window, cx| {
-                                cx.stop_propagation();
-                                if !minimize_window_smooth("ClaudeGuard") {
-                                    window.minimize_window();
-                                }
-                            }),
-                        ),
-                )
-                .child(
-                    win_ctrl_btn(
-                        "win-max",
-                        if is_maximized {
-                            "icons/ui/win_restore.svg"
-                        } else {
-                            "icons/ui/win_max.svg"
-                        },
-                        false,
-                        p,
-                    )
-                    .window_control_area(WindowControlArea::Max)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|_, _, window, cx| {
-                            cx.stop_propagation();
-                            if !toggle_maximize_window_smooth("ClaudeGuard") {
-                                window.zoom_window();
-                            }
-                        }),
-                    ),
-                )
-                .child(
-                    win_ctrl_btn("win-close", "icons/ui/close.svg", true, p).on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |_, _, window, cx| {
-                            let (close_to_tray, has_tray) = {
-                                let r = ctrl_close.read(cx);
-                                let ctt = r
-                                    .snapshot
-                                    .as_ref()
-                                    .map(|s| s.config.close_to_tray)
-                                    .unwrap_or(true);
-                                (ctt, r.tray.is_some())
-                            };
-                            ctrl_close.update(cx, |c, _| c.console_window = None);
-                            window.remove_window();
-                            if !close_to_tray || !has_tray {
-                                ctrl_close.update(cx, |c, _| {
-                                    if let Some(mut tray) = c.tray.take() {
-                                        tray.shutdown();
+                .when(!cfg!(target_os = "macos"), |bar| {
+                    bar.child(div().w(px(1.)).h(px(14.)).bg(rgb(p.card_border)).mx(px(2.)))
+                        .child(
+                            win_ctrl_btn("win-min", "icons/ui/win_min.svg", false, p)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_up(
+                                    MouseButton::Left,
+                                    cx.listener(|_, _, window, cx| {
+                                        cx.stop_propagation();
+                                        if !minimize_window_smooth(cg_protocol::brand::DISPLAY_NAME)
+                                        {
+                                            window.minimize_window();
+                                        }
+                                    }),
+                                ),
+                        )
+                        .child(
+                            win_ctrl_btn(
+                                "win-max",
+                                if is_maximized {
+                                    "icons/ui/win_restore.svg"
+                                } else {
+                                    "icons/ui/win_max.svg"
+                                },
+                                false,
+                                p,
+                            )
+                            .window_control_area(WindowControlArea::Max)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|_, _, window, cx| {
+                                    cx.stop_propagation();
+                                    if !toggle_maximize_window_smooth(
+                                        cg_protocol::brand::DISPLAY_NAME,
+                                    ) {
+                                        window.zoom_window();
                                     }
-                                });
-                                cx.quit();
-                            }
-                        }),
-                    ),
-                ),
+                                }),
+                            ),
+                        )
+                        .child(
+                            win_ctrl_btn("win-close", "icons/ui/close.svg", true, p).on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, window, cx| {
+                                    let (close_to_tray, has_tray) = {
+                                        let r = ctrl_close.read(cx);
+                                        let ctt = r
+                                            .snapshot
+                                            .as_ref()
+                                            .map(|s| s.config.close_to_tray)
+                                            .unwrap_or(true);
+                                        (ctt, r.tray.is_some())
+                                    };
+                                    ctrl_close.update(cx, |c, _| c.console_window = None);
+                                    window.remove_window();
+                                    if !close_to_tray || !has_tray {
+                                        ctrl_close.update(cx, |c, _| {
+                                            if let Some(mut tray) = c.tray.take() {
+                                                tray.shutdown();
+                                            }
+                                        });
+                                        cx.quit();
+                                    }
+                                }),
+                            ),
+                        )
+                }),
         );
     header
 }
@@ -6207,7 +6220,7 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
             ctrl.update(cx, |c, cx| {
                 if let Some(tray) = c.tray.as_ref() {
                     tray.show_balloon(
-                        "ClaudeGuard 紧急防封锁死",
+                        "NOVA Guard 紧急防封锁死",
                         "已触发全局紧急防封锁死，所有 AI 客户端出站流量正在瞬间切断！",
                         true,
                     );
@@ -6293,7 +6306,7 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
                         }
                         Err(err_detail) => {
                             let fallback_msg = format!(
-                                "安全撤防失败（{err_detail}），已保留托盘以防残留隔离锁网；可执行 claudeguard-cli --restore 应急解封"
+                                "安全撤防失败（{err_detail}），已保留托盘以防残留隔离锁网；可执行 nova-guard-cli --restore 应急解封"
                             );
                             open_console_window(ctrl.clone(), cx);
                             cx.activate(true);
@@ -6302,7 +6315,7 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
                                 c.refresh_busy_action();
                                 if let Some(tray) = c.tray.as_ref() {
                                     tray.show_balloon(
-                                        "ClaudeGuard 安全撤防未完成",
+                                        "NOVA Guard 安全撤防未完成",
                                         &fallback_msg,
                                         true,
                                     );
@@ -6312,7 +6325,7 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
                                     false,
                                     Some(ToastAction::CopyText {
                                         label: "复制应急命令",
-                                        text: "claudeguard-cli --restore".into(),
+                                        text: "nova-guard-cli --restore".into(),
                                     }),
                                     cx,
                                 );
@@ -6430,7 +6443,7 @@ mod tests {
 
     #[test]
     fn explorer_env_expansion_and_shortcut_receipt_dir_extraction_work() {
-        let raw_unchanged = r"C:\ProgramData\ClaudeGuard\cleanroom_backups";
+        let raw_unchanged = r"C:\ProgramData\NovaGuard\cleanroom_backups";
         assert_eq!(expand_windows_env_vars(raw_unchanged), raw_unchanged);
         if let Ok(up) = std::env::var("USERPROFILE") {
             assert_eq!(

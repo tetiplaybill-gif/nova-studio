@@ -11,7 +11,7 @@ use crate::traits::{PlatformError, PlatformResult};
 /// Hard cap matching legacy `feishu.rs` credential size limits.
 pub const MAX_SECRET_BYTES: usize = 65_536;
 
-/// Magic header for ClaudeGuard v5 Clean-Room encrypted backup envelopes.
+/// Magic header for NOVA Guard v5 Clean-Room encrypted backup envelopes.
 pub const CGBAK_MAGIC: &[u8; 8] = b"CGBAK005";
 
 /// AES-256 key size in bytes.
@@ -703,7 +703,7 @@ mod tests {
 
         // 1. Standard payload with AAD
         let aad = b"CGBAK005-header-aad";
-        let msg = b"ClaudeGuard v5 clean-room encrypted ZIP payload test!".repeat(64);
+        let msg = b"NOVA Guard v5 clean-room encrypted ZIP payload test!".repeat(64);
         let (ct, tag) = aes256_gcm_encrypt(&key, &nonce, aad, &msg).expect("encrypt");
         assert_eq!(ct.len(), msg.len());
         assert_ne!(ct, msg);

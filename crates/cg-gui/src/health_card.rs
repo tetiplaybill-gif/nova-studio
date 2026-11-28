@@ -333,7 +333,7 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
 
     let raw_md = format!(
         concat!(
-            "### 🛡️ ClaudeGuard v5 防封体检报告卡\n\n",
+            "### 🛡️ NOVA Guard v5 防封体检报告卡\n\n",
             "- **综合防封安全分**：**{score} / 100**（`{grade_title}`）\n",
             "- **脱敏出口大区**：`{region}`\n\n",
             "| 审计维度 | 实测状态 |\n",
@@ -343,7 +343,7 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
             "| 协议零泄露 | {leak} |\n",
             "| 时空轨迹稳定度 | {geo} |\n",
             "| 主权隔离与门禁 | {vault} |\n\n",
-            "> 由 ClaudeGuard v{ver} 本地离线审计生成 · 零真实 IP / 零用户名 / 零隐私路径包含\n"
+            "> 由 NOVA Guard v{ver} 本地离线审计生成 · 零真实 IP / 零用户名 / 零隐私路径包含\n"
         ),
         score = safety_score,
         grade_title = grade_title_zh(grade),
@@ -460,7 +460,7 @@ pub fn render_health_card_png(
     canvas.fill_rounded_rect(28, 28, w - 56, h - 56, 26, card_bg, Some(border_col));
 
     // Top brand header strip.
-    canvas.draw_text(68, 58, 3, "CLAUDEGUARD V5 SOVEREIGN SHIELD", ink_primary);
+    canvas.draw_text(68, 58, 3, "NOVA GUARD V5 SOVEREIGN SHIELD", ink_primary);
     canvas.draw_text(
         68,
         92,
@@ -608,7 +608,7 @@ pub fn render_health_card_png(
     // Bottom footer bar (strictly <= 86 chars so `68 + width <= 1100` stays well inside `1172` border).
     let safe_ver = sanitize_ascii_only(&card.cg_version);
     let footer: String = format!(
-        "CLAUDEGUARD V{safe_ver}  |  LOCAL ALLOWLIST REDACTION  |  ZERO RAW IP OR ACCOUNT DATA"
+        "NOVA GUARD V{safe_ver}  |  LOCAL ALLOWLIST REDACTION  |  ZERO RAW IP OR ACCOUNT DATA"
     )
     .chars()
     .take(86)
@@ -651,7 +651,7 @@ pub fn export_health_card_png(
         std::env::temp_dir()
     };
     std::fs::create_dir_all(&target_dir).map_err(|e| format!("无法创建导出目录：{}", e))?;
-    let filename = format!("ClaudeGuard-HealthCard-{}.png", card.generated_at);
+    let filename = format!("NovaGuard-HealthCard-{}.png", card.generated_at);
     let path = target_dir.join(filename);
     let png_bytes = render_health_card_png(card, snap, is_dark);
     std::fs::write(&path, &png_bytes).map_err(|e| format!("写入防封体检卡 PNG 失败：{}", e))?;
@@ -981,7 +981,7 @@ mod tests {
         assert!(contains_any_ip_literal("egress 198.51.100.98 ok"));
         assert!(contains_any_ip_literal("ipv6 2001:db8::1 leaked"));
         assert!(!contains_any_ip_literal(
-            "ClaudeGuard v5.0.0 at 12:34:56 score 94/100"
+            "NOVA Guard v5.0.0 at 12:34:56 score 94/100"
         ));
         assert!(contains_windows_username(
             r"C:\Users\alice\AppData\Local\Claude"
@@ -996,7 +996,7 @@ mod tests {
         snap.risk_assessment.ip_purity.ip = Some("198.51.100.98".into());
         snap.risk_assessment.ip_purity.city = Some("Los Angeles".into());
         snap.risk_assessment.stun_leak.reflexive_ip = Some("203.0.113.45".into());
-        snap.vaults[0].vault_dir = r"C:\Users\alice_secret\AppData\Local\ClaudeGuard\vaults".into();
+        snap.vaults[0].vault_dir = r"C:\Users\alice_secret\AppData\Local\NovaGuard\vaults".into();
 
         let card = build_sanitized_health_card(&snap, 1_760_000_123);
         assert_eq!(card.safety_score, 94);
@@ -1085,7 +1085,7 @@ mod tests {
         );
         let footer_px = 68
             + measure_text_px(
-                "CLAUDEGUARD V5.0.0  |  LOCAL ALLOWLIST REDACTION  |  ZERO RAW IP OR ACCOUNT DATA",
+                "NOVA GUARD V5.0.0  |  LOCAL ALLOWLIST REDACTION  |  ZERO RAW IP OR ACCOUNT DATA",
                 2,
             );
         assert!(

@@ -1,4 +1,4 @@
-//! End-to-end integration tests spawning real `claudeguard-daemon.exe` and `claudeguard-cli.exe`.
+//! End-to-end integration tests spawning real `nova-guard-daemon.exe` and `nova-guard-cli.exe`.
 
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,7 +15,7 @@ static INT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn unique_pipe() -> String {
     let n = INT_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!(r"\\.\pipe\ClaudeGuardV4-int-{}-{n}", std::process::id())
+    format!(r"\\.\pipe\NovaGuardV5-int-{}-{n}", std::process::id())
 }
 
 struct ChildGuard(Child);
@@ -29,8 +29,8 @@ impl Drop for ChildGuard {
 
 #[test]
 fn real_daemon_console_and_cli_binaries_roundtrip() {
-    let cli_bin = env!("CARGO_BIN_EXE_claudeguard-cli");
-    let daemon_bin = env!("CARGO_BIN_EXE_claudeguard-daemon");
+    let cli_bin = env!("CARGO_BIN_EXE_nova-guard-cli");
+    let daemon_bin = env!("CARGO_BIN_EXE_nova-guard-daemon");
 
     let dir = tempfile::tempdir().unwrap();
     let pipe = unique_pipe();
@@ -45,7 +45,7 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
                 step_id: 1,
                 description: "crash residue".into(),
                 action: WalAction::AddFirewallRule {
-                    rule_name: "ClaudeGuard Block Out (claude)".into(),
+                    rule_name: "NovaGuard Block Out (claude)".into(),
                     program: None,
                     direction: FirewallDirection::Outbound,
                 },
@@ -68,7 +68,7 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn claudeguard-daemon --console");
+        .expect("spawn nova-guard-daemon --console");
     let _guard = ChildGuard(child);
 
     // Wait up to 8s for Named Pipe endpoint to accept connections (debug builds scan process tree on boot).
@@ -103,7 +103,7 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
     assert!(matches!(onboard, PipeResponse::Ack { .. }));
     drop(client);
 
-    // `claudeguard-cli --status` returns exit 0 and JSON daemon_online=true.
+    // `nova-guard-cli --status` returns exit 0 and JSON daemon_online=true.
     let status_out = Command::new(cli_bin)
         .env("CG_TEST_NO_OS_FIREWALL", "1")
         .args([
@@ -114,23 +114,23 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
             &dir.path().to_string_lossy(),
         ])
         .output()
-        .expect("run claudeguard-cli --status");
+        .expect("run nova-guard-cli --status");
     assert_eq!(status_out.status.code(), Some(0));
     let status_json: serde_json::Value = serde_json::from_slice(&status_out.stdout).unwrap();
     assert_eq!(status_json["daemon_online"], true);
 
-    // `claudeguard-cli --check` returns exit 2 because daemon hasn't passed an egress round yet.
+    // `nova-guard-cli --check` returns exit 2 because daemon hasn't passed an egress round yet.
     let check_out = Command::new(cli_bin)
         .env("CG_TEST_NO_OS_FIREWALL", "1")
         .args(["--check", "--pipe", &pipe])
         .output()
-        .expect("run claudeguard-cli --check");
+        .expect("run nova-guard-cli --check");
     assert_eq!(check_out.status.code(), Some(2));
     let check_json: serde_json::Value = serde_json::from_slice(&check_out.stdout).unwrap();
     assert_eq!(check_json["daemon_online"], true);
     assert_eq!(check_json["passed"], false);
 
-    // `claudeguard-cli --restore` hits live pipe -> Flow B disarm -> exit 0.
+    // `nova-guard-cli --restore` hits live pipe -> Flow B disarm -> exit 0.
     let restore_out = Command::new(cli_bin)
         .env("CG_TEST_NO_OS_FIREWALL", "1")
         .args([
@@ -141,7 +141,7 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
             &dir.path().to_string_lossy(),
         ])
         .output()
-        .expect("run claudeguard-cli --restore");
+        .expect("run nova-guard-cli --restore");
     assert_eq!(restore_out.status.code(), Some(0));
     let restore_json: serde_json::Value = serde_json::from_slice(&restore_out.stdout).unwrap();
     assert_eq!(restore_json["ok"], true);
@@ -151,7 +151,7 @@ fn real_daemon_console_and_cli_binaries_roundtrip() {
 
 #[test]
 fn real_cli_restore_falls_back_to_offline_wal_when_daemon_absent() {
-    let cli_bin = env!("CARGO_BIN_EXE_claudeguard-cli");
+    let cli_bin = env!("CARGO_BIN_EXE_nova-guard-cli");
     let dir = tempfile::tempdir().unwrap();
     let missing_pipe = unique_pipe();
 
@@ -164,7 +164,7 @@ fn real_cli_restore_falls_back_to_offline_wal_when_daemon_absent() {
                 step_id: 1,
                 description: "offline crash cut".into(),
                 action: WalAction::GlobalFirewallCut {
-                    rule_name: "ClaudeGuard Cut All".into(),
+                    rule_name: "NovaGuard Cut All".into(),
                 },
             }],
             BaselineState::default(),
@@ -183,7 +183,7 @@ fn real_cli_restore_falls_back_to_offline_wal_when_daemon_absent() {
             "100",
         ])
         .output()
-        .expect("run offline claudeguard-cli --restore");
+        .expect("run offline nova-guard-cli --restore");
 
     assert_eq!(out.status.code(), Some(0));
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -196,7 +196,7 @@ fn real_cli_restore_falls_back_to_offline_wal_when_daemon_absent() {
 
 #[test]
 fn real_cli_hook_gate_blocks_when_daemon_offline_or_unverified() {
-    let cli_bin = env!("CARGO_BIN_EXE_claudeguard-cli");
+    let cli_bin = env!("CARGO_BIN_EXE_nova-guard-cli");
     let dir = tempfile::tempdir().unwrap();
     let missing_pipe = unique_pipe();
 
@@ -215,7 +215,7 @@ fn real_cli_hook_gate_blocks_when_daemon_offline_or_unverified() {
             "80",
         ])
         .output()
-        .expect("run claudeguard-cli --hook-gate");
+        .expect("run nova-guard-cli --hook-gate");
     assert_eq!(out_json.status.code(), Some(0));
     let parsed: serde_json::Value = serde_json::from_slice(&out_json.stdout).unwrap();
     assert_eq!(parsed["decision"], "block");
@@ -237,7 +237,7 @@ fn real_cli_hook_gate_blocks_when_daemon_offline_or_unverified() {
             "80",
         ])
         .output()
-        .expect("run claudeguard-cli --hook-gate --exit-code-block");
+        .expect("run nova-guard-cli --hook-gate --exit-code-block");
     assert_eq!(out_pwsh.status.code(), Some(2));
     assert!(!String::from_utf8_lossy(&out_pwsh.stderr).trim().is_empty());
 }

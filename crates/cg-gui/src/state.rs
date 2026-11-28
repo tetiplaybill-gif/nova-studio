@@ -1993,12 +1993,12 @@ pub fn project_antigravity_proxy_card(
             )
         } else if !ag.port_matches_guard {
             (
-                format!("! 与 ClaudeGuard 守护端口 (:{guard_proxy_port}) 不一致"),
+                format!("! 与 NOVA Guard 守护端口 (:{guard_proxy_port}) 不一致"),
                 BadgeTone::Warn,
             )
         } else {
             (
-                format!("✓ 与 ClaudeGuard 本地代理端口 (:{guard_proxy_port}) 一致"),
+                format!("✓ 与 NOVA Guard 本地代理端口 (:{guard_proxy_port}) 一致"),
                 BadgeTone::Pass,
             )
         };

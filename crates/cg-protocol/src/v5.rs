@@ -1,4 +1,4 @@
-//! ClaudeGuard v5 shared contract models:
+//! NOVA Guard v5 shared contract models:
 //! - M1: Dynamic/Boot-Time WFP telemetry (`FirewallBackendPref`, `WfpBlockedEvent`, `WfpStatus`)
 //! - M2: 10-Dimension Ban-Risk & IP Purity (`AsnClassification`, `IpPurityReport`, `RiskAssessment`, `GeoVelocityAlert`)
 //! - M3: WebRTC STUN, DNS coherence & Electron hygiene (`StunLeakReport`, `DnsCoherenceReport`, `ElectronHygieneReport`)
@@ -686,7 +686,7 @@ pub enum HookDecision {
     Block,
 }
 
-/// Hook behavior when `ClaudeGuardService` is unreachable (M6).
+/// Hook behavior when `NovaGuardService` is unreachable (M6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookFailMode {

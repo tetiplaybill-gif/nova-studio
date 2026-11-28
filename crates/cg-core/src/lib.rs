@@ -1,4 +1,4 @@
-//! ClaudeGuard v5 deterministic functional core.
+//! NOVA Guard v5 deterministic functional core.
 
 pub mod access;
 pub mod agents;

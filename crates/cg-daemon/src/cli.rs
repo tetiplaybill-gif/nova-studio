@@ -1,4 +1,4 @@
-//! Scriptable, sub-2ms CLI Hook Gate, and emergency CLI (`claudeguard-cli`) implementation.
+//! Scriptable, sub-2ms CLI Hook Gate, and emergency CLI (`nova-guard-cli`) implementation.
 //!
 //! Commands:
 //! - `--hook-gate` / `hook-gate`: sub-2ms O(1) Pre-Prompt CLI / IDE Hook gate (`PipeRequest::FastHookGate`),
@@ -70,11 +70,11 @@ pub struct CliOutput {
 }
 
 const HELP_TEXT: &str = "\
-ClaudeGuard v5 CLI (claudeguard-cli)
+NOVA Guard v5 CLI (nova-guard-cli)
 
 USAGE:
-    claudeguard-cli [--hook-gate | --check | --launch-vault <ID> | --cleanroom-scan | --restore | --status] [OPTIONS]
-    claudeguard-cli vault launch --vault <ID> [--app <APP>] [OPTIONS]
+    nova-guard-cli [--hook-gate | --check | --launch-vault <ID> | --cleanroom-scan | --restore | --status] [OPTIONS]
+    nova-guard-cli vault launch --vault <ID> [--app <APP>] [OPTIONS]
 
 COMMANDS:
     --hook-gate, hook-gate         Sub-2ms Pre-Prompt CLI Hook gate (Claude Code JSON or --exit-code-block)
@@ -278,7 +278,7 @@ pub fn run_cli_with_executor(
         CliCommand::Version => CliOutput {
             exit_code: 0,
             json: None,
-            text: Some(format!("claudeguard-cli {DAEMON_VERSION}")),
+            text: Some(format!("nova-guard-cli {DAEMON_VERSION}")),
             stderr: None,
         },
         CliCommand::Help => CliOutput {
@@ -489,13 +489,13 @@ fn run_hook_gate(
             }
         }
         Ok(PipeResponse::Error { message, .. }) => format_hook_block_output(
-            format!("🛡️ [ClaudeGuard 门禁错误] {message}"),
+            format!("🛡️ [NovaGuard 门禁错误] {message}"),
             0,
             "ipc_error",
             exit_code_block,
         ),
         Ok(other) => format_hook_block_output(
-            format!("🛡️ [ClaudeGuard 门禁协议异常] 收到非预期响应：{other:?}"),
+            format!("🛡️ [NovaGuard 门禁协议异常] 收到非预期响应：{other:?}"),
             0,
             "ipc_unexpected",
             exit_code_block,
@@ -516,12 +516,12 @@ fn run_hook_gate(
                     json: None,
                     text: None,
                     stderr: Some(format!(
-                        "[ClaudeGuard 警告] 守护服务暂不可达（{err}），已按 FailOpenWithWarn 放行提示词"
+                        "[NovaGuard 警告] 守护服务暂不可达（{err}），已按 FailOpenWithWarn 放行提示词"
                     )),
                 },
                 HookFailMode::FailClosed => format_hook_block_output(
                     format!(
-                        "🛡️ [ClaudeGuard 离线防裸连拦截] 守护服务未响应（{err}），已按 FailClosed 安全策略拦截提示词发送。请先启动 ClaudeGuard。"
+                        "🛡️ [NovaGuard 离线防裸连拦截] 守护服务未响应（{err}），已按 FailClosed 安全策略拦截提示词发送。请先启动 NovaGuard。"
                     ),
                     0,
                     "offline_fail_closed",
@@ -764,7 +764,7 @@ fn run_restore(
     match PipeClient::connect(pipe_name, timeout_ms) {
         Ok(mut client) => {
             match client.call(&PipeRequest::DisarmAndRestoreFlowB {
-                reason: Some("claudeguard-cli --restore".to_string()),
+                reason: Some("nova-guard-cli --restore".to_string()),
             }) {
                 Ok(PipeResponse::Ack { receipt, snapshot }) => {
                     let verified = receipt
@@ -890,7 +890,7 @@ fn run_offline_restore(
     let mut disarm_error = None;
 
     if report.ok && report.verified && env_rollback_err.is_none() {
-        match disarm::mark_disarmed(data_dir, "claudeguard-cli --restore (offline)") {
+        match disarm::mark_disarmed(data_dir, "nova-guard-cli --restore (offline)") {
             Ok(()) => {
                 disarm_marked = true;
                 let mode = match ConfigStore::new(data_dir).load_readonly() {
@@ -907,7 +907,7 @@ fn run_offline_restore(
     let elevated = is_cli_elevated();
     let elevation_hint = if !ok && !elevated {
         Some(
-            "离线清理防火墙规则或还原系统设置需要管理员权限，请以管理员身份重新运行 `claudeguard-cli --restore` (Administrator privileges required: please re-run `claudeguard-cli --restore` in an elevated terminal).".to_string(),
+            "离线清理防火墙规则或还原系统设置需要管理员权限，请以管理员身份重新运行 `nova-guard-cli --restore` (Administrator privileges required: please re-run `nova-guard-cli --restore` in an elevated terminal).".to_string(),
         )
     } else {
         None
@@ -1107,7 +1107,7 @@ mod tests {
 
     fn test_pipe() -> String {
         let n = CLI_PIPE_SEQ.fetch_add(1, Ordering::Relaxed);
-        format!(r"\\.\pipe\ClaudeGuardV4-cli-{}-{n}", std::process::id())
+        format!(r"\\.\pipe\NovaGuardV5-cli-{}-{n}", std::process::id())
     }
 
     struct SwitchableProbeRunner {
@@ -1472,14 +1472,14 @@ mod tests {
                     step_id: 1,
                     description: "global cut".into(),
                     action: WalAction::GlobalFirewallCut {
-                        rule_name: "ClaudeGuard Cut All".into(),
+                        rule_name: "NovaGuard Cut All".into(),
                     },
                 }],
                 BaselineState::default(),
             )
             .unwrap();
         let exec = Arc::new(MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Cut All".into()],
+            firewall_rules: vec!["NovaGuard Cut All".into()],
             ..Default::default()
         }));
 

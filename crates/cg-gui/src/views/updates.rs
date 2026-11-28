@@ -1,7 +1,7 @@
 //! Mode B — Frost Ceramic `客户端更新` view.
 //!
 //! Tracks all 10 components (strictly read-only through managed proxy):
-//! - Band 1: `ClaudeGuard 守护端` + 6h auto-check switch + `全部巡检 (10)`
+//! - Band 1: `ClaudeGuard 上游版本` + 6h auto-check switch + `全部巡检 (10)`
 //! - Band 2: `antigravity-proxy 代理注入器` + `检测` + `热修复 →`
 //! - Band 3: Symmetrical 2×3 grid (`Claude Desktop`, `Claude Code CLI`, `ChatGPT / Codex 桌面端`,
 //!   `Codex CLI`, `Antigravity IDE` [with `插件推荐` button opening the 4-plugin update modal],
@@ -494,13 +494,8 @@ pub fn render_updates_page(
         concat!("v", env!("CARGO_PKG_VERSION")),
     );
     let cg_has_up = cg.phase == UpdateCheckPhase::UpdateAvailable;
-    let cg_release_url = cg_has_up.then(|| {
-        cg.release_url
-            .as_deref()
-            .filter(|u| u.starts_with("https://"))
-            .unwrap_or("https://github.com/daha1216/ClaudeGuard/releases")
-            .to_string()
-    });
+    let cg_release_url =
+        cg_has_up.then(|| "https://github.com/daha1216/ClaudeGuard/releases".to_string());
     let cg_age = format_relative_secs(cg.checked_at, now);
 
     let ag = &updates.antigravity_proxy;
@@ -694,7 +689,7 @@ pub fn render_updates_page(
         .flex_1()
         .min_w(px(0.))
         .gap(px(10.))
-        // Band 1: ClaudeGuard Self + Auto Check + Global Recheck (10)
+        // Band 1: NovaGuard Self + Auto Check + Global Recheck (10)
         .child(
             div().w_full().min_w(px(0.)).flex().child(
                 bento_card_bloom(p, 16.0, 12.0, choreo.tile(0, 0))
@@ -727,7 +722,7 @@ pub fn render_updates_page(
                                                 .text_size(px(13.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(p.text_primary))
-                                                .child("ClaudeGuard 守护端"),
+                                                .child("ClaudeGuard 上游版本"),
                                         )
                                         .child(
                                             mono_tabular(cg_cur)
@@ -744,7 +739,7 @@ pub fn render_updates_page(
                                     mono_tabular(if cg.phase == UpdateCheckPhase::Failed {
                                         format!("巡检失败：{}", concise_update_error(&cg.note))
                                     } else {
-                                        format!("daha1216/ClaudeGuard · 上次巡检：{cg_age}")
+                                        format!("上游发布记录 · 上次巡检：{cg_age}")
                                     })
                                     .truncate()
                                     .text_size(px(11.))
@@ -808,7 +803,7 @@ pub fn render_updates_page(
                                 icon_action_button(
                                     "upd-cg-download",
                                     "icons/ui/ext.svg",
-                                    "下载",
+                                    "上游说明",
                                     ButtonKind::Secondary,
                                     true,
                                     p,
@@ -822,7 +817,7 @@ pub fn render_updates_page(
                                         ctrl_cg_dl.update(cx, |c, cx| {
                                             c.open_url_async(u, cx);
                                             c.set_toast(
-                                                "已在浏览器打开 ClaudeGuard 发布页",
+                                                "已打开上游版本说明",
                                                 true,
                                                 cx,
                                             );
@@ -1148,7 +1143,7 @@ mod tests {
     fn strips_nested_check_and_network_prefixes() {
         assert_eq!(
             concise_update_error(
-                "检查 ClaudeGuard 更新失败: network error: GitHub API 限流，稍后自动重试"
+                "检查 NovaGuard 更新失败: network error: GitHub API 限流，稍后自动重试"
             ),
             "GitHub API 限流，稍后自动重试"
         );

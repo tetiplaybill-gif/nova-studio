@@ -24,7 +24,7 @@ pub const MAX_DOWNLOAD_REDIRECTS: usize = 5;
 /// Hard safety limit on downloaded release artifacts (128 MiB).
 pub const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
 /// Probe HTTP User-Agent.
-pub const PROBE_USER_AGENT: &str = "ClaudeGuard/4.0";
+pub const PROBE_USER_AGENT: &str = "NOVA-Guard/5.0";
 
 /// Strict host allowlist for GitHub Release artifact 302 redirects.
 pub const DOWNLOAD_REDIRECT_HOSTS: [&str; 3] = [
@@ -692,7 +692,7 @@ pub fn post_json_notify(
     match agent
         .post(url)
         .set("Content-Type", "application/json; charset=utf-8")
-        .set("User-Agent", "ClaudeGuard/4.0")
+        .set("User-Agent", "NOVA-Guard/5.0")
         .timeout(timeout)
         .send_string(&body_str)
     {
@@ -827,7 +827,7 @@ mod tests {
         let policy = NetworkPolicy::with_proxy("127.0.0.1", dead_port());
         let err = download_release_asset(
             &policy,
-            "https://github.com/daha1216/ClaudeGuard/releases/download/v4.0.0/ClaudeGuard-setup.exe",
+            "https://github.com/daha1216/ClaudeGuard/releases/download/v4.0.0/NovaGuard-setup.exe",
             None,
             1024 * 1024,
             Duration::from_secs(2),

@@ -1,9 +1,9 @@
-//! ClaudeGuard v5 Daemon Crate (`cg-daemon`).
+//! NOVA Guard v5 Daemon Crate (`cg-daemon`).
 //!
 //! Provides:
-//! - [`service_win`]: Windows Service (`ClaudeGuardService`) host, SCM installer helpers, and `--console` mode.
+//! - [`service_win`]: Windows Service (`NovaGuardService`) host, SCM installer helpers, and `--console` mode.
 //! - [`journal`]: Crash-safe Write-Ahead Recovery Journal (WAL) + [`journal::RecoveryExecutor`] hook.
-//! - [`ipc_pipe`]: SDDL-secured Named Pipe IPC server & client (`\\.\pipe\ClaudeGuardV4`).
+//! - [`ipc_pipe`]: SDDL-secured Named Pipe IPC server & client (`\\.\pipe\NovaGuardV5`).
 //! - [`coordinator`]: O(1) `Arc<RwLock<GuardSnapshot>>` reader + `<2ms` `FastHookGate` fast path + single-writer queue.
 //! - [`config_store`]: Crash-safe atomic `config.json` read/write with legacy migration and read-back check.
 //! - [`egress_ledger`]: DPAPI-HMAC 7-day zero-plaintext-IP geo-velocity ledger.

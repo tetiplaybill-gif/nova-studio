@@ -277,7 +277,7 @@ fn resolve_diagnostics_dir_with(
         }
         let local_app = profile.join("AppData").join("Local");
         if local_app.is_dir() && !has_reparse_point_in_chain(&local_app) {
-            return local_app.join("ClaudeGuard").join("Exports");
+            return local_app.join("NovaGuard").join("Exports");
         }
         if profile.is_dir() && !has_reparse_point_in_chain(profile) {
             return profile.to_path_buf();
@@ -296,7 +296,7 @@ fn resolve_diagnostics_dir_with(
             }
             let local_app = home.join("AppData").join("Local");
             if local_app.is_dir() && !has_reparse_point_in_chain(&local_app) {
-                return local_app.join("ClaudeGuard").join("Exports");
+                return local_app.join("NovaGuard").join("Exports");
             }
             if home.is_dir() && !has_reparse_point_in_chain(home) {
                 return home.to_path_buf();
@@ -503,7 +503,7 @@ fn prune_diagnostics_archives(dir: &Path, keep: usize) {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.starts_with("ClaudeGuard-Diagnostics-") || !name.ends_with(".zip") {
+            if !name.starts_with("NovaGuard-Diagnostics-") || !name.ends_with(".zip") {
                 return None;
             }
             let path = entry.path();
@@ -534,9 +534,9 @@ fn write_diagnostics_zip_create_new(
     let mut last_err: Option<std::io::Error> = None;
     for suffix in 0..=16u32 {
         let filename = if suffix == 0 {
-            format!("ClaudeGuard-Diagnostics-{now_secs}.zip")
+            format!("NovaGuard-Diagnostics-{now_secs}.zip")
         } else {
-            format!("ClaudeGuard-Diagnostics-{now_secs}-{suffix}.zip")
+            format!("NovaGuard-Diagnostics-{now_secs}-{suffix}.zip")
         };
         let candidate = out_dir.join(filename);
         match OpenOptions::new()
@@ -1013,7 +1013,7 @@ fn build_sanitized_health_card_meta(snap: &GuardSnapshot, now_secs: u64) -> Sani
     );
 
     let markdown_snippet = scrub_health_card_text(&format!(
-        "### 🛡️ ClaudeGuard v{cg_version} 防封健康体检卡\n\
+        "### 🛡️ NovaGuard v{cg_version} 防封健康体检卡\n\
          - **综合安全分**：**{safety_score}/100（{} 级）**\n\
          - **出口地区**：{region_badge}\n\
          - **ASN 纯净度**：{asn_purity_badge}\n\
@@ -1059,7 +1059,7 @@ fn prune_health_card_pngs(dir: &Path, keep: usize) {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.starts_with("ClaudeGuard-HealthCard-") || !name.ends_with(".png") {
+            if !name.starts_with("NovaGuard-HealthCard-") || !name.ends_with(".png") {
                 return None;
             }
             let path = entry.path();
@@ -1098,7 +1098,7 @@ fn export_health_card_png(
             let exp = home
                 .join("AppData")
                 .join("Local")
-                .join("ClaudeGuard")
+                .join("NovaGuard")
                 .join("Exports");
             if dl.is_dir() && !has_reparse_point_in_chain(&dl) {
                 out_dir = dl;
@@ -1122,7 +1122,7 @@ fn export_health_card_png(
         return Err("检测到健康卡导出目录存在重解析点，已拒绝写入".into());
     }
 
-    let base = format!("ClaudeGuard-HealthCard-{now_secs}");
+    let base = format!("NovaGuard-HealthCard-{now_secs}");
     let mut chosen = out_dir.join(format!("{base}.png"));
     let mut file = None;
     for suffix in 0u32..100 {
@@ -1356,7 +1356,7 @@ mod tests {
         snap.vaults.push(cg_protocol::VaultRuntimeStatus {
             id: "work-us".into(),
             name: "Work US".into(),
-            vault_dir: r"C:\Users\alice_secret\AppData\Local\ClaudeGuard\Vaults\work-us".into(),
+            vault_dir: r"C:\Users\alice_secret\AppData\Local\NovaGuard\Vaults\work-us".into(),
             last_ip_masked: Some("198.51.100.98".into()),
             summary: r"出口 198.51.100.98 位于 C:\Users\alice_secret".into(),
             ..Default::default()
@@ -1431,7 +1431,7 @@ mod tests {
         let export_dir = root.path().join("out");
         fs::create_dir_all(&export_dir).unwrap();
 
-        let pre_existing = export_dir.join("ClaudeGuard-Diagnostics-1700000100.zip");
+        let pre_existing = export_dir.join("NovaGuard-Diagnostics-1700000100.zip");
         fs::write(&pre_existing, b"DO_NOT_OVERWRITE").unwrap();
 
         let snap = GuardSnapshot::default();
@@ -1440,7 +1440,7 @@ mod tests {
                 .expect("collision suffix -1");
         assert_eq!(
             second.file_name().unwrap().to_string_lossy(),
-            "ClaudeGuard-Diagnostics-1700000100-1.zip"
+            "NovaGuard-Diagnostics-1700000100-1.zip"
         );
         assert_eq!(fs::read(&pre_existing).unwrap(), b"DO_NOT_OVERWRITE");
 

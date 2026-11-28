@@ -1,3 +1,9 @@
+# NOVA Guard
+
+NOVA desktop distribution of ClaudeGuard v5.0.0. [Build and platform notes](NOVA.md) · [Attribution](NOTICE)
+
+---
+
 <p align="center">
   <img src="assets/icon.png" alt="ClaudeGuard Logo" width="128" height="128" />
 </p>

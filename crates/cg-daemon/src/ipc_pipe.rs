@@ -1,4 +1,4 @@
-//! Secure Windows Named Pipe IPC server and client (`\\.\pipe\ClaudeGuardV4`).
+//! Secure Windows Named Pipe IPC server and client (`\\.\pipe\NovaGuardV5`).
 //!
 //! Security model:
 //! - Constructs Win32 `SECURITY_ATTRIBUTES` from SDDL
@@ -19,7 +19,7 @@ use crate::protocol::{
     MAX_FRAME_BYTES,
 };
 
-/// Default SDDL ACL for `\\.\pipe\ClaudeGuardV4`:
+/// Default SDDL ACL for `\\.\pipe\NovaGuardV5`:
 /// - `SY` (LocalSystem): Generic All
 /// - `BA` (Builtin Administrators): Generic All
 /// - `AU` (Authenticated Users / interactive desktop user): Generic Read + Generic Write
@@ -1282,7 +1282,7 @@ mod tests {
 
     fn unique_test_pipe() -> String {
         let n = PIPE_SEQ.fetch_add(1, Ordering::Relaxed);
-        format!(r"\\.\pipe\ClaudeGuardV4-test-{}-{n}", std::process::id())
+        format!(r"\\.\pipe\NovaGuardV5-test-{}-{n}", std::process::id())
     }
 
     struct MockPipeActor {

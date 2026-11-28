@@ -160,7 +160,7 @@ pub const FW_PROFILE_ALL: i32 = 0x7FFF_FFFF;
 #[serde(rename_all = "camelCase")]
 pub struct FirewallRuleSpec {
     pub name: String,
-    /// `None` means apply to all programs (used by `ClaudeGuard Cut All`).
+    /// `None` means apply to all programs (used by `NovaGuard Cut All`).
     pub program: Option<PathBuf>,
     pub direction: RuleDirection,
     pub action: RuleAction,
@@ -178,7 +178,7 @@ impl FirewallRuleSpec {
             direction: RuleDirection::Outbound,
             action: RuleAction::Block,
             enabled: true,
-            description: Some("ClaudeGuard v4 application isolation".to_string()),
+            description: Some("NovaGuard v4 application isolation".to_string()),
             profiles: FW_PROFILE_ALL,
         }
     }
@@ -191,12 +191,12 @@ impl FirewallRuleSpec {
             direction: RuleDirection::Inbound,
             action: RuleAction::Block,
             enabled: true,
-            description: Some("ClaudeGuard v4 application isolation".to_string()),
+            description: Some("NovaGuard v4 application isolation".to_string()),
             profiles: FW_PROFILE_ALL,
         }
     }
 
-    /// Global outbound block rule across all programs and profiles (`ClaudeGuard Cut All`).
+    /// Global outbound block rule across all programs and profiles (`NovaGuard Cut All`).
     pub fn global_block_out(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -204,7 +204,7 @@ impl FirewallRuleSpec {
             direction: RuleDirection::Outbound,
             action: RuleAction::Block,
             enabled: true,
-            description: Some("ClaudeGuard v4 global outbound cut".to_string()),
+            description: Some("NovaGuard v4 global outbound cut".to_string()),
             profiles: FW_PROFILE_ALL,
         }
     }
@@ -399,7 +399,7 @@ pub trait PlatformDriver: Send + Sync {
         self.sweep_claude(SweepMode::Residual)
     }
 
-    /// Check updates across ClaudeGuard, `antigravity-proxy`, and all tracked AI clients.
+    /// Check updates across NovaGuard, `antigravity-proxy`, and all tracked AI clients.
     fn check_updates(
         &self,
         route: &ProbeRoute,
@@ -482,6 +482,12 @@ pub trait PlatformDriver: Send + Sync {
 /// Non-Windows firewall backend that cleanly reports `Unsupported` for every operation.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UnsupportedFirewallEngine;
+
+impl UnsupportedFirewallEngine {
+    pub const fn new() -> Self {
+        Self
+    }
+}
 
 impl FirewallEngine for UnsupportedFirewallEngine {
     fn engine_name(&self) -> &'static str {
@@ -722,7 +728,7 @@ mod tests {
             .is_unsupported());
         assert!(drv
             .firewall()
-            .enumerate_rules("ClaudeGuard")
+            .enumerate_rules("NovaGuard")
             .unwrap_err()
             .is_unsupported());
         assert!(drv

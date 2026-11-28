@@ -1,28 +1,28 @@
-; ClaudeGuard v5 Inno Setup script
+; NOVA Guard v5 Inno Setup script
 ; Build: ISCC.exe claude-guard.iss  (from repo root)
 ; All wizard text comes from ChineseSimplified.isl (official Inno translation),
 ; so this file is pure ASCII on purpose - do NOT add non-ASCII here without
 ; saving as UTF-8 with BOM (write/edit tools strip BOM).
-; Note: uninstall intentionally KEEPS user data in %ProgramData%\ClaudeGuard
-; and %APPDATA%\ClaudeGuard.
+; Note: uninstall intentionally KEEPS user data in %ProgramData%\NovaGuard
+; and %APPDATA%\NovaGuard.
 
-#define MyAppName "ClaudeGuard"
+#define MyAppName "NOVA Guard"
 #ifndef BackendReleaseDir
-  #ifexist "target\release\claudeguard-daemon.exe"
+  #ifexist "target\release\nova-guard-daemon.exe"
     #define BackendReleaseDir "target\release"
   #else
     #define BackendReleaseDir "target-ws\release"
   #endif
 #endif
 #ifndef GuiReleaseDir
-  #ifexist "target\release\claudeguard-gui.exe"
+  #ifexist "target\release\nova-guard-gui.exe"
     #define GuiReleaseDir "target\release"
   #else
     #define GuiReleaseDir "target-gui\release"
   #endif
 #endif
 #ifndef MyAppVersionStr
-  #define RawDaemonVer GetVersionNumbersString(AddBackslash(BackendReleaseDir) + 'claudeguard-daemon.exe')
+  #define RawDaemonVer GetVersionNumbersString(AddBackslash(BackendReleaseDir) + 'nova-guard-daemon.exe')
   #if Copy(RawDaemonVer, Len(RawDaemonVer) - 1, 2) == ".0"
     #define MyAppVersionStr Copy(RawDaemonVer, 1, Len(RawDaemonVer) - 2)
   #else
@@ -30,26 +30,26 @@
   #endif
 #endif
 #define MyAppVersion MyAppVersionStr
-#define MyAppPublisher "daha1216"
-#define MyAppURL "https://github.com/daha1216/ClaudeGuard"
-#define MyAppGuiExeName "claudeguard-gui.exe"
-#define MyAppDaemonExeName "claudeguard-daemon.exe"
-#define MyAppCliExeName "claudeguard-cli.exe"
-#define MyServiceName "ClaudeGuardService"
+#define MyAppPublisher "NOVA"
+#define MyAppURL "https://cdkai.cc"
+#define MyAppGuiExeName "nova-guard-gui.exe"
+#define MyAppDaemonExeName "nova-guard-daemon.exe"
+#define MyAppCliExeName "nova-guard-cli.exe"
+#define MyServiceName "NovaGuardService"
 
 [Setup]
-AppId={{F5110E67-B6E3-4B59-B8BE-7F12B33EF85E}
+AppId={{D90FE45F-3D01-540B-A930-27293468A2FD}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
-DefaultDirName={autopf}\{#MyAppName}
-DefaultGroupName=ClaudeGuard
+DefaultDirName={autopf}\NovaGuard
+DefaultGroupName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppGuiExeName}
 OutputDir=installer
-OutputBaseFilename=ClaudeGuard-v{#MyAppVersion}-setup
+OutputBaseFilename=NOVA-Guard-v{#MyAppVersion}-setup
 SetupIconFile=assets\claude.ico
 Compression=lzma/max
 SolidCompression=yes
@@ -69,9 +69,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "{cm:AutoStartProgram,{#MyAppName}}"; GroupDescription: "{cm:AutoStartProgramGroupDescription}"; Flags: checkedonce
 
 [Files]
-Source: "{#BackendReleaseDir}\claudeguard-daemon.exe"; DestDir: "{app}"; DestName: "{#MyAppDaemonExeName}"; Flags: ignoreversion
-Source: "{#BackendReleaseDir}\claudeguard-cli.exe"; DestDir: "{app}"; DestName: "{#MyAppCliExeName}"; Flags: ignoreversion
-Source: "{#GuiReleaseDir}\claudeguard-gui.exe"; DestDir: "{app}"; DestName: "{#MyAppGuiExeName}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "LICENSES\Apache-2.0.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "NOTICE"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#BackendReleaseDir}\nova-guard-daemon.exe"; DestDir: "{app}"; DestName: "{#MyAppDaemonExeName}"; Flags: ignoreversion
+Source: "{#BackendReleaseDir}\nova-guard-cli.exe"; DestDir: "{app}"; DestName: "{#MyAppCliExeName}"; Flags: ignoreversion
+Source: "{#GuiReleaseDir}\nova-guard-gui.exe"; DestDir: "{app}"; DestName: "{#MyAppGuiExeName}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppGuiExeName}"
@@ -80,10 +83,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppGuiExeName}"; Tasks:
 
 [Registry]
 ; Register normal-privilege tray GUI autostart at user login (runs with user token, no UAC prompt).
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ClaudeGuardGui"; ValueData: """{app}\{#MyAppGuiExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaGuardGui"; ValueData: """{app}\{#MyAppGuiExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-; Register and start ClaudeGuardService (LocalSystem, auto-start at boot with 0 UAC prompts).
+; Register and start NovaGuardService (LocalSystem, auto-start at boot with 0 UAC prompts).
 Filename: "{app}\{#MyAppDaemonExeName}"; Parameters: "--install-service --start"; StatusMsg: "Registering and starting {#MyServiceName}..."; Flags: runhidden waituntilterminated
 ; Launch normal-privilege GPUI desktop client under the original logged-in user token.
 Filename: "{app}\{#MyAppGuiExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent shellexec runasoriginaluser
@@ -127,11 +130,11 @@ procedure CleanupStagingWaiters();
 var
   StagingDir: String;
 begin
-  StagingDir := ExpandConstant('{commonappdata}\ClaudeGuard\staging');
+  StagingDir := ExpandConstant('{commonappdata}\NovaGuard\staging');
   if DirExists(StagingDir) then
   begin
     CleanupStagingPattern(StagingDir, 'cg-v3-waiter-*.exe');
-    CleanupStagingPattern(StagingDir, 'ClaudeGuard-*-setup*.exe');
+    CleanupStagingPattern(StagingDir, 'NovaGuard-*-setup*.exe');
     if not RemoveDir(StagingDir) then
       MoveFileExW(StagingDir, 0, MOVEFILE_DELAY_UNTIL_REBOOT);
   end;
@@ -170,7 +173,6 @@ begin
   end;
 
   // Stop legacy v3 single-exe process and any running v4/v5 binaries before file replacement.
-  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM ClaudeGuard.exe >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
   Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppGuiExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
   Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppDaemonExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
   Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppCliExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
@@ -182,7 +184,6 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopLegacyAndCurrentProcesses();
   // Clean up legacy v3 HKCU autostart key so v3->v5 upgrade does not double-launch missing v3 exe.
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClaudeGuard');
   Result := '';
 end;
 
@@ -191,7 +192,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     if not WizardIsTaskSelected('autostart') then
-      RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClaudeGuardGui');
+      RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NovaGuardGui');
     CleanupStagingWaiters();
   end;
 end;
@@ -206,11 +207,10 @@ begin
   begin
     // Close normal-privilege GUI first so it cannot re-trigger IPC calls while restoring.
     Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppGuiExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
-    Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM ClaudeGuard.exe >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
     WaitProcessGone('{#MyAppGuiExeName}');
 
     // R06: Restore all network/firewall/NIC/environment modifications BEFORE deleting binaries or service.
-    // claudeguard-cli --restore contacts the live daemon via Named Pipe, or runs offline WAL recovery if stopped.
+    // nova-guard-cli --restore contacts the live daemon via Named Pipe, or runs offline WAL recovery if stopped.
     CliPath := ExpandConstant('{app}\{#MyAppCliExeName}');
     RestoreOk := False;
     if FileExists(CliPath) then
@@ -221,7 +221,7 @@ begin
 
     if not RestoreOk then
     begin
-      if SuppressibleMsgBox('Failed to verify that ClaudeGuard network and firewall isolation rules were restored.' + #13#10 + #13#10 +
+      if SuppressibleMsgBox('Failed to verify that NovaGuard network and firewall isolation rules were restored.' + #13#10 + #13#10 +
                 'Continuing uninstall could leave firewall block rules active and block AI apps.' + #13#10 +
                 'Recommended: cancel uninstall and run manually:' + #13#10 + '    ' + CliPath + ' --restore' + #13#10 + #13#10 +
                 'Continue uninstall anyway?',
@@ -233,7 +233,7 @@ begin
     if FileExists(CliPath) then
       Exec(CliPath, '--unhook-all', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
 
-    // Stop and unregister ClaudeGuardService via daemon helper (with sc.exe fallback).
+    // Stop and unregister NovaGuardService via daemon helper (with sc.exe fallback).
     DaemonPath := ExpandConstant('{app}\{#MyAppDaemonExeName}');
     if FileExists(DaemonPath) then
       Exec(DaemonPath, '--uninstall-service', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
@@ -249,9 +249,7 @@ begin
       Exec(CliPath, '--unhook-all', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
     end;
 
-    // Clean autostart & legacy v1/v3 registry keys while preserving %ProgramData%\ClaudeGuard & %APPDATA%\ClaudeGuard.
-    RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClaudeGuardGui');
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClaudeGuard');
-    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeGuard');
+    // Clean autostart & legacy v1/v3 registry keys while preserving %ProgramData%\NovaGuard & %APPDATA%\NovaGuard.
+    RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NovaGuardGui');
   end;
 end;

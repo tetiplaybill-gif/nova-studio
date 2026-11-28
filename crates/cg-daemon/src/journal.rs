@@ -21,19 +21,19 @@ use cg_platform::{PlatformDriver, PlatformError};
 
 use crate::protocol::now_unix_secs;
 
-/// WAL journal filename inside the ClaudeGuard data directory.
+/// WAL journal filename inside the NovaGuard data directory.
 pub const JOURNAL_FILE: &str = "journal.json";
 
 /// Current WAL schema version.
 pub const JOURNAL_VERSION: u32 = 4;
 
-/// Prefix required for primary firewall rules managed by ClaudeGuard.
-pub const MANAGED_RULE_PREFIX: &str = "ClaudeGuard ";
+/// Prefix required for primary firewall rules managed by NovaGuard.
+pub const MANAGED_RULE_PREFIX: &str = "NovaGuard ";
 
-/// Prefix required for 4-Vector Leak Shield firewall rules managed by ClaudeGuard.
-pub const MANAGED_SHIELD_RULE_PREFIX: &str = "ClaudeGuard-Shield-";
+/// Prefix required for 4-Vector Leak Shield firewall rules managed by NovaGuard.
+pub const MANAGED_SHIELD_RULE_PREFIX: &str = "NovaGuard-Shield-";
 
-/// Protected DACL applied to `%ProgramData%\ClaudeGuard` (`SYSTEM` + `Administrators` Full Access only).
+/// Protected DACL applied to `%ProgramData%\NovaGuard` (`SYSTEM` + `Administrators` Full Access only).
 pub const DATA_DIR_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 
 static TX_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -79,7 +79,7 @@ pub(crate) fn is_default_programdata_claudeguard_dir(dir: &Path) -> bool {
     let Some(pd) = non_empty_env("ProgramData").or_else(|| non_empty_env("PROGRAMDATA")) else {
         return false;
     };
-    let expected = PathBuf::from(pd).join("ClaudeGuard");
+    let expected = PathBuf::from(pd).join("NovaGuard");
     normalize_path_cmp(dir) == normalize_path_cmp(&expected)
 }
 
@@ -202,10 +202,10 @@ pub fn ensure_secure_data_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves the ClaudeGuard daemon data directory (`%ProgramData%\ClaudeGuard` primary).
+/// Resolves the NovaGuard daemon data directory (`%ProgramData%\NovaGuard` primary).
 ///
-/// Precedence: explicit override -> `CG_DATA_DIR` -> `%ProgramData%\ClaudeGuard`
-/// -> `%APPDATA%\ClaudeGuard` -> `%LOCALAPPDATA%\ClaudeGuard` -> temp dir.
+/// Precedence: explicit override -> `CG_DATA_DIR` -> `%ProgramData%\NovaGuard`
+/// -> `%APPDATA%\NovaGuard` -> `%LOCALAPPDATA%\NovaGuard` -> temp dir.
 /// Never falls back to `cwd` (`AGENTS.md` #P2-7).
 pub fn resolve_data_dir(explicit: Option<&Path>) -> PathBuf {
     if let Some(dir) = explicit {
@@ -220,7 +220,7 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> PathBuf {
         non_empty_env("LOCALAPPDATA"),
         std::env::temp_dir(),
     )
-    .join("ClaudeGuard")
+    .join("NovaGuard")
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -420,7 +420,7 @@ pub enum LoadedJournal {
     Unreadable(String),
 }
 
-/// Validates that a firewall rule name belongs strictly to ClaudeGuard (`"ClaudeGuard "` or `"ClaudeGuard-Shield-"`).
+/// Validates that a firewall rule name belongs strictly to NovaGuard (`"NovaGuard "` or `"NovaGuard-Shield-"`).
 pub fn is_managed_firewall_rule(name: &str) -> bool {
     let valid_prefix = (name.starts_with(MANAGED_RULE_PREFIX)
         && name.len() > MANAGED_RULE_PREFIX.len())
@@ -429,12 +429,12 @@ pub fn is_managed_firewall_rule(name: &str) -> bool {
     valid_prefix && !name.contains(['\r', '\n', '\0'])
 }
 
-/// Returns true if `step` represents a `ClaudeGuard Lockdown (...)` firewall rule.
+/// Returns true if `step` represents a `NovaGuard Lockdown (...)` firewall rule.
 pub fn is_lockdown_step(step: &PlannedStep) -> bool {
     matches!(
         &step.action,
         WalAction::AddFirewallRule { rule_name, .. }
-            if rule_name.starts_with("ClaudeGuard Lockdown (")
+            if rule_name.starts_with("NovaGuard Lockdown (")
     )
 }
 
@@ -805,13 +805,13 @@ impl JournalStore {
 
 /// Platform recovery execution hook plugged in by `cg-platform` in Wave-2 (and mocked in Wave-1 tests).
 pub trait RecoveryExecutor: Send + Sync {
-    /// Lists currently installed firewall rules whose names start with `ClaudeGuard `.
+    /// Lists currently installed firewall rules whose names start with `NovaGuard `.
     fn list_managed_firewall_rules(&self) -> Result<Vec<String>, String>;
 
     /// Removes one managed firewall rule by exact name.
     fn remove_firewall_rule(&self, rule_name: &str) -> Result<(), String>;
 
-    /// Removes all managed ClaudeGuard firewall rules, returning count removed.
+    /// Removes all managed NovaGuard firewall rules, returning count removed.
     fn clear_all_managed_firewall_rules(&self) -> Result<usize, String>;
 
     /// Re-enables a physical/virtual network adapter identified by its stable Windows GUID.
@@ -878,7 +878,7 @@ impl PlatformRecoveryExecutor {
 
 impl RecoveryExecutor for PlatformRecoveryExecutor {
     fn list_managed_firewall_rules(&self) -> Result<Vec<String>, String> {
-        match self.driver.firewall().enumerate_rules("ClaudeGuard") {
+        match self.driver.firewall().enumerate_rules("NovaGuard") {
             Ok(records) => Ok(records
                 .into_iter()
                 .map(|r| r.name)
@@ -1043,7 +1043,7 @@ pub fn heal_on_startup(store: &JournalStore, executor: &dyn RecoveryExecutor) ->
     run_heal(store, executor)
 }
 
-/// Executes offline WAL recovery (used by `claudeguard-cli --restore` when the daemon service is stopped).
+/// Executes offline WAL recovery (used by `nova-guard-cli --restore` when the daemon service is stopped).
 pub fn heal_offline(store: &JournalStore, executor: &dyn RecoveryExecutor) -> HealReport {
     run_heal(store, executor)
 }
@@ -1245,7 +1245,7 @@ fn heal_from_journal(
         }
     }
 
-    // Step 2: Remove all ClaudeGuard firewall rules (global cut, quarantine, lockdown).
+    // Step 2: Remove all NovaGuard firewall rules (global cut, quarantine, lockdown).
     for rule in &rules_to_remove {
         match executor.remove_firewall_rule(rule) {
             Ok(()) => report.push(format!("remove_firewall_rule:{rule}"), true, "removed"),
@@ -1350,7 +1350,7 @@ fn handle_corrupt_journal(executor: &dyn RecoveryExecutor, parse_err: &str) -> H
         summary: String::new(),
     };
 
-    // Safely remove any ClaudeGuard-prefixed firewall rules and persistent WFP boot filters,
+    // Safely remove any NovaGuard-prefixed firewall rules and persistent WFP boot filters,
     // while keeping the corrupt journal file on disk.
     match executor.clear_all_managed_firewall_rules() {
         Ok(count) => report.items.push(HealItem {
@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
                 step_id: 1,
                 description: "block claude outbound".into(),
                 action: WalAction::AddFirewallRule {
-                    rule_name: "ClaudeGuard Block Out (claude)".into(),
+                    rule_name: "NovaGuard Block Out (claude)".into(),
                     program: Some(r"C:\Program Files\Claude\claude.exe".into()),
                     direction: FirewallDirection::Outbound,
                 },
@@ -1548,7 +1548,7 @@ pub(crate) mod tests {
                 step_id: 2,
                 description: "global firewall cut".into(),
                 action: WalAction::GlobalFirewallCut {
-                    rule_name: "ClaudeGuard Cut All".into(),
+                    rule_name: "NovaGuard Cut All".into(),
                 },
             },
             PlannedStep {
@@ -1606,8 +1606,8 @@ pub(crate) mod tests {
 
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
             firewall_rules: vec![
-                "ClaudeGuard Block Out (claude)".into(),
-                "ClaudeGuard Cut All".into(),
+                "NovaGuard Block Out (claude)".into(),
+                "NovaGuard Cut All".into(),
             ],
             disabled_nics: vec!["{6f1c2f9a-1b2c-4d5e-8f90-1234567890ab}".into()],
             current_tz: "Pacific Standard Time".into(),
@@ -1645,7 +1645,7 @@ pub(crate) mod tests {
         assert!(matches!(store.load(), LoadedJournal::Committed(_)));
 
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Cut All".into()],
+            firewall_rules: vec!["NovaGuard Cut All".into()],
             disabled_nics: vec!["{6f1c2f9a-1b2c-4d5e-8f90-1234567890ab}".into()],
             current_tz: "Pacific Standard Time".into(),
             ..Default::default()
@@ -1663,7 +1663,7 @@ pub(crate) mod tests {
         let store = JournalStore::new(dir.path());
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
             firewall_rules: vec![
-                "ClaudeGuard Lockdown (claude)".into(),
+                "NovaGuard Lockdown (claude)".into(),
                 "Windows Defender Core".into(), // Unmanaged rule must NEVER be touched!
             ],
             ..Default::default()
@@ -1685,7 +1685,7 @@ pub(crate) mod tests {
         std::fs::write(store.path(), "{ corrupt-json ").unwrap();
 
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Cut All".into()],
+            firewall_rules: vec!["NovaGuard Cut All".into()],
             ..Default::default()
         });
 
@@ -1707,7 +1707,7 @@ pub(crate) mod tests {
             .unwrap();
 
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Cut All".into()],
+            firewall_rules: vec!["NovaGuard Cut All".into()],
             fail_list_rules: true,
             ..Default::default()
         });
@@ -1839,7 +1839,7 @@ pub(crate) mod tests {
                 step_id: 2,
                 description: "patch desktop shortcut".into(),
                 action: WalAction::PatchShortcutHygiene {
-                    backup_path: r"C:\ProgramData\ClaudeGuard\shortcut_bak.json".into(),
+                    backup_path: r"C:\ProgramData\NovaGuard\shortcut_bak.json".into(),
                 },
             },
         ];
@@ -1855,7 +1855,7 @@ pub(crate) mod tests {
         let calls = &exec.state.lock().unwrap().calls;
         assert!(calls.iter().any(|c| c == "clear_wfp_persistent_filters"));
         assert!(calls.iter().any(|c| {
-            c == r"restore_shortcut_hygiene_backup:C:\ProgramData\ClaudeGuard\shortcut_bak.json"
+            c == r"restore_shortcut_hygiene_backup:C:\ProgramData\NovaGuard\shortcut_bak.json"
         }));
     }
 
@@ -1878,8 +1878,8 @@ pub(crate) mod tests {
 
         // Simulate remove_firewall_rule failure -> rules remain -> journal MUST remain.
         let exec = MockRecoveryExecutor::new(MockRecoveryState {
-            firewall_rules: vec!["ClaudeGuard Cut All".into()],
-            fail_remove_rule: Some("ClaudeGuard Cut All".into()),
+            firewall_rules: vec!["NovaGuard Cut All".into()],
+            fail_remove_rule: Some("NovaGuard Cut All".into()),
             ..Default::default()
         });
         let report = heal_on_startup(&store, &exec);
@@ -1888,18 +1888,22 @@ pub(crate) mod tests {
         assert!(!report.verified);
         assert_eq!(
             report.remaining_rules,
-            vec!["ClaudeGuard Cut All".to_string()]
+            vec!["NovaGuard Cut All".to_string()]
         );
         assert!(store.path().exists());
     }
 
     #[test]
     fn managed_rule_filter_accepts_leak_shield_prefix_and_coexisting_tx_preserves_baseline() {
-        assert!(is_managed_firewall_rule("ClaudeGuard Lockdown (claude)"));
-        assert!(is_managed_firewall_rule("ClaudeGuard-Shield-QUIC-claude-0"));
-        assert!(!is_managed_firewall_rule("ClaudeGuard-Shield-"));
-        assert!(!is_managed_firewall_rule("ClaudeGuard "));
-        assert!(!is_managed_firewall_rule("ClaudeGuardUnrelated"));
+        assert!(is_managed_firewall_rule("NovaGuard Lockdown (claude)"));
+        assert!(is_managed_firewall_rule("NovaGuard-Shield-QUIC-claude-0"));
+        assert!(!is_managed_firewall_rule("NovaGuard-Shield-"));
+        assert!(!is_managed_firewall_rule("NovaGuard "));
+        assert!(!is_managed_firewall_rule("NovaGuardUnrelated"));
+        assert!(!is_managed_firewall_rule("ClaudeGuard Lockdown (claude)"));
+        assert!(!is_managed_firewall_rule(
+            "ClaudeGuard-Shield-QUIC-claude-0"
+        ));
 
         let dir = tempfile::tempdir().unwrap();
         let store = JournalStore::new(dir.path());
@@ -1922,7 +1926,7 @@ pub(crate) mod tests {
                     step_id: 1,
                     description: "lockdown claude".into(),
                     action: WalAction::AddFirewallRule {
-                        rule_name: "ClaudeGuard Lockdown (claude)".into(),
+                        rule_name: "NovaGuard Lockdown (claude)".into(),
                         program: Some(r"C:\Apps\Claude\claude.exe".into()),
                         direction: FirewallDirection::Outbound,
                     },
@@ -1943,7 +1947,7 @@ pub(crate) mod tests {
                     step_id: 1,
                     description: "quarantine claude".into(),
                     action: WalAction::AddFirewallRule {
-                        rule_name: "ClaudeGuard Block Out (claude)".into(),
+                        rule_name: "NovaGuard Block Out (claude)".into(),
                         program: Some(r"C:\Apps\Claude\claude.exe".into()),
                         direction: FirewallDirection::Outbound,
                     },

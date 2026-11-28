@@ -60,7 +60,7 @@ impl AssetSource for EmbeddedAssets {
             }
             "icons/ui/ext.svg" => Some(include_bytes!("../assets/icons/ui/ext.svg")),
 
-            // Bespoke ClaudeGuard Sculpted Liquid-Glass Origami Aegis shield brand mark
+            // Bespoke NovaGuard Sculpted Liquid-Glass Origami Aegis shield brand mark
             "icons/brands/claudeguard.png" => {
                 Some(include_bytes!("../assets/icons/brands/claudeguard.png"))
             }
@@ -122,7 +122,7 @@ pub fn ui_icon(path: &'static str, size_px: f32, color: u32) -> Svg {
         .text_color(rgb(color))
 }
 
-/// Renders the bespoke ClaudeGuard Sculpted Liquid-Glass Origami Aegis shield app brand mark.
+/// Renders the bespoke NovaGuard Sculpted Liquid-Glass Origami Aegis shield app brand mark.
 pub fn brand_mark(size_px: f32, is_dark: bool) -> Div {
     let path = if is_dark {
         "icons/brands/claudeguard_dark.png"

@@ -1,13 +1,13 @@
 //! Native Windows WinRT Toast notifications (`ToastNotificationManager` + `XmlDocument`).
 //!
 //! Zero `powershell.exe` spawning: invokes WinRT APIs directly from Rust and idempotently
-//! ensures `HKCU\Software\Classes\AppUserModelId\ClaudeGuard` exists so Windows never silently
+//! ensures `HKCU\Software\Classes\AppUserModelId\NovaGuard` exists so Windows never silently
 //! drops notifications.
 
 use crate::traits::{PlatformError, PlatformResult};
 
-/// Registered Application User Model ID for ClaudeGuard toast notifications.
-pub const AUMID: &str = "ClaudeGuard";
+/// Registered Application User Model ID for NovaGuard toast notifications.
+pub const AUMID: &str = "NovaGuard";
 
 /// Registry path under `HKEY_CURRENT_USER` for AUMID registration.
 pub fn aumid_key_path() -> String {
@@ -39,13 +39,13 @@ pub fn build_toast_xml(title: &str, body: &str) -> String {
     )
 }
 
-/// Idempotently register the `ClaudeGuard` AUMID under `HKCU\Software\Classes\AppUserModelId`.
+/// Idempotently register the `NovaGuard` AUMID under `HKCU\Software\Classes\AppUserModelId`.
 #[cfg(windows)]
 pub fn ensure_identity() -> PlatformResult<()> {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .map_err(|e| PlatformError::Io(format!("current_exe failed: {e}")))?;
-    ensure_identity_with_icon("ClaudeGuard", &exe)
+    ensure_identity_with_icon(cg_protocol::brand::DISPLAY_NAME, &exe)
 }
 
 #[cfg(windows)]
@@ -140,9 +140,9 @@ mod tests {
     fn aumid_key_path_matches_windows_app_id() {
         assert_eq!(
             aumid_key_path(),
-            r"Software\Classes\AppUserModelId\ClaudeGuard"
+            r"Software\Classes\AppUserModelId\NovaGuard"
         );
-        assert_eq!(AUMID, "ClaudeGuard");
+        assert_eq!(AUMID, "NovaGuard");
     }
 
     #[cfg(windows)]
@@ -154,7 +154,7 @@ mod tests {
 
         let _com = ComGuard::init_mta().expect("MTA init");
         let doc = XmlDocument::new().expect("XmlDocument::new");
-        let payload = build_toast_xml("ClaudeGuard <Test>", "A&B \"C\" 'D'");
+        let payload = build_toast_xml("NovaGuard <Test>", "A&B \"C\" 'D'");
         doc.LoadXml(&HSTRING::from(payload))
             .expect("WinRT XmlDocument::LoadXml must accept escaped toast XML");
     }

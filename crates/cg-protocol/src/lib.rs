@@ -1,5 +1,6 @@
-//! Shared contract types, config v5 migration, snapshots, and Named Pipe framing for ClaudeGuard v5.
+//! Shared contract types, config v5 migration, snapshots, and Named Pipe framing for NovaGuard v5.
 
+pub mod brand;
 pub mod config;
 pub mod model;
 pub mod pipe;

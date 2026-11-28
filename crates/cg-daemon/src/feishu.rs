@@ -211,7 +211,7 @@ fn build_feishu_payload(
             "elements": [
                 {
                     "tag": "markdown",
-                    "content": format!("{body}\n\n<font color='grey'>ClaudeGuard · 事件 #{event_id}</font>")
+                    "content": format!("{body}\n\n<font color='grey'>NovaGuard · 事件 #{event_id}</font>")
                 }
             ]
         }
@@ -504,7 +504,7 @@ impl FeishuNotifier {
         let ev = QueuedEvent {
             id: event_id,
             class: "test".into(),
-            title: "ClaudeGuard 飞书通知测试".into(),
+            title: "NovaGuard 飞书通知测试".into(),
             body: "这是一条已脱敏的连通性测试消息（不包含任何出口 IP 或主机名）。如果你收到此卡片，说明飞书机器人加签与外发通道均工作正常。".into(),
             attempts: 1,
             next_attempt_at: now_secs(),

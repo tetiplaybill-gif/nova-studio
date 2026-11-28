@@ -1,33 +1,61 @@
-name: CI
-
+name: NOVA Guard Windows
 on:
   push:
-    branches: [master]
+    branches:
+      - master
+      - main
+      - 'codex/nova-guard-v5*'
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  backend:
-    runs-on: windows-latest
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Clippy (-D warnings)
-        run: cargo clippy --workspace --locked --all-targets -- -D warnings
-      - name: Run workspace tests
-        run: cargo test --workspace --locked
-      - name: Check v3 upgrade bridge
+        with:
+          workspaces: |
+            . -> target-ws
+            crates/cg-gui -> ../../target-gui
+      - name: Check sources and formatting
+        shell: pwsh
         run: |
-          cargo clippy --manifest-path crates/cg-v3-bridge/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/cg-v3-bridge/Cargo.toml
-      - name: Build daemon & CLI release
-        run: cargo build --release --locked --bins
-      - name: Upload daemon & CLI artifacts
+          cargo fmt --all --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path crates/cg-gui/Cargo.toml --check
+      - name: Build native release, portable archive and installer
+        shell: pwsh
+        run: ./make-release.ps1
+      - name: Test service, CLI and platform layer
+        shell: pwsh
+        run: cargo test --release --locked --workspace --target-dir target-ws
+      - name: Test GUI and live daemon communication
+        shell: pwsh
+        env:
+          CG_DAEMON_BIN: ${{ github.workspace }}\target-ws\release\nova-guard-daemon.exe
+        run: cargo test --release --locked --manifest-path crates/cg-gui/Cargo.toml --target-dir target-gui
+      - name: Test installed service and uninstall on clean runner
+        shell: pwsh
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.0-setup.exe'
+      - name: Retain verified packages
         uses: actions/upload-artifact@v4
         with:
-          name: ClaudeGuard-v4-backend-windows
+          name: NOVA-Guard-v5.0.0-Windows-x64
+          if-no-files-found: error
           path: |
-            target/release/claudeguard-daemon.exe
-            target/release/claudeguard-cli.exe
+            installer/NOVA-Guard-*-setup.exe
+            installer/NOVA-Guard-*-portable.zip
+            installer/SHA256SUMS.txt

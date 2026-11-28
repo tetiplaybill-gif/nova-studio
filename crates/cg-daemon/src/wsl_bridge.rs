@@ -4,7 +4,7 @@
 //! - Binds strictly on loopback (`127.0.0.1:0`) and immediately drops any peer whose IP is
 //!   not loopback (zero LAN / Wi-Fi exposure surface).
 //! - Generates a fresh per-boot 256-bit CSPRNG hex secret (`BCryptGenRandom`) persisted to
-//!   `<user_home>\.claudeguard-wsl-token` with ancestor reparse-point checks and user-only
+//!   `<user_home>\.nova-guard-wsl-token` with ancestor reparse-point checks and user-only
 //!   protected DACL when elevated / Session-0.
 //! - Authenticates every request with constant-time HMAC-SHA256 verification, a `<= 60s`
 //!   clock skew window, and a bounded 512-entry LRU nonce replay cache.
@@ -31,7 +31,7 @@ use crate::hook_installer;
 use crate::protocol::now_unix_secs;
 
 /// Filename written under `<user_home>` carrying per-boot ephemeral port & 256-bit HMAC secret.
-pub const WSL_TOKEN_FILE: &str = ".claudeguard-wsl-token";
+pub const WSL_TOKEN_FILE: &str = ".nova-guard-wsl-token";
 
 /// Allowed timestamp drift window in seconds (`|now - ts| <= 60`).
 pub const MAX_CLOCK_SKEW_SECS: u64 = 60;
@@ -42,7 +42,7 @@ pub const NONCE_CACHE_CAPACITY: usize = 512;
 /// Maximum incoming single-line JSON request frame bytes.
 const MAX_REQUEST_BYTES: usize = 4096;
 
-/// Persisted token file structure read by WSL2 `~/.local/bin/claudeguard-wsl-gate`.
+/// Persisted token file structure read by WSL2 `~/.local/bin/nova-guard-wsl-gate`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WslTokenFile {
     pub port: u16,
@@ -274,7 +274,7 @@ pub fn evaluate_wsl_request(
         coordinator.set_wsl_proxy_desync(true);
         let port = snap.config.proxy_port;
         let msg = format!(
-            "🛡️ [ClaudeGuard v5 WSL2 防裸连提醒] 宿主机处于系统代理模式（非全局 TUN），但 WSL2 终端内未配置 HTTPS_PROXY！请先执行 `export HTTPS_PROXY=http://127.0.0.1:{port}`（Mirrored 模式）或指向宿主机网卡 IP `http://<HostIP>:{port}` 后重试。"
+            "🛡️ [NOVA Guard v5 WSL2 防裸连提醒] 宿主机处于系统代理模式（非全局 TUN），但 WSL2 终端内未配置 HTTPS_PROXY！请先执行 `export HTTPS_PROXY=http://127.0.0.1:{port}`（Mirrored 模式）或指向宿主机网卡 IP `http://<HostIP>:{port}` 后重试。"
         );
         if snap.config.monitor_only {
             return WslGateResponse {
@@ -350,7 +350,7 @@ pub struct WslBridgeServer {
 
 impl WslBridgeServer {
     /// Starts the HMAC bridge on `127.0.0.1:0` (plus the host `vEthernet (WSL)` IPv4 when present
-    /// for default NAT-mode WSL2) and persists `.claudeguard-wsl-token` inside `token_dir`.
+    /// for default NAT-mode WSL2) and persists `.nova-guard-wsl-token` inside `token_dir`.
     pub fn start(
         coordinator: CoordinatorHandle,
         token_dir: Option<&Path>,
@@ -537,7 +537,7 @@ impl WslBridgeServer {
             .clone()
     }
 
-    /// Re-materializes or updates `.claudeguard-wsl-token` on disk (e.g. after Session-0 post-boot
+    /// Re-materializes or updates `.nova-guard-wsl-token` on disk (e.g. after Session-0 post-boot
     /// user logon or when `proxy_port` / `hook_fail_mode` changes in `SaveConfig`).
     pub fn refresh_token(
         &self,
@@ -610,7 +610,7 @@ impl WslBridgeServer {
         }
     }
 
-    /// Stops the listener thread cleanly, joins active client workers, and removes `.claudeguard-wsl-token`.
+    /// Stops the listener thread cleanly, joins active client workers, and removes `.nova-guard-wsl-token`.
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Release);
         // Nudge accept loop cleanly.
@@ -722,7 +722,7 @@ fn handle_client_stream(
     }
 }
 
-/// Writes `.claudeguard-wsl-token` atomically with reparse-point checks and protected DACL when elevated.
+/// Writes `.nova-guard-wsl-token` atomically with reparse-point checks and protected DACL when elevated.
 pub fn write_wsl_token_file(path: &Path, token: &WslTokenFile) -> Result<(), String> {
     vault_win::ensure_no_reparse_points_chain(path)?;
     let parent = path
@@ -946,9 +946,9 @@ fn apply_user_only_token_dacl(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Converts a Windows path (e.g. `D:\Users\alice\.claudeguard-wsl-token` or
-/// `\\?\C:\Users\mjq\.claudeguard-wsl-token`) to its WSL2 DrvFs mount path
-/// (`/mnt/d/Users/alice/.claudeguard-wsl-token`).
+/// Converts a Windows path (e.g. `D:\Users\alice\.nova-guard-wsl-token` or
+/// `\\?\C:\Users\mjq\.nova-guard-wsl-token`) to its WSL2 DrvFs mount path
+/// (`/mnt/d/Users/alice/.nova-guard-wsl-token`).
 pub fn windows_path_to_wsl_mnt_path(win_path: &Path) -> String {
     let raw = win_path.to_string_lossy();
     let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw).trim();
@@ -963,14 +963,14 @@ pub fn windows_path_to_wsl_mnt_path(win_path: &Path) -> String {
     }
 }
 
-/// Renders the pure-LF `~/.local/bin/claudeguard-wsl-gate` zero-dep Python3/stdlib gate shim.
+/// Renders the pure-LF `~/.local/bin/nova-guard-wsl-gate` zero-dep Python3/stdlib gate shim.
 pub fn render_wsl_gate_shim(wsl_token_mnt_path: &str) -> String {
     let safe_path = wsl_token_mnt_path
         .trim()
         .replace(['\'', '"', '\n', '\r', '\0'], "");
     format!(
         "#!/usr/bin/env python3\n\
-# ClaudeGuard v5 WSL2 Loopback HMAC Gate Shim (auto-managed)\n\
+# NOVA Guard v5 WSL2 Loopback HMAC Gate Shim (auto-managed)\n\
 import hashlib, hmac, json, os, secrets, socket, sys, time\n\
 \n\
 TOKEN_PATH = os.environ.get('CG_WSL_TOKEN_PATH', '{safe_path}')\n\
@@ -994,7 +994,7 @@ def main():\n\
         with open(TOKEN_PATH, 'r', encoding='utf-8') as f:\n\
             tok = json.load(f)\n\
     except Exception as e:\n\
-        print(json.dumps({{'decision': 'block', 'reason': f'ClaudeGuard WSL2 token unavailable: {{e}}'}}))\n\
+        print(json.dumps({{'decision': 'block', 'reason': f'NovaGuard WSL2 token unavailable: {{e}}'}}))\n\
         return 0\n\
     fail_mode = str(tok.get('fail_mode', 'fail_closed')).strip().lower()\n\
     ts = int(time.time())\n\
@@ -1023,12 +1023,12 @@ def main():\n\
             last_err = e\n\
     if resp is None:\n\
         if fail_mode == 'fail_open_with_warn':\n\
-            sys.stderr.write(f'[ClaudeGuard WSL2 警告] 守护桥接暂不可达 ({{last_err}})，已按 FailOpenWithWarn 放行\\n')\n\
+            sys.stderr.write(f'[NovaGuard WSL2 警告] 守护桥接暂不可达 ({{last_err}})，已按 FailOpenWithWarn 放行\\n')\n\
             return 0\n\
-        print(json.dumps({{'decision': 'block', 'reason': f'ClaudeGuard WSL2 bridge unreachable: {{last_err}}'}}))\n\
+        print(json.dumps({{'decision': 'block', 'reason': f'NovaGuard WSL2 bridge unreachable: {{last_err}}'}}))\n\
         return 0\n\
     if not resp.get('allowed', False):\n\
-        print(json.dumps({{'decision': 'block', 'reason': resp.get('reason', 'Blocked by ClaudeGuard')}}))\n\
+        print(json.dumps({{'decision': 'block', 'reason': resp.get('reason', 'Blocked by NovaGuard')}}))\n\
     return 0\n\
 \n\
 if __name__ == '__main__':\n\
@@ -1066,10 +1066,10 @@ fn atomic_write_wsl_file(parent_dir: &Path, target: &Path, bytes: &[u8]) -> Resu
     Ok(())
 }
 
-/// Deploys `~/.local/bin/claudeguard-wsl-gate` (LF newlines) and safely updates `.claude/settings.json`
+/// Deploys `~/.local/bin/nova-guard-wsl-gate` (LF newlines) and safely updates `.claude/settings.json`
 /// inside an explicit Linux home directory (testable without live WSL).
 ///
-/// Uses explicit `python3 "$HOME/.local/bin/claudeguard-wsl-gate"` invocation so the hook executes
+/// Uses explicit `python3 "$HOME/.local/bin/nova-guard-wsl-gate"` invocation so the hook executes
 /// reliably over `\\wsl.localhost` Plan9 (`9p`) mounts where Windows-created files lack `+x` bits,
 /// checks reparse points, saves `.cg-bak` before modifying `settings.json`, and writes atomically
 /// via sibling temp rename so Linux symlinks on `9p` are never followed.
@@ -1077,7 +1077,7 @@ pub fn sync_wsl_distro_home(linux_home: &Path, win_token_path: &Path) -> Result<
     vault_win::ensure_no_reparse_points_chain(linux_home)?;
     let bin_dir = linux_home.join(".local").join("bin");
     vault_win::safe_create_dir_all_no_reparse(&bin_dir)?;
-    let shim_path = bin_dir.join("claudeguard-wsl-gate");
+    let shim_path = bin_dir.join("nova-guard-wsl-gate");
     vault_win::ensure_no_reparse_points_chain(&shim_path)?;
     let wsl_token_mnt = windows_path_to_wsl_mnt_path(win_token_path);
     let script = render_wsl_gate_shim(&wsl_token_mnt);
@@ -1107,7 +1107,7 @@ pub fn sync_wsl_distro_home(linux_home: &Path, win_token_path: &Path) -> Result<
         let bak_path = settings_dir.join("settings.json.cg-bak");
         let already_managed = raw_text
             .to_ascii_lowercase()
-            .contains("claudeguard-wsl-gate");
+            .contains("nova-guard-wsl-gate");
         if !bak_path.exists() || !already_managed {
             atomic_write_wsl_file(&settings_dir, &bak_path, &raw_bytes)?;
         }
@@ -1138,14 +1138,14 @@ pub fn sync_wsl_distro_home(linux_home: &Path, win_token_path: &Path) -> Result<
                     !item
                         .to_string()
                         .to_ascii_lowercase()
-                        .contains("claudeguard-wsl-gate")
+                        .contains("nova-guard-wsl-gate")
                 });
                 list.push(serde_json::json!({
                     "matcher": "",
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "python3 \"$HOME/.local/bin/claudeguard-wsl-gate\" --agent claude-code",
+                            "command": "python3 \"$HOME/.local/bin/nova-guard-wsl-gate\" --agent claude-code",
                             "timeout": 8
                         }
                     ]
@@ -1190,8 +1190,8 @@ pub fn discover_wsl_distro_names() -> Vec<String> {
     Vec::new()
 }
 
-/// Cleanly strips `claudeguard-wsl-gate` hook entries from `<linux_home>/.claude/settings.json`
-/// and deletes `~/.local/bin/claudeguard-wsl-gate` without touching user hooks or corrupt JSON.
+/// Cleanly strips `nova-guard-wsl-gate` hook entries from `<linux_home>/.claude/settings.json`
+/// and deletes `~/.local/bin/nova-guard-wsl-gate` without touching user hooks or corrupt JSON.
 pub fn unsync_wsl_distro_home(linux_home: &Path) -> Result<bool, String> {
     vault_win::ensure_no_reparse_points_chain(linux_home)?;
     let mut changed = false;
@@ -1199,7 +1199,7 @@ pub fn unsync_wsl_distro_home(linux_home: &Path) -> Result<bool, String> {
     let shim_path = linux_home
         .join(".local")
         .join("bin")
-        .join("claudeguard-wsl-gate");
+        .join("nova-guard-wsl-gate");
     if shim_path.is_file()
         && vault_win::ensure_no_reparse_points_chain(&shim_path).is_ok()
         && std::fs::remove_file(&shim_path).is_ok()
@@ -1219,7 +1219,7 @@ pub fn unsync_wsl_distro_home(linux_home: &Path) -> Result<bool, String> {
         .map_err(|e| format!("WSL2 settings.json 非有效 UTF-8：{e}"))?;
     if !raw_text
         .to_ascii_lowercase()
-        .contains("claudeguard-wsl-gate")
+        .contains("nova-guard-wsl-gate")
     {
         return Ok(changed);
     }
@@ -1239,7 +1239,7 @@ pub fn unsync_wsl_distro_home(linux_home: &Path) -> Result<bool, String> {
                 !item
                     .to_string()
                     .to_ascii_lowercase()
-                    .contains("claudeguard-wsl-gate")
+                    .contains("nova-guard-wsl-gate")
             });
             if list.len() != before {
                 changed = true;
@@ -1288,7 +1288,7 @@ pub fn unsync_all_wsl_distros() -> usize {
     cleaned
 }
 
-/// Synchronizes (or when `!enabled`, cleanly uninstalls) `~/.local/bin/claudeguard-wsl-gate`
+/// Synchronizes (or when `!enabled`, cleanly uninstalls) `~/.local/bin/nova-guard-wsl-gate`
 /// across all accessible installed WSL2 distros and returns an updated [`WslBridgeStatus`].
 pub fn sync_wsl_distros(
     enabled: bool,
@@ -1614,8 +1614,8 @@ mod tests {
         // 8) WSL distro shim deployment uses pure LF newlines, dynamic /mnt/<drive> path,
         //    python3 invocation (9p safe without chmod +x), .cg-bak backup, and error propagation.
         assert_eq!(
-            windows_path_to_wsl_mnt_path(Path::new(r"D:\Users\alice\.claudeguard-wsl-token")),
-            "/mnt/d/Users/alice/.claudeguard-wsl-token"
+            windows_path_to_wsl_mnt_path(Path::new(r"D:\Users\alice\.nova-guard-wsl-token")),
+            "/mnt/d/Users/alice/.nova-guard-wsl-token"
         );
         let fake_linux_home = dir.path().join("wsl_home");
         let wsl_claude_dir = fake_linux_home.join(".claude");
@@ -1623,26 +1623,26 @@ mod tests {
         let orig_settings = r#"{"theme":"dark","hooks":{"UserPromptSubmit":[{"matcher":"keep","hooks":[{"type":"command","command":"echo hi"}]}]}}"#;
         std::fs::write(wsl_claude_dir.join("settings.json"), orig_settings).unwrap();
 
-        let custom_win_tok = PathBuf::from(r"D:\Profiles\alice\.claudeguard-wsl-token");
+        let custom_win_tok = PathBuf::from(r"D:\Profiles\alice\.nova-guard-wsl-token");
         let shim = sync_wsl_distro_home(&fake_linux_home, &custom_win_tok).unwrap();
         let shim_content = std::fs::read_to_string(&shim).unwrap();
         assert!(!shim_content.contains('\r'), "WSL shim must use LF only");
-        assert!(shim_content.contains("/mnt/d/Profiles/alice/.claudeguard-wsl-token"));
+        assert!(shim_content.contains("/mnt/d/Profiles/alice/.nova-guard-wsl-token"));
         let wsl_settings = std::fs::read_to_string(wsl_claude_dir.join("settings.json")).unwrap();
         assert!(
             wsl_settings.contains(
-                r#"python3 \"$HOME/.local/bin/claudeguard-wsl-gate\" --agent claude-code"#
+                r#"python3 \"$HOME/.local/bin/nova-guard-wsl-gate\" --agent claude-code"#
             ),
             "WSL hook must invoke python3 explicitly for 9p mounts: {wsl_settings}"
         );
         assert!(wsl_settings.contains("echo hi"));
         assert!(wsl_claude_dir.join("settings.json.cg-bak").is_file());
 
-        // Unsync cleanly removes claudeguard-wsl-gate while keeping user hook intact!
+        // Unsync cleanly removes nova-guard-wsl-gate while keeping user hook intact!
         assert!(unsync_wsl_distro_home(&fake_linux_home).unwrap());
         assert!(!shim.exists());
         let after_unsync = std::fs::read_to_string(wsl_claude_dir.join("settings.json")).unwrap();
-        assert!(!after_unsync.contains("claudeguard-wsl-gate"));
+        assert!(!after_unsync.contains("nova-guard-wsl-gate"));
         assert!(after_unsync.contains("echo hi"));
 
         // Corrupt settings.json aborts cleanly without clobbering file.
@@ -1660,7 +1660,7 @@ mod tests {
         bridge.shutdown();
         assert!(
             !tok_disk.exists(),
-            "clean WslBridgeServer::shutdown must remove stale .claudeguard-wsl-token"
+            "clean WslBridgeServer::shutdown must remove stale .nova-guard-wsl-token"
         );
         coord.shutdown();
     }

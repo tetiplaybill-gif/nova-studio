@@ -67,7 +67,7 @@ pub struct LaunchDecision {
     pub requires_recheck: bool,
 }
 
-/// Complete deterministic state of the ClaudeGuard engine.
+/// Complete deterministic state of the NovaGuard engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineState {
     pub version: String,
@@ -492,7 +492,7 @@ pub enum EffectCommand {
     ReadyToExit,
 }
 
-/// Pure deterministic state machine orchestrating all ClaudeGuard invariants.
+/// Pure deterministic state machine orchestrating all NovaGuard invariants.
 pub struct GuardEngine;
 
 impl GuardEngine {
@@ -1718,7 +1718,7 @@ fn handle_round_completed(
                 log_both(state, now_secs, LogLevel::Warn, "probe", &msg, cmds);
                 cmds.push(EffectCommand::Notify {
                     class: "warning".into(),
-                    title: "ClaudeGuard 检查未通过".into(),
+                    title: "NovaGuard 检查未通过".into(),
                     body: msg,
                 });
             }
@@ -1749,7 +1749,7 @@ fn handle_round_completed(
                 log_both(state, now_secs, LogLevel::Warn, "access", msg, cmds);
                 cmds.push(EffectCommand::Notify {
                     class: "warning".into(),
-                    title: "ClaudeGuard 检查未通过".into(),
+                    title: "NovaGuard 检查未通过".into(),
                     body: msg.into(),
                 });
             }
@@ -1847,7 +1847,7 @@ fn handle_round_completed(
                         log_both(state, now_secs, LogLevel::Warn, "probe", &msg, cmds);
                         cmds.push(EffectCommand::Notify {
                             class: "warning".into(),
-                            title: "ClaudeGuard 出口预警（仅监测）".into(),
+                            title: "NovaGuard 出口预警（仅监测）".into(),
                             body: msg,
                         });
                     }
@@ -1878,7 +1878,7 @@ fn handle_round_completed(
                         log_both(state, now_secs, LogLevel::Warn, "probe", &msg, cmds);
                         cmds.push(EffectCommand::Notify {
                             class: "warning".into(),
-                            title: "ClaudeGuard 出口波动（IP 未变，未熔断）".into(),
+                            title: "NovaGuard 出口波动（IP 未变，未熔断）".into(),
                             body: msg,
                         });
                     }
@@ -2050,7 +2050,7 @@ fn handle_target_rechecked(
         log_both(state, now_secs, LogLevel::Warn, "probe", &msg, cmds);
         cmds.push(EffectCommand::Notify {
             class: "warning".into(),
-            title: "ClaudeGuard 检查未通过".into(),
+            title: "NovaGuard 检查未通过".into(),
             body: msg,
         });
     }
@@ -2072,7 +2072,7 @@ fn handle_target_rechecked(
                 log_both(state, now_secs, LogLevel::Warn, "access", msg, cmds);
                 cmds.push(EffectCommand::Notify {
                     class: "warning".into(),
-                    title: "ClaudeGuard 检查未通过".into(),
+                    title: "NovaGuard 检查未通过".into(),
                     body: msg.into(),
                 });
             }
@@ -2187,7 +2187,7 @@ fn handle_target_rechecked(
                     log_both(state, now_secs, LogLevel::Warn, "probe", &msg, cmds);
                     cmds.push(EffectCommand::Notify {
                         class: "warning".into(),
-                        title: "ClaudeGuard 出口波动（IP 未变，未熔断）".into(),
+                        title: "NovaGuard 出口波动（IP 未变，未熔断）".into(),
                         body: msg,
                     });
                 }
@@ -2364,7 +2364,7 @@ fn handle_isolation_completed(
         );
         cmds.push(EffectCommand::Notify {
             class: "trip".into(),
-            title: "ClaudeGuard 已熔断".into(),
+            title: "NovaGuard 已熔断".into(),
             body: format!("{reason}，已隔离相关应用；确认出口正常后可恢复。"),
         });
     } else {
@@ -2732,7 +2732,7 @@ fn handle_flow_a_app_release_completed(
         );
         cmds.push(EffectCommand::Notify {
             class: "recover".into(),
-            title: "ClaudeGuard 已安全恢复".into(),
+            title: "NovaGuard 已安全恢复".into(),
             body: "出口检查通过，已解除应用级隔离。".into(),
         });
     } else {
@@ -3524,7 +3524,7 @@ fn handle_updates_checked(
         );
         cmds.push(EffectCommand::Notify {
             class: "self_update".into(),
-            title: "ClaudeGuard 发现新版本".into(),
+            title: "NovaGuard 发现新版本".into(),
             body: summary.claudeguard.note.clone(),
         });
     }
@@ -5217,7 +5217,7 @@ mod tests {
         summary1.antigravity_proxy.note = "antigravity-proxy 2.6.0 -> 2.6.3".into();
         summary1.claudeguard.phase = UpdateCheckPhase::UpdateAvailable;
         summary1.claudeguard.latest_version = Some("4.1.0".into());
-        summary1.claudeguard.note = "ClaudeGuard 4.0.0 -> 4.1.0".into();
+        summary1.claudeguard.note = "NovaGuard 4.0.0 -> 4.1.0".into();
         summary1.claude_msix_version = Some("1.2.3.0".into());
         summary1.codex_msix_version = Some("26.501.0.0".into());
 
@@ -5238,7 +5238,7 @@ mod tests {
         assert!(st1.logs.iter().any(|l| {
             l.level == LogLevel::Info
                 && l.category == "update"
-                && l.message == "ClaudeGuard 4.0.0 -> 4.1.0"
+                && l.message == "NovaGuard 4.0.0 -> 4.1.0"
         }));
         assert!(cmds1.iter().any(|c| matches!(
             c,
@@ -5251,8 +5251,8 @@ mod tests {
             c,
             EffectCommand::Notify { class, title, body }
                 if class == "self_update"
-                    && title == "ClaudeGuard 发现新版本"
-                    && body == "ClaudeGuard 4.0.0 -> 4.1.0"
+                    && title == "NovaGuard 发现新版本"
+                    && body == "NovaGuard 4.0.0 -> 4.1.0"
         )));
 
         // Re-checking with identical latest_version must not re-notify or duplicate logs.

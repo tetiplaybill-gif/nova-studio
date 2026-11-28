@@ -260,7 +260,7 @@ pub fn render_environment_page(
                     .border_1()
                     .border_color(rgb(p.card_border))
                     .text_size(px(10.5))
-                    .font_family("Cascadia Mono")
+                    .font_family(crate::theme::MONO_FONT)
                     .text_color(rgb(if on { p.badge_pass.text } else { p.text_muted }))
                     .child(format!("{} {label}", if on { "●" } else { "○" }))
             };
@@ -3248,8 +3248,8 @@ mod tests {
             "C:/users/***/tools"
         );
         assert_eq!(
-            mask_windows_user_path(r"C:\Program Files\ClaudeGuard"),
-            r"C:\Program Files\ClaudeGuard"
+            mask_windows_user_path(r"C:\Program Files\NovaGuard"),
+            r"C:\Program Files\NovaGuard"
         );
     }
 }

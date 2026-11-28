@@ -1,6 +1,6 @@
-//! `claudeguard-daemon.exe` binary entrypoint.
+//! `nova-guard-daemon.exe` binary entrypoint.
 //!
-//! - Default (no mode flag): enters Win32 `StartServiceCtrlDispatcherW` as `ClaudeGuardService`.
+//! - Default (no mode flag): enters Win32 `StartServiceCtrlDispatcherW` as `NovaGuardService`.
 //! - `--console`: runs in foreground console mode for development and integration testing.
 //! - `--install-service` / `--uninstall-service` / `--service-status`: SCM management helpers.
 
@@ -24,16 +24,16 @@ enum DaemonMode {
 }
 
 const HELP_TEXT: &str = "\
-ClaudeGuard v4 Daemon (claudeguard-daemon)
+NovaGuard v4 Daemon (nova-guard-daemon)
 
 USAGE:
-    claudeguard-daemon [MODE] [OPTIONS]
+    nova-guard-daemon [MODE] [OPTIONS]
 
 MODES:
-    (default)              Run as Windows Service ClaudeGuardService via SCM
+    (default)              Run as Windows Service NovaGuardService via SCM
     --console              Run in foreground console mode
-    --install-service      Register ClaudeGuardService (LocalSystem, auto-start)
-    --uninstall-service    Stop and remove ClaudeGuardService
+    --install-service      Register NovaGuardService (LocalSystem, auto-start)
+    --uninstall-service    Stop and remove NovaGuardService
     --service-status       Query SCM service state (JSON)
     --version              Print version
     --help, -h             Print this help
@@ -120,7 +120,7 @@ fn main() {
 
     let code = match mode {
         DaemonMode::Version => {
-            println!("claudeguard-daemon {DAEMON_VERSION}");
+            println!("nova-guard-daemon {DAEMON_VERSION}");
             0
         }
         DaemonMode::Help => {

@@ -1,3 +1,9 @@
+# NOVA Guard
+
+Windows 网络守护桌面客户端，基于 ClaudeGuard v5.0.0 原生 GPUI。[NOVA 构建说明](NOVA.md) · [开源声明](NOTICE)
+
+---
+
 <p align="center">
   <img src="assets/icon.png" alt="ClaudeGuard Logo" width="128" height="128" />
 </p>

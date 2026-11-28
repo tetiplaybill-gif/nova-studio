@@ -1239,7 +1239,7 @@ pub fn render_vaults_page(
                                 )
                                 .child({
                                     let ctrl_dir = ctrl.clone();
-                                    let vdir = format!(r"%LOCALAPPDATA%\ClaudeGuard\Vaults\{}", v.id);
+                                    let vdir = format!(r"%LOCALAPPDATA%\NovaGuard\Vaults\{}", v.id);
                                     action_button(
                                         gpui::ElementId::Name(
                                             format!("vault-open-dir-{}", v.id).into(),

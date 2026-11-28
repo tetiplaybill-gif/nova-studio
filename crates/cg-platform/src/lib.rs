@@ -1,4 +1,4 @@
-//! `cg-platform`: ClaudeGuard v4 native OS/platform abstraction and Windows driver.
+//! `cg-platform`: NOVA Guard v5 native OS/platform abstraction and Windows driver.
 //!
 //! Zero `powershell.exe`, `netsh.exe`, or `net.exe` on guard paths:
 //! - `firewall_com`: Native Windows Firewall COM (`INetFwPolicy2` / `INetFwRules` / `INetFwRule`)
@@ -167,7 +167,7 @@ impl WindowsPlatformDriver {
             .sync_leak_shield_wfp(app_paths, block_quic, block_dns_doh, block_ipv6)
     }
 
-    /// Idempotently purge any persistent / boot-time ClaudeGuard WFP filters.
+    /// Idempotently purge any persistent / boot-time NovaGuard WFP filters.
     pub fn clear_persistent_boot_guard(&self) -> PlatformResult<RemoveReport> {
         self.firewall.clear_persistent_boot_guard()
     }
@@ -177,7 +177,7 @@ impl WindowsPlatformDriver {
         self.firewall.inspect_leak_shield()
     }
 
-    /// Idempotently purge ALL ClaudeGuard firewall state (WFP dynamic rules/posture/shield,
+    /// Idempotently purge ALL NovaGuard firewall state (WFP dynamic rules/posture/shield,
     /// persistent boot-time filters, and COM firewall/shield rules).
     pub fn clear_all_claudeguard_state(&self) -> Result<usize, String> {
         self.firewall.clear_all_claudeguard_state()

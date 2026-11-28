@@ -413,7 +413,7 @@ fn demo_updates(now: u64, scenario: DemoScenario) -> UpdateSummary {
     let pkg_ver = env!("CARGO_PKG_VERSION");
     let claudeguard = ComponentUpdateStatus {
         id: "claudeguard".into(),
-        name: "ClaudeGuard 主程序".into(),
+        name: "ClaudeGuard 上游版本".into(),
         repo: "daha1216/ClaudeGuard".into(),
         phase: UpdateCheckPhase::UpToDate,
         installed_version: Some(pkg_ver.into()),
@@ -423,7 +423,7 @@ fn demo_updates(now: u64, scenario: DemoScenario) -> UpdateSummary {
         )),
         asset_url: None,
         checked_at: Some(now.saturating_sub(18)),
-        note: format!("当前 v{pkg_ver} 已是最新正式版本（官方签名校验已启用）"),
+        note: format!("演示记录：上游版本 v{pkg_ver}"),
     };
     let antigravity_proxy = match scenario {
         DemoScenario::Trip => ComponentUpdateStatus {
@@ -731,7 +731,7 @@ pub fn demo_cleanroom_backups(now: u64) -> Vec<CleanRoomBackupMeta> {
         CleanRoomBackupMeta {
             backup_id: "cgbak-20261126-2110".into(),
             created_at: now.saturating_sub(86_400),
-            file_path: r"%LOCALAPPDATA%\ClaudeGuard\backups\cgbak-20261126-2110.cgbak".into(),
+            file_path: r"%LOCALAPPDATA%\NovaGuard\backups\cgbak-20261126-2110.cgbak".into(),
             archive_bytes: 214_528,
             item_count: 6,
             sha256_hex: "9f3b8c2a11d4e7054f90aa21cc0178d5a9e33b102f8c74a1".into(),
@@ -740,7 +740,7 @@ pub fn demo_cleanroom_backups(now: u64) -> Vec<CleanRoomBackupMeta> {
         CleanRoomBackupMeta {
             backup_id: "cgbak-20261120-0945".into(),
             created_at: now.saturating_sub(86_400 * 6),
-            file_path: r"%LOCALAPPDATA%\ClaudeGuard\backups\cgbak-20261120-0945.cgbak".into(),
+            file_path: r"%LOCALAPPDATA%\NovaGuard\backups\cgbak-20261120-0945.cgbak".into(),
             archive_bytes: 142_336,
             item_count: 4,
             sha256_hex: "4a12e8b07f6690c21b33e905a170cd82ee4119fa6d0b3412".into(),
@@ -1164,7 +1164,7 @@ fn demo_vault_statuses(now: u64, scenario: DemoScenario) -> Vec<VaultRuntimeStat
             last_active_at: Some(now.saturating_sub(180)),
             last_ip_masked: Some("198.51.*.*".into()),
             last_country: Some("US".into()),
-            vault_dir: r"%LOCALAPPDATA%\ClaudeGuard\vaults\work-claude-max".into(),
+            vault_dir: r"%LOCALAPPDATA%\NovaGuard\vaults\work-claude-max".into(),
             summary: if tripped {
                 "当前出口 HK 与契约 (US / AS7922) 不符，已阻断启动".into()
             } else {
@@ -1187,7 +1187,7 @@ fn demo_vault_statuses(now: u64, scenario: DemoScenario) -> Vec<VaultRuntimeStat
             last_active_at: Some(now.saturating_sub(3_400)),
             last_ip_masked: Some("198.51.*.*".into()),
             last_country: Some("JP".into()),
-            vault_dir: r"%LOCALAPPDATA%\ClaudeGuard\vaults\personal-jp-lab".into(),
+            vault_dir: r"%LOCALAPPDATA%\NovaGuard\vaults\personal-jp-lab".into(),
             summary: if tripped {
                 "换 IP 防瞬移冷却倒计时中（08:35）".into()
             } else {
