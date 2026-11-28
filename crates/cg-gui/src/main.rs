@@ -4,18 +4,6 @@ use cg_gui::app::{USAGE, parse_args, run};
 
 fn main() {
     let argv = std::env::args().skip(1);
-    // Named pipes and the WFP service are Windows facilities. The macOS build is a UI preview.
-    #[cfg(target_os = "macos")]
-    let argv = {
-        let mut argv: Vec<_> = argv.collect();
-        if !argv
-            .iter()
-            .any(|arg| matches!(arg.as_str(), "--pipe" | "--guardian-pipe" | "--demo"))
-        {
-            argv.extend(["--demo".to_owned(), "pass".to_owned()]);
-        }
-        argv.into_iter()
-    };
     let args = match parse_args(argv) {
         Ok(args) => args,
         Err(msg) if msg == USAGE => {

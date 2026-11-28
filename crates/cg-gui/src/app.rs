@@ -225,6 +225,8 @@ pub enum PluginCategory {
 /// Command-line startup options for `nova-guard-gui.exe`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchArgs {
+    #[cfg(target_os = "macos")]
+    pub local_network: bool,
     pub start_in_tray: bool,
     pub start_hud: bool,
     pub initial_nav: NavSection,
@@ -237,6 +239,8 @@ pub struct LaunchArgs {
 impl Default for LaunchArgs {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            local_network: true,
             start_in_tray: false,
             start_hud: false,
             initial_nav: NavSection::Overview,
@@ -268,6 +272,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<LaunchArgs, 
         && !env_pipe.trim().is_empty()
     {
         out.endpoint = TransportEndpoint::Pipe(env_pipe);
+        #[cfg(target_os = "macos")]
+        {
+            out.local_network = false;
+        }
     }
 
     while let Some(arg) = args.next() {
@@ -316,12 +324,20 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<LaunchArgs, 
                     format!("未知 --demo 场景：{next}（支持 pass|trip|disarmed|wizard）\n{USAGE}")
                 })?;
                 out.endpoint = TransportEndpoint::Demo(scenario);
+                #[cfg(target_os = "macos")]
+                {
+                    out.local_network = false;
+                }
             }
             "--pipe" | "--guardian-pipe" => {
                 let val = args
                     .next()
                     .ok_or_else(|| format!("{arg} 缺少管道端点名\n{USAGE}"))?;
                 out.endpoint = TransportEndpoint::Pipe(val);
+                #[cfg(target_os = "macos")]
+                {
+                    out.local_network = false;
+                }
             }
             unknown => return Err(format!("未知参数：{unknown}\n{USAGE}")),
         }
@@ -361,6 +377,8 @@ pub struct InputHandles {
 
 /// Central controller entity managing daemon IPC, drafts, theme, tray, and dual windows.
 pub struct AppController {
+    #[cfg(target_os = "macos")]
+    pub mac_network: Option<crate::mac_network::NetworkState>,
     pub client: DaemonClient,
     pub snapshot: Option<Arc<GuardSnapshot>>,
     pub snapshot_seq: u64,
@@ -824,6 +842,8 @@ impl AppController {
         };
 
         let mut ctrl = Self {
+            #[cfg(target_os = "macos")]
+            mac_network: args.local_network.then(Default::default),
             client,
             snapshot: None,
             snapshot_seq: 0,
@@ -916,6 +936,11 @@ impl AppController {
         }
 
         // Start non-blocking background polling loop.
+        #[cfg(target_os = "macos")]
+        if ctrl.mac_network.is_some() {
+            crate::mac_network::start_monitoring(&mut ctrl, cx);
+            return ctrl;
+        }
         ctrl.start_polling_loop(cx);
         ctrl
     }
@@ -4150,6 +4175,11 @@ impl ConsoleWindowView {
             return;
         }
         self.ctrl.update(cx, |c, cx| {
+            #[cfg(target_os = "macos")]
+            if c.mac_network.is_some() {
+                crate::mac_network::refresh(c, cx);
+                return;
+            }
             if !c.connected {
                 c.send_request(PipeRequest::GetSnapshot, Some("已重新连接守护服务"), cx);
                 return;
@@ -4401,6 +4431,10 @@ impl Render for ConsoleWindowView {
         let notify_subtab_dx = self.notify_subtab.page_rail_dx(34.0);
 
         let page_content = match nav {
+            #[cfg(target_os = "macos")]
+            section if ctrl_entity.read(cx).mac_network.is_some() => {
+                crate::mac_network::render_page(ctrl_entity.clone(), section, p, cx)
+            }
             NavSection::Overview => {
                 views::overview::render_overview(ctrl_entity.clone(), &proj, page_choreo, p, cx)
             }
@@ -4803,6 +4837,10 @@ fn render_ceramic_header(
     cx: &mut Context<ConsoleHeaderView>,
 ) -> gpui::Div {
     let ctrl_r = ctrl.read(cx);
+    #[cfg(target_os = "macos")]
+    if ctrl_r.mac_network.is_some() {
+        return crate::mac_network::header(p);
+    }
     let current_preset = ctrl_r
         .snapshot
         .as_ref()

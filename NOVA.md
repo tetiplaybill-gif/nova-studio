@@ -14,14 +14,16 @@
 
 `scripts/test-windows-package.ps1` 在干净的 Windows 构建机上验收实际安装、服务启动、IPC 和卸载。测试预先写入撤防标志；真实网络切换与 WFP 拦截需要 Windows 测试机验收。
 
-## Apple 芯片 Mac 界面预览
+## Apple 芯片 Mac 网络检测与界面预览
 
 ```sh
 bash scripts/package-macos-preview.sh
 open 'target/preview/NOVA Guard 预览.app'
 ```
 
-双击后进入上游的演示模式，可切换页面和主题。窗口内「界面演示」表示各页面使用演示数据。Windows 服务、系统托盘和 WFP 网络防护在 Windows 上执行。Mac 预览包使用本机临时签名。
+双击后「总览」自动显示本机活跃 Wi-Fi 或以太网接口的 IP，并通过 macOS 系统 HTTPS 客户端访问 Cloudflare 的 trace 接口，显示本次请求的公网出口 IP 和地区。无需设置代理端口、密钥或管理员权限。总览每分钟刷新，也可点击「重新检测」或「隐藏地址」。公网请求失败时仍可查看局域网地址。
+
+「打开 Windows 界面演示」会打开单独的演示窗口，供查看上游各页面和主题。演示窗口有「界面演示」标识。Windows 服务、托盘和 WFP 网络防护由 Windows 安装版提供。Mac 包使用本机临时签名。
 
 ## 验证
 

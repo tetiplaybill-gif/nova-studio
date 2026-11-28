@@ -3,6 +3,8 @@ pub mod assets;
 pub mod demo;
 pub mod health_card;
 pub mod ipc;
+#[cfg(target_os = "macos")]
+pub mod mac_network;
 pub mod motion;
 pub mod protocol;
 pub mod state;
