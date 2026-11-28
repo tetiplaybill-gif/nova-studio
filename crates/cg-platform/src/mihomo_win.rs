@@ -693,14 +693,13 @@ pub(crate) fn send_named_pipe_http_request(
     use std::io::{Read, Write};
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{FromRawHandle, RawHandle};
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows::core::{HRESULT, PCWSTR};
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, INVALID_HANDLE_VALUE};
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING,
-        SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT,
+        CreateFileW, FILE_READ_DATA, FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING,
+        SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT, SYNCHRONIZE,
     };
 
-    const HRESULT_PIPE_BUSY: i32 = 0x8007_00E7u32 as i32;
     const ERROR_BROKEN_PIPE_RAW: i32 = 109;
 
     let safe_pipe = normalize_windows_named_pipe(pipe_path)
@@ -710,12 +709,12 @@ pub(crate) fn send_named_pipe_http_request(
         .chain(Some(0))
         .collect();
 
-    let mut handle_opt = None;
-    for attempt in 0..4 {
+    let deadline = std::time::Instant::now() + Duration::from_millis(200);
+    let handle = loop {
         match unsafe {
             CreateFileW(
                 PCWSTR(wide.as_ptr()),
-                FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
+                (FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE).0,
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,
@@ -723,13 +722,22 @@ pub(crate) fn send_named_pipe_http_request(
                 None,
             )
         } {
-            Ok(h) if h != INVALID_HANDLE_VALUE && !h.0.is_null() => {
-                handle_opt = Some(h);
-                break;
+            Ok(h) if h != INVALID_HANDLE_VALUE && !h.0.is_null() => break h,
+            Ok(_) => {
+                return Err(format!("命名管道句柄无效：{safe_pipe}"));
             }
-            Ok(_) => break,
-            Err(e) if e.code().0 == HRESULT_PIPE_BUSY && attempt < 3 => {
-                std::thread::sleep(Duration::from_millis(25));
+            Err(e)
+                if (e.code() == HRESULT::from_win32(ERROR_PIPE_BUSY.0)
+                    || e.code() == HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0))
+                    && std::time::Instant::now() < deadline =>
+            {
+                // A single-instance controller can briefly have no listener between requests.
+                // Only opening is retried; a request already sent is never replayed.
+                std::thread::sleep(
+                    deadline
+                        .saturating_duration_since(std::time::Instant::now())
+                        .min(Duration::from_millis(20)),
+                );
             }
             Err(e) => {
                 return Err(format!(
@@ -737,10 +745,7 @@ pub(crate) fn send_named_pipe_http_request(
                 ));
             }
         }
-    }
-    let handle = handle_opt.ok_or_else(|| {
-        format!("命名管道控制接口忙或不可用（external-controller-pipe: {safe_pipe}）")
-    })?;
+    };
     let mut pipe_file = unsafe { std::fs::File::from_raw_handle(handle.0 as RawHandle) };
 
     let body_bytes = json_body.map(str::as_bytes).unwrap_or(&[]);
@@ -1618,12 +1623,16 @@ secret: "my-local-secret"
                 .as_nanos()
         );
         let pipe_name_srv = pipe_name.clone();
+        let (ready, first_listener) = std::sync::mpsc::sync_channel(1);
         let srv = std::thread::spawn(move || {
             let wide: Vec<u16> = std::ffi::OsStr::new(&pipe_name_srv)
                 .encode_wide()
                 .chain(std::iter::once(0))
                 .collect();
             for step in 0..4 {
+                if step > 0 {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
                 let h = unsafe {
                     CreateNamedPipeW(
                         wide.as_ptr(),
@@ -1637,6 +1646,9 @@ secret: "my-local-secret"
                     )
                 };
                 assert!(h != -1 && h != 0, "CreateNamedPipeW failed");
+                if step == 0 {
+                    ready.send(()).unwrap();
+                }
                 let connected = unsafe { ConnectNamedPipe(h, core::ptr::null_mut()) };
                 let last_err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
                 // ERROR_PIPE_CONNECTED == 535
@@ -1675,7 +1687,9 @@ secret: "my-local-secret"
             }
         });
 
-        std::thread::sleep(Duration::from_millis(25));
+        first_listener
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first controller listener");
         let st =
             inspect_mihomo_on_pipes(std::slice::from_ref(&pipe_name), &[]).expect("pipe inspect");
         assert!(st.available, "pipe inspect failed: {}", st.note);

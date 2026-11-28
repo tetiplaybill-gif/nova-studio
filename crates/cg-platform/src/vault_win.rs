@@ -588,7 +588,7 @@ fn infer_user_home_from_vaults_root(vaults_root: &Path) -> Option<PathBuf> {
     let cg = vaults_root.parent()?;
     if !cg
         .file_name()
-        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("claudeguard"))
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("NovaGuard"))
     {
         return None;
     }

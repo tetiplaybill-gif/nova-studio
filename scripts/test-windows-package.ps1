@@ -23,10 +23,15 @@ try {
         if ($info.ProductName -ne 'NOVA Guard') { throw "Incorrect product resource in $name.exe" }
     }
     $cli = Join-Path $app 'nova-guard-cli.exe'
-    $status = & $cli --status | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or -not $status.daemon_online -or $status.pipe -ne '\\.\pipe\NovaGuardV5') {
-        throw 'The installed CLI could not read the installed service over the NOVA pipe.'
-    }
+    $timeout = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $output = & $cli --status
+        $status = $output | ConvertFrom-Json
+        if ($LASTEXITCODE -eq 0 -and $status.daemon_online) { break }
+        if ($timeout.Elapsed.TotalSeconds -ge 25) { throw 'The installed service never answered the CLI.' }
+        Start-Sleep -Milliseconds 200
+    } while ($true)
+    if ($status.pipe -ne '\\.\pipe\NovaGuardV5') { throw 'The CLI connected to an unexpected pipe.' }
     if ($status.disarmed -ne 'Package acceptance') { throw 'The service did not retain the disarmed state.' }
     foreach ($notice in @('LICENSE', 'Apache-2.0.txt', 'NOTICE')) {
         if (-not (Test-Path (Join-Path $app "licenses\$notice"))) { throw "Missing $notice" }

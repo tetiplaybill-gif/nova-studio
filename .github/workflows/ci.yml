@@ -27,6 +27,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           workspaces: |
             . -> target-ws
             crates/cg-gui -> ../../target-gui
@@ -37,19 +38,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo fmt --manifest-path crates/cg-gui/Cargo.toml --check
       - name: Build native release, portable archive and installer
+        id: build
         shell: pwsh
         run: ./make-release.ps1
+      - name: Test installed service and uninstall on clean runner
+        shell: pwsh
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.0-setup.exe'
       - name: Test service, CLI and platform layer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: cargo test --release --locked --workspace --target-dir target-ws
       - name: Test GUI and live daemon communication
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         env:
           CG_DAEMON_BIN: ${{ github.workspace }}\target-ws\release\nova-guard-daemon.exe
         run: cargo test --release --locked --manifest-path crates/cg-gui/Cargo.toml --target-dir target-gui
-      - name: Test installed service and uninstall on clean runner
-        shell: pwsh
-        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.0-setup.exe'
       - name: Retain verified packages
         uses: actions/upload-artifact@v4
         with:
