@@ -56,6 +56,10 @@ cargo test --offline --locked -p cg-platform --lib -- cleanroom macos_antigravit
 cargo test --offline --locked -p cg-daemon --lib -- daemon_log_round_trips mac_terminal_hook:: mac_system:: mac_service:: >>"$LOG" 2>&1 || fail "daemon tests"
 cargo test --offline --locked -p cg-core >>"$LOG" 2>&1 || fail "core tests"
 cargo test --offline --locked --manifest-path crates/cg-gui/Cargo.toml --features gpui_platform/runtime_shaders --lib >>"$LOG" 2>&1 || fail "gui tests"
+step "4 windows cross-check (compile only)"
+MINGW="$HERE/../toolchain/llvm-mingw-20260908-ucrt-macos-universal/bin"
+CC_x86_64_pc_windows_gnullvm="$MINGW/x86_64-w64-mingw32-clang" AR_x86_64_pc_windows_gnullvm="$MINGW/llvm-ar" \
+  cargo check --offline --manifest-path crates/cg-gui/Cargo.toml --target x86_64-pc-windows-gnullvm --lib >>"$LOG" 2>&1 || fail "windows check"
 grep -E "^test result" "$LOG" >>"$STATUS"
 echo "PASS $(date '+%F %T')" >>"$STATUS"
 echo; echo "完成。告诉 Claude「好了」。"; echo "Done — you can close this window."

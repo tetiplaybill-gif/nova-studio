@@ -101,3 +101,11 @@
 - 用户叫停试用并要求移除本次安装内容，继续使用旧版的守护方式。两项断流验收取消，没有注入实际故障，没有更改 365VPN、系统代理或 NOVA 白名单。
 - 使用 Finder 卸载本次安装的试用应用，并只从废纸篓删除该应用。系统级支持目录也已移除。试用 DMG 已弹出并删除，新增的用户配置、缓存及隔离测试文件已删除，用户会话中试用版启动项已注销。
 - `systemextensionsctl list` 确认试用扩展已停止，状态为 `terminated waiting to uninstall on reboot`。过滤扩展已无 enabled/active 标志。重启由用户安排，下次正常重启才会清除系统扩展条目。 试用应用文件与安装数据均已移除；最后一次检查仍有一个系统侧残留辅助进程，随重启结束。
+
+### 账户登录门禁与 AI 用量卡片（Claude，2026-11-29）
+
+- **登录门禁**（`crates/cg-gui/src/account.rs`、`account_ui.rs`）：控制台在登录 NOVA 账户且账户有有效住宅 IP 前全屏锁定；后台守护不受影响。登录走浏览器配对（PKCE），应用不接触密码。令牌：Mac 存登录钥匙串（`security -i` 经 stdin 写入，服务名 `cc.cdkai.nova.guard.account`），Windows 用当前用户 DPAPI（`%APPDATA%\NovaGuard\Account\device.bin`）。缓存 `account.json` 允许 72 小时离线宽限，每 15 分钟复核。购买的住宅 IP 自动**加入**每个目标白名单（只加不删，避免误熔断）。更新页顶部有「NOVA 账户」卡片（刷新、续费、退出）。`NOVA_ACCOUNT_URL=http://127.0.0.1:8000` 可指向本地网站测试。
+- **网站**（`untitled folder 2`）：迁移 `2026_11_29_000047_create_nova_guard_devices`；`NovaGuardLoginController`；接口 `POST /api/nova-guard/{start,token,logout}`、`GET /api/nova-guard/me`、`/api/platform/nova-guard/{decide,devices,devices/{id}/revoke}`；页面 `/guard/authorize`（`NovaGuardAuthorize.vue`）。每账户 2 台设备；改密码后设备自动失效。`NovaGuardLoginTest` 4 项通过，Ori/PageMeta 回归通过，前端构建通过。**尚未部署**。
+- **AI 用量卡片**（`usage.rs`、`usage_ui.rs`）：按 CodexBar（MIT，`NOTICE` 已附许可）的卡片设计、窗口、措辞和价格表用 Rust 重写，Mac/Windows 同一实现，界面无上游品牌。Claude：`/api/oauth/usage`（会话、每周、Sonnet/Opus、额外用量），凭据读 `~/.claude/.credentials.json`，Mac 钥匙串需用户点按钮授权一次。Codex：`wham/usage`（会话、每周、额度），凭据读 `~/.codex/auth.json`。请求**只走守护已核验的代理/TUN**，守护异常时暂停读取。费用由本地 JSONL 日志估算（今日、近 30 天）。每 5 分钟刷新，可切换「剩余/已使用」。
+- Mac 编译与账户测试通过；Linux 上 GUI 全部 77 项测试与 clippy 通过；Windows 交叉检查在加入用量卡片前通过（`Claude-构建.command` 第 4 步会再检一次）。同时修复了此前 Mac 改动导致的 Windows 编译错误（`breaker.rs` 的 `local_launch_hold`）。
+- 待办：运行 `Claude-构建.command` 打新包；部署网站后实测登录→授权→解锁全流程与真实额度；Windows 真机验收。
