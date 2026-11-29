@@ -188,7 +188,7 @@ pub fn merge_whitelists(
 
 // ---------------------------------------------------------------- HTTP
 
-fn curl_quote(s: &str) -> String {
+pub(crate) fn curl_quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for ch in s.chars() {
@@ -203,7 +203,7 @@ fn curl_quote(s: &str) -> String {
     out
 }
 
-fn curl_program() -> &'static str {
+pub(crate) fn curl_program() -> &'static str {
     if cfg!(windows) { "curl.exe" } else { "/usr/bin/curl" }
 }
 
@@ -357,7 +357,7 @@ fn state_dir() -> Option<PathBuf> {
     { std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".nova-guard/account")) }
 }
 
-fn private_dir() -> Option<PathBuf> {
+pub(crate) fn private_dir() -> Option<PathBuf> {
     let dir = state_dir()?;
     std::fs::create_dir_all(&dir).ok()?;
     #[cfg(unix)]

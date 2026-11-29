@@ -2167,11 +2167,8 @@ pub fn render_overview(
         None
     };
 
-    #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
-    let usage_card = (!is_demo && snap.as_ref().is_some_and(|s| s.platform == "macos"))
-        .then(|| render_codex_usage(ctrl.clone(), p, cx));
-    #[cfg(not(all(target_os = "macos", feature = "local-codex-usage")))]
-    let usage_card: Option<Div> = None;
+    // Claude + Codex usage cards, identical on macOS and Windows.
+    let usage_card = (!is_demo).then(|| crate::usage_ui::render_usage_section(ctrl.clone(), p, cx));
 
     div()
         .flex()
@@ -2181,7 +2178,6 @@ pub fn render_overview(
         .min_w(px(0.))
         .gap(px(11.))
         .when_some(inline_remediation_banner, |col, banner| col.child(banner))
-        .when_some(usage_card, |col, card| col.child(card))
         .child(
             div()
                 .flex()
@@ -2204,6 +2200,7 @@ pub fn render_overview(
                 .child(egress_slot)
                 .child(shield_slot),
         )
+        .when_some(usage_card, |col, card| col.child(card))
 }
 
 

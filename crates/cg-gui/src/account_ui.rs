@@ -18,6 +18,8 @@ pub struct AccountGate {
     pub(crate) token: Option<String>,
     /// Bumped to cancel an in-flight pairing poll or recheck loop.
     pub(crate) generation: u64,
+    /// Whitelist sync is attempted once per check, so a rejected save never loops.
+    whitelist_synced_gen: Option<u64>,
 }
 
 impl AccountGate {
@@ -29,6 +31,7 @@ impl AccountGate {
             busy: false,
             token: None,
             generation: 0,
+            whitelist_synced_gen: None,
         }
     }
     pub fn email(&self) -> Option<&str> {
@@ -104,6 +107,7 @@ impl AppController {
                 }
                 c.account.phase = phase;
                 c.sync_account_whitelist(cx);
+                c.usage_ensure_started(cx);
                 cx.notify();
                 c.account.token.as_ref().map(|_| match &outcome {
                     CheckOutcome::Ok(me) => me.recheck(),
@@ -249,7 +253,11 @@ impl AppController {
     }
 
     fn apply_account_ips(&mut self, active: Vec<String>, previous: Vec<String>, cx: &mut Context<Self>) {
+        if self.account.whitelist_synced_gen == Some(self.account.generation) {
+            return;
+        }
         let Some(base) = self.base_config_for_patch() else { return };
+        self.account.whitelist_synced_gen = Some(self.account.generation);
         let mut probe = base.targets.clone();
         if !account::merge_whitelists(&mut probe, &active, &previous) {
             if let Some(c) = self.account.cache.as_mut()

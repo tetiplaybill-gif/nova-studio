@@ -11,6 +11,8 @@ pub mod motion;
 pub mod protocol;
 pub mod state;
 pub mod theme;
+pub mod usage;
+pub mod usage_ui;
 pub mod tray_win;
 pub mod views;
 pub mod widgets;

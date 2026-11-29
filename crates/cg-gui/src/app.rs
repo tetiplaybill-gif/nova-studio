@@ -383,6 +383,8 @@ pub struct AppController {
     pub client: DaemonClient,
     /// Sign-in gate: the console stays locked until the account owns an active residential IP.
     pub account: crate::account_ui::AccountGate,
+    /// Overview "AI 用量" cards (Claude / Codex).
+    pub usage: crate::usage_ui::UsageCards,
     pub snapshot: Option<Arc<GuardSnapshot>>,
     pub snapshot_seq: u64,
     pub connected: bool,
@@ -853,6 +855,7 @@ impl AppController {
 
         let mut ctrl = Self {
             account: crate::account_ui::AccountGate::new(client.is_demo()),
+            usage: crate::usage_ui::UsageCards::new(),
             client,
             snapshot: None,
             snapshot_seq: 0,
@@ -1740,6 +1743,7 @@ impl AppController {
         if self.account.phase.unlocks_console() && self.account.cache.is_some() {
             self.sync_account_whitelist(cx);
         }
+        self.usage_ensure_started(cx);
         self.snapshot_seq = self.snapshot_seq.wrapping_add(1);
         self.invalidate_console_cache();
         self.invalidate_hud_cache();
