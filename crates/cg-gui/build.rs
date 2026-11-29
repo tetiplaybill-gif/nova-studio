@@ -188,10 +188,25 @@ fn main() {
         let filter_host = "../../macos/filter/Host.m";
         println!("cargo:rerun-if-changed={filter_host}");
         println!("cargo:rerun-if-changed=../../macos/filter/Policy.h");
-        assert!(Command::new("/usr/bin/xcrun")
-            .args(["--sdk", "macosx", "clang", "-arch", arch, "-fobjc-arc", "-fblocks", "-Os"])
-            .arg(format!("-mmacosx-version-min={min}")).args(["-c", filter_host, "-o"])
-            .arg(out.join("nova-filter-host.o")).status().expect("Apple clang").success());
+        assert!(
+            Command::new("/usr/bin/xcrun")
+                .args([
+                    "--sdk",
+                    "macosx",
+                    "clang",
+                    "-arch",
+                    arch,
+                    "-fobjc-arc",
+                    "-fblocks",
+                    "-Os"
+                ])
+                .arg(format!("-mmacosx-version-min={min}"))
+                .args(["-c", filter_host, "-o"])
+                .arg(out.join("nova-filter-host.o"))
+                .status()
+                .expect("Apple clang")
+                .success()
+        );
         assert!(
             Command::new("/usr/bin/ar")
                 .arg("rcs")
@@ -207,7 +222,12 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         println!("cargo:rustc-link-lib=framework=Carbon");
-        for framework in ["Security", "SystemExtensions", "NetworkExtension", "SystemConfiguration"] {
+        for framework in [
+            "Security",
+            "SystemExtensions",
+            "NetworkExtension",
+            "SystemConfiguration",
+        ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         return;

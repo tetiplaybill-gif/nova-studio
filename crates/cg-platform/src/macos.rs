@@ -204,15 +204,21 @@ pub fn running_clients(
 ) -> PlatformResult<std::collections::HashMap<u32, String>> {
     // Native installers commonly expose a symlink to a versioned binary.
     // proc_pidpath returns the resolved executable. Resolve once per inventory scan.
-    let executables: Vec<_> = agents.iter().flat_map(|a| {
-        a.install_paths.iter().filter_map(move |path| fs::canonicalize(path).ok().map(|p| (p, a)))
-    }).collect();
+    let executables: Vec<_> = agents
+        .iter()
+        .flat_map(|a| {
+            a.install_paths
+                .iter()
+                .filter_map(move |path| fs::canonicalize(path).ok().map(|p| (p, a)))
+        })
+        .collect();
     let mut result = std::collections::HashMap::new();
     for proc in user_processes()? {
         let pid = proc.pid as u32;
         let path = proc.exe.as_path();
         // Match CLI executables before the containing graphical app bundle.
-        let found = executables.iter()
+        let found = executables
+            .iter()
             .find(|(exe, _)| exe == path)
             .map(|(_, a)| *a)
             .or_else(|| {
@@ -405,10 +411,8 @@ impl PlatformDriver for MacPlatformDriver {
             slot.release_url = None;
             let timeout = std::time::Duration::from_secs(5);
             let info = match slot.id.as_str() {
-                "claudeguard" => {
-                    uc::fetch_nova_guard_release(route, timeout)
-                        .map(|r| (r.version, Some(r.html_url)))
-                }
+                "claudeguard" => uc::fetch_nova_guard_release(route, timeout)
+                    .map(|r| (r.version, Some(r.html_url))),
                 "claude_desktop" => uc::fetch_claude_macos_latest(route, timeout)
                     .map(|v| (v, Some("https://claude.ai/download".into()))),
                 "ag_usage_monitor" | "ag_capsule" => {
@@ -529,19 +533,26 @@ fn user_processes() -> PlatformResult<Vec<UserProcess>> {
     }
     let uid = unsafe { geteuid() }.to_string();
     let ps = read_command("/bin/ps", &["-U", &uid, "-o", "pid=,ppid="])?;
-    Ok(ps.lines().filter_map(|line| {
-        let mut fields = line.split_whitespace();
-        let pid = fields.next()?.parse().ok()?;
-        let parent = fields.next()?.parse().ok()?;
-        // ps comm may contain the launcher symlink, or a truncated name.
-        // proc_pidpath returns the active image used by the kernel signal check.
-        let mut path = [0u8; 4096];
-        if unsafe { proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) } <= 0 {
-            return None;
-        }
-        let end = path.iter().position(|byte| *byte == 0)?;
-        Some(UserProcess { pid, parent, exe: PathBuf::from(OsString::from_vec(path[..end].to_vec())) })
-    }).collect())
+    Ok(ps
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let parent = fields.next()?.parse().ok()?;
+            // ps comm may contain the launcher symlink, or a truncated name.
+            // proc_pidpath returns the active image used by the kernel signal check.
+            let mut path = [0u8; 4096];
+            if unsafe { proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) } <= 0 {
+                return None;
+            }
+            let end = path.iter().position(|byte| *byte == 0)?;
+            Some(UserProcess {
+                pid,
+                parent,
+                exe: PathBuf::from(OsString::from_vec(path[..end].to_vec())),
+            })
+        })
+        .collect())
 }
 fn stop_process(process: &UserProcess, orphan: bool) -> PlatformResult<Option<ProcessIdentity>> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};

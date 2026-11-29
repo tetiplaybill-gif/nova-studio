@@ -1175,13 +1175,20 @@ mod iana_tests {
     use super::*;
     #[test]
     fn every_place_maps_to_an_iana_zone() {
-        for colo in ["LAX", "SJC", "PHX", "YVR", "DTW", "NRT", "SIN", "FRA", "LHR", "GRU"] {
+        for colo in [
+            "LAX", "SJC", "PHX", "YVR", "DTW", "NRT", "SIN", "FRA", "LHR", "GRU",
+        ] {
             let place = by_colo(colo).unwrap();
             let z = iana_tz(place);
             assert!(z.contains('/'), "{colo} -> {z:?}");
         }
         for place in PLACES.iter().chain(COUNTRY_FALLBACK) {
-            assert!(iana_tz(place).contains('/'), "{} {} has no IANA zone", place.colo, place.city);
+            assert!(
+                iana_tz(place).contains('/'),
+                "{} {} has no IANA zone",
+                place.colo,
+                place.city
+            );
         }
         assert_eq!(iana_tz(by_colo("LAX").unwrap()), "America/Los_Angeles");
         assert_eq!(iana_tz(by_colo("PHX").unwrap()), "America/Phoenix");

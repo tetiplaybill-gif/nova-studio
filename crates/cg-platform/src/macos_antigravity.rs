@@ -10,11 +10,14 @@ use std::{
 
 fn bundle() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    [Some(PathBuf::from("/Applications")), home.map(|h| h.join("Applications"))]
-        .into_iter()
-        .flatten()
-        .map(|b| b.join("Antigravity.app"))
-        .find(|p| p.is_dir())
+    [
+        Some(PathBuf::from("/Applications")),
+        home.map(|h| h.join("Applications")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|b| b.join("Antigravity.app"))
+    .find(|p| p.is_dir())
 }
 
 pub fn settings_path() -> Option<PathBuf> {
@@ -24,7 +27,11 @@ pub fn settings_path() -> Option<PathBuf> {
 }
 
 fn proxy_url(host: &str, port: u16) -> String {
-    let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
     format!("http://{host}:{port}")
 }
 
@@ -36,18 +43,37 @@ fn strip_jsonc(text: &str) -> String {
     while let Some(c) = chars.next() {
         if in_str {
             out.push(c);
-            if esc { esc = false } else if c == '\\' { esc = true } else if c == '"' { in_str = false }
+            if esc {
+                esc = false
+            } else if c == '\\' {
+                esc = true
+            } else if c == '"' {
+                in_str = false
+            }
             continue;
         }
         match c {
-            '"' => { in_str = true; out.push(c) }
+            '"' => {
+                in_str = true;
+                out.push(c)
+            }
             '/' if chars.peek() == Some(&'/') => {
-                for n in chars.by_ref() { if n == '\n' { out.push('\n'); break } }
+                for n in chars.by_ref() {
+                    if n == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
             }
             '/' if chars.peek() == Some(&'*') => {
                 chars.next();
                 let mut prev = ' ';
-                for n in chars.by_ref() { if prev == '*' && n == '/' { break } prev = n; }
+                for n in chars.by_ref() {
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
+                }
             }
             _ => out.push(c),
         }
@@ -58,7 +84,9 @@ fn strip_jsonc(text: &str) -> String {
     for (i, c) in bytes.iter().enumerate() {
         if *c == ',' {
             let next = bytes[i + 1..].iter().find(|n| !n.is_whitespace());
-            if matches!(next, Some('}') | Some(']')) { continue; }
+            if matches!(next, Some('}') | Some(']')) {
+                continue;
+            }
         }
         cleaned.push(*c);
     }
@@ -78,7 +106,10 @@ fn read_settings(path: &Path) -> Result<Map<String, Value>, String> {
 }
 
 pub fn status(host: &str, port: u16, now: u64) -> AntigravityProxyStatus {
-    let mut st = AntigravityProxyStatus { checked_at: now, ..Default::default() };
+    let mut st = AntigravityProxyStatus {
+        checked_at: now,
+        ..Default::default()
+    };
     let Some(app) = bundle() else {
         st.summary = "未检测到 Antigravity".into();
         return st;
@@ -105,7 +136,10 @@ pub fn status(host: &str, port: u16, now: u64) -> AntigravityProxyStatus {
             st.summary = e;
         }
         Ok(map) => {
-            let configured = map.get("http.proxy").and_then(Value::as_str).unwrap_or_default();
+            let configured = map
+                .get("http.proxy")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             st.config_present = !configured.is_empty();
             if let Some((h, p)) = configured.trim_start_matches("http://").rsplit_once(':') {
                 st.proxy_type = Some("http".into());
@@ -113,7 +147,8 @@ pub fn status(host: &str, port: u16, now: u64) -> AntigravityProxyStatus {
                 st.proxy_port = p.trim_end_matches('/').parse().ok();
             }
             st.port_matches_guard = configured.trim_end_matches('/') == proxy_url(host, port);
-            st.child_injection = Some(map.get("http.proxySupport").and_then(Value::as_str) == Some("override"));
+            st.child_injection =
+                Some(map.get("http.proxySupport").and_then(Value::as_str) == Some("override"));
             st.state = if !st.config_present {
                 AntigravityProxyState::MissingOrInvalidConfig
             } else if !st.port_matches_guard {
@@ -123,7 +158,9 @@ pub fn status(host: &str, port: u16, now: u64) -> AntigravityProxyStatus {
             };
             st.summary = match st.state {
                 AntigravityProxyState::Healthy => format!("已固定使用 {}", proxy_url(host, port)),
-                AntigravityProxyState::PortMismatch => format!("设置中的代理 {configured} 与守护端口不一致"),
+                AntigravityProxyState::PortMismatch => {
+                    format!("设置中的代理 {configured} 与守护端口不一致")
+                }
                 _ => "Antigravity 尚未设置代理，会按系统路径直连".into(),
             };
         }

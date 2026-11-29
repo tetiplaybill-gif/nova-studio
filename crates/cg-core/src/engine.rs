@@ -4400,7 +4400,11 @@ mod tests {
         let (mac_after, mac_commands) = GuardEngine::step(state_mac, round.clone(), 102);
         assert_eq!(mac_after.protection, ProtectionState::Monitoring);
         assert!(!GuardEngine::evaluate_launch_gate(&mac_after, 102).allowed);
-        assert!(!mac_commands.iter().any(|c| matches!(c, EffectCommand::ExecuteIsolation { .. })));
+        assert!(
+            !mac_commands
+                .iter()
+                .any(|c| matches!(c, EffectCommand::ExecuteIsolation { .. }))
+        );
         let (_, cmds2) = GuardEngine::step(other_platform, round, 102);
         assert!(cmds2.iter().any(|c| matches!(
             c,

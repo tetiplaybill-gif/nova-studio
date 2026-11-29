@@ -218,7 +218,13 @@ fn marker(data: &Path, name: &str) -> bool {
 fn set_marker(data: &Path, name: &str, on: bool) -> io::Result<()> {
     let path = data.join(name);
     if on {
-        OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map(drop)
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map(drop)
     } else {
         match fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -276,7 +282,8 @@ fn with_local_state(mut reply: Resp, data: &Path) -> Resp {
         s.lockdown_manual |= manual;
         s.lockdown |= manual || tripped;
         if tripped && s.launch_error.is_empty() {
-            s.launch_error = "出口未通过规则，已触发熔断。确认出口恢复后在「熔断」页恢复保护。".into();
+            s.launch_error =
+                "出口未通过规则，已触发熔断。确认出口恢复后在「熔断」页恢复保护。".into();
         }
         s.network_isolation_supported = cg_protocol::mac_system::installed();
         for v in &mut s.vaults {
@@ -294,7 +301,10 @@ fn with_local_state(mut reply: Resp, data: &Path) -> Resp {
             s.leak_shield.quic_blocked = plan.quic;
             s.leak_shield.dns_doh_blocked = plan.dns;
             s.leak_shield.ipv6_blocked = plan.ipv6;
-            s.leak_shield.active_rules = [plan.quic, plan.dns, plan.ipv6, plan.cut].iter().filter(|b| **b).count();
+            s.leak_shield.active_rules = [plan.quic, plan.dns, plan.ipv6, plan.cut]
+                .iter()
+                .filter(|b| **b)
+                .count();
             s.leak_shield.enabled = s.leak_shield.active_rules > 0;
             s.leak_shield.summary = if plan.cut {
                 "pf 断网保护生效中".into()
@@ -346,25 +356,54 @@ pub(crate) fn verified_mismatch(status: &cg_protocol::TargetStatus) -> bool {
     if status.state != TargetState::Fail || status.anchor_kind == AnchorKind::Reachability {
         return false;
     }
-    let Some(ip) = status.ip.as_deref().and_then(|s| s.parse::<IpAddr>().ok()) else { return false };
+    let Some(ip) = status.ip.as_deref().and_then(|s| s.parse::<IpAddr>().ok()) else {
+        return false;
+    };
     let by_ip = !status.expect_ips.is_empty();
     let by_country = !status.expect_regions.is_empty();
-    if by_ip && status.expect_ips.iter().any(|s| s.parse::<IpAddr>().ok() == Some(ip)) { return false; }
+    if by_ip
+        && status
+            .expect_ips
+            .iter()
+            .any(|s| s.parse::<IpAddr>().ok() == Some(ip))
+    {
+        return false;
+    }
     if by_country {
-        let Some(country) = status.country.as_deref().filter(|v| cg_protocol::is_known_region(v)) else { return false };
-        if status.expect_regions.iter().any(|s| s.eq_ignore_ascii_case(country)) { return false; }
+        let Some(country) = status
+            .country
+            .as_deref()
+            .filter(|v| cg_protocol::is_known_region(v))
+        else {
+            return false;
+        };
+        if status
+            .expect_regions
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(country))
+        {
+            return false;
+        }
     }
     by_ip || by_country
 }
 
 pub(crate) fn stop_for_verified_mismatch(
-    state: &mut cg_core::engine::EngineState, previous: &[cg_protocol::TargetStatus], now: u64,
+    state: &mut cg_core::engine::EngineState,
+    previous: &[cg_protocol::TargetStatus],
+    now: u64,
 ) {
     use cg_protocol::{Lifecycle, LogLevel};
     let cfg = &state.config;
-    if state.lifecycle != Lifecycle::Armed || cfg.monitor_only || state.system_shutting_down
-        || state.is_paused(now) || state.is_in_resume_grace(now)
-        || (!cfg.mac_exit_gui_on_mismatch && !cfg.mac_exit_cli_on_mismatch) { return; }
+    if state.lifecycle != Lifecycle::Armed
+        || cfg.monitor_only
+        || state.system_shutting_down
+        || state.is_paused(now)
+        || state.is_in_resume_grace(now)
+        || (!cfg.mac_exit_gui_on_mismatch && !cfg.mac_exit_cli_on_mismatch)
+    {
+        return;
+    }
     let mut results = Vec::new();
     for family in &cfg.guarded_agents {
         let violating = state.target_statuses.iter().any(|t| {
@@ -372,24 +411,51 @@ pub(crate) fn stop_for_verified_mismatch(
                 && t.fail_streak >= cfg.trip_threshold.max(2)
                 && cfg.target(&t.id).and_then(|c| c.bind_agent.as_deref()) == Some(family.as_str())
                 && verified_mismatch(t)
-                && previous.iter().any(|p| p.id == t.id && verified_mismatch(p) && p.checked_at < t.checked_at)
-                && !(cfg.suppress_trip_when_ip_unchanged && state.last_pass_ips.get(&t.id)
-                    .and_then(|ip| ip.parse::<IpAddr>().ok()) == t.ip.as_deref().and_then(|ip| ip.parse().ok()))
+                && previous
+                    .iter()
+                    .any(|p| p.id == t.id && verified_mismatch(p) && p.checked_at < t.checked_at)
+                && !(cfg.suppress_trip_when_ip_unchanged
+                    && state
+                        .last_pass_ips
+                        .get(&t.id)
+                        .and_then(|ip| ip.parse::<IpAddr>().ok())
+                        == t.ip.as_deref().and_then(|ip| ip.parse().ok()))
         });
-        if !violating { continue; }
-        let cli = match family.as_str() { "claude" => Some("claude-code"), "chatgpt" => Some("codex"), _ => None };
-        for (id, is_cli) in [(cfg.mac_exit_gui_on_mismatch.then_some(family.as_str()), false),
-                              (cli.filter(|_| cfg.mac_exit_cli_on_mismatch), true)] {
+        if !violating {
+            continue;
+        }
+        let cli = match family.as_str() {
+            "claude" => Some("claude-code"),
+            "chatgpt" => Some("codex"),
+            _ => None,
+        };
+        for (id, is_cli) in [
+            (
+                cfg.mac_exit_gui_on_mismatch.then_some(family.as_str()),
+                false,
+            ),
+            (cli.filter(|_| cfg.mac_exit_cli_on_mismatch), true),
+        ] {
             let Some(id) = id else { continue };
             match cg_platform::macos::stop_selected(id, is_cli) {
-                Ok(stopped) if !stopped.is_empty() => results.push((LogLevel::Audit,
-                    format!("{id} 连续实测出口不符合规则，已确认 {} 个当前用户进程退出", stopped.len()))),
-                Err(_) => results.push((LogLevel::Warn, format!("{id} 本轮未能确认进程退出，请查看进程实况"))),
+                Ok(stopped) if !stopped.is_empty() => results.push((
+                    LogLevel::Audit,
+                    format!(
+                        "{id} 连续实测出口不符合规则，已确认 {} 个当前用户进程退出",
+                        stopped.len()
+                    ),
+                )),
+                Err(_) => results.push((
+                    LogLevel::Warn,
+                    format!("{id} 本轮未能确认进程退出，请查看进程实况"),
+                )),
                 _ => {}
             }
         }
     }
-    for (level, note) in results { state.push_log(now, level, "mac_process_guard", &note); }
+    for (level, note) in results {
+        state.push_log(now, level, "mac_process_guard", &note);
+    }
 }
 fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
     use Req::*;
@@ -417,7 +483,13 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
         }
         LaunchVault { vault_id, app, .. } => {
             let snap = coord.snapshot();
-            let Some(vault) = snap.config.vaults.iter().find(|v| &v.id == vault_id).cloned() else {
+            let Some(vault) = snap
+                .config
+                .vaults
+                .iter()
+                .find(|v| &v.id == vault_id)
+                .cloned()
+            else {
                 return rejected(ErrorCode::InvalidRequest, "找不到这个账号仓");
             };
             if !vault.enabled {
@@ -434,30 +506,45 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
                 },
             ) {
                 Resp::FastGateVerdict { allowed: true, .. } => {}
-                Resp::FastGateVerdict { reason, .. } | Resp::Error { message: reason, .. } => {
+                Resp::FastGateVerdict { reason, .. }
+                | Resp::Error {
+                    message: reason, ..
+                } => {
                     return rejected(ErrorCode::IllegalState, &format!("账号仓未放行：{reason}"));
                 }
                 _ => return rejected(ErrorCode::IllegalState, "守护服务未返回账号仓许可"),
             }
             return match crate::mac_vault::launch(data, &vault, *app, &snap.config.proxy_host) {
-                Ok(_) => Resp::Ack { receipt: None, snapshot: Some(Box::new(coord.snapshot())) },
+                Ok(_) => Resp::Ack {
+                    receipt: None,
+                    snapshot: Some(Box::new(coord.snapshot())),
+                },
                 Err(e) => rejected(ErrorCode::IoFailed, &e.to_string()),
             };
         }
         RepairAntigravityProxy => {
             let cfg = coord.snapshot().config;
             return match cg_platform::macos_antigravity::repair(&cfg.proxy_host, cfg.proxy_port) {
-                Ok(_) => Resp::Ack { receipt: None, snapshot: Some(Box::new(coord.snapshot())) },
+                Ok(_) => Resp::Ack {
+                    receipt: None,
+                    snapshot: Some(Box::new(coord.snapshot())),
+                },
                 Err(e) => rejected(ErrorCode::IoFailed, &e),
             };
         }
         StopVault { vault_id } => {
             crate::mac_vault::stop(vault_id);
-            return Resp::Ack { receipt: None, snapshot: Some(Box::new(coord.snapshot())) };
+            return Resp::Ack {
+                receipt: None,
+                snapshot: Some(Box::new(coord.snapshot())),
+            };
         }
         SyncLeakShield if cg_protocol::mac_system::installed() => {
             return match push_plan(desired_plan(&coord.snapshot(), data)) {
-                Ok(_) => Resp::Ack { receipt: None, snapshot: Some(Box::new(coord.snapshot())) },
+                Ok(_) => Resp::Ack {
+                    receipt: None,
+                    snapshot: Some(Box::new(coord.snapshot())),
+                },
                 Err(e) => rejected(ErrorCode::IoFailed, &format!("系统组件未能加载规则：{e}")),
             };
         }
@@ -482,8 +569,13 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
             if coord.snapshot().lifecycle == cg_protocol::Lifecycle::Unconfigured {
                 return rejected(ErrorCode::IllegalState, "完成首次配置前不能紧急封锁");
             }
-            if set_marker(data, LOCKDOWN_MARKER, true).is_err() || set_launch_hold(data, true).is_err() {
-                return rejected(ErrorCode::IoFailed, "无法保存本机启动锁，请检查 NOVA 数据目录权限");
+            if set_marker(data, LOCKDOWN_MARKER, true).is_err()
+                || set_launch_hold(data, true).is_err()
+            {
+                return rejected(
+                    ErrorCode::IoFailed,
+                    "无法保存本机启动锁，请检查 NOVA 数据目录权限",
+                );
             }
             let agents = coord.snapshot().config.guarded_agents.clone();
             let mut failed = Vec::new();
@@ -535,7 +627,10 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
     if let Some(reason) = local_socket::unavailable_reason(&req) {
         return unsupported(reason);
     }
-    if matches!(req, Req::RecoverSafeFlowA | Req::Rearm | Req::DisarmAndRestoreFlowB { .. }) {
+    if matches!(
+        req,
+        Req::RecoverSafeFlowA | Req::Rearm | Req::DisarmAndRestoreFlowB { .. }
+    ) {
         let _ = set_marker(data, TRIP_MARKER, false);
     }
     let gate = matches!(req, Req::CheckLaunchGate { .. } | Req::FastHookGate { .. });
@@ -563,8 +658,10 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
             let hosts = cg_core::access::monitored_hosts(&state.config);
             let observed = cg_platform::macos::MacPlatformDriver.inspect_access_path(&hosts);
             if !observed.is_ok_and(|(_, path)| path.is_known()) {
-                return rejected(ErrorCode::IllegalState,
-                    "启动已拒绝：目前无法确认系统代理或默认隧道路由。请检查 macOS 网络设置后重试。");
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "启动已拒绝：目前无法确认系统代理或默认隧道路由。请检查 macOS 网络设置后重试。",
+                );
             }
         }
         let file = data.join("imported-regions.json");
@@ -667,7 +764,9 @@ fn bind(data: &Path) -> io::Result<(File, UnixListener, PathBuf)> {
 static APPLIED: std::sync::Mutex<Option<cg_protocol::mac_system::FilterPlan>> =
     std::sync::Mutex::new(None);
 
-fn push_plan(plan: cg_protocol::mac_system::FilterPlan) -> io::Result<cg_protocol::mac_system::FilterPlan> {
+fn push_plan(
+    plan: cg_protocol::mac_system::FilterPlan,
+) -> io::Result<cg_protocol::mac_system::FilterPlan> {
     use cg_protocol::mac_system::{call, SystemRequest};
     let applied = call(&SystemRequest::Filter { plan }).map(|r| r.applied);
     if let Ok(mut slot) = APPLIED.lock() {
@@ -694,7 +793,10 @@ fn now_secs() -> u64 {
 }
 
 /// What NOVA's pf anchor should contain right now.
-fn desired_plan(snap: &cg_protocol::GuardSnapshot, data: &Path) -> cg_protocol::mac_system::FilterPlan {
+fn desired_plan(
+    snap: &cg_protocol::GuardSnapshot,
+    data: &Path,
+) -> cg_protocol::mac_system::FilterPlan {
     use cg_protocol::{mac_system::FilterPlan, CutMode, Lifecycle};
     let cfg = &snap.config;
     let armed = snap.lifecycle == Lifecycle::Armed;
@@ -729,28 +831,45 @@ fn reconcile_system(coord: &CoordinatorHandle, data: &Path, sync: &mut SystemSyn
             if snap.config.quarantine_on_fail || snap.config.kill_on_fail {
                 let _ = cg_platform::macos::stop_selected(family, false);
             }
-            let cli = match family.as_str() { "claude" => Some("claude-code"), "chatgpt" => Some("codex"), _ => None };
+            let cli = match family.as_str() {
+                "claude" => Some("claude-code"),
+                "chatgpt" => Some("codex"),
+                _ => None,
+            };
             if let Some(cli) = cli.filter(|_| snap.config.kill_cli_on_fail) {
                 let _ = cg_platform::macos::stop_selected(cli, true);
             }
         }
     }
     if snap.config.auto_repair_antigravity_proxy && !sync.ag_repaired {
-        let st = cg_platform::macos_antigravity::status(&snap.config.proxy_host, snap.config.proxy_port, now);
+        let st = cg_platform::macos_antigravity::status(
+            &snap.config.proxy_host,
+            snap.config.proxy_port,
+            now,
+        );
         if st.installed && !st.state.is_healthy() {
-            sync.ag_repaired = cg_platform::macos_antigravity::repair(&snap.config.proxy_host, snap.config.proxy_port).is_ok();
+            sync.ag_repaired = cg_platform::macos_antigravity::repair(
+                &snap.config.proxy_host,
+                snap.config.proxy_port,
+            )
+            .is_ok();
         }
     }
     if !installed() {
         return;
     }
     let plan = desired_plan(&snap, data);
-    let stale = sync.refreshed.is_none_or(|t| t.elapsed() > Duration::from_secs(60));
+    let stale = sync
+        .refreshed
+        .is_none_or(|t| t.elapsed() > Duration::from_secs(60));
     if sync.sent != Some(plan) || stale {
         match push_plan(plan) {
             Ok(applied) => {
                 if sync.sent != Some(plan) && (plan.cut || sync.sent.is_some_and(|p| p.cut)) {
-                    eprintln!("[nova] pf kill switch {}", if plan.cut { "on" } else { "off" });
+                    eprintln!(
+                        "[nova] pf kill switch {}",
+                        if plan.cut { "on" } else { "off" }
+                    );
                 }
                 sync.sent = Some(applied);
                 sync.refreshed = Some(Instant::now());
@@ -767,7 +886,9 @@ fn reconcile_system(coord: &CoordinatorHandle, data: &Path, sync: &mut SystemSyn
         let target = cg_core::envcheck::pick_egress(&snap.targets)
             .and_then(|(country, colo)| {
                 cg_core::geo::resolve(colo.as_deref(), country.as_deref()).or_else(|| {
-                    (country.as_deref() == Some("US")).then(|| cg_core::geo::by_colo("LAX")).flatten()
+                    (country.as_deref() == Some("US"))
+                        .then(|| cg_core::geo::by_colo("LAX"))
+                        .flatten()
                 })
             })
             .map(cg_core::geo::iana_tz)
@@ -775,7 +896,10 @@ fn reconcile_system(coord: &CoordinatorHandle, data: &Path, sync: &mut SystemSyn
         let current = crate::mac_system::current_zone();
         if !target.is_empty() && current != target && sync.tz_attempted != target {
             sync.tz_attempted = target.to_owned();
-            let _ = coord.dispatch(Req::ApplyEnvAlignment { align_tz: true, align_location: false });
+            let _ = coord.dispatch(Req::ApplyEnvAlignment {
+                align_tz: true,
+                align_location: false,
+            });
         } else if current == target {
             sync.tz_attempted.clear();
         }
@@ -790,7 +914,11 @@ fn release_system(coord: &CoordinatorHandle, data: &Path) {
         return;
     }
     let want = desired_plan(&coord.snapshot(), data);
-    let keep = FilterPlan { cut: want.cut, boot_cut: want.boot_cut, ..Default::default() };
+    let keep = FilterPlan {
+        cut: want.cut,
+        boot_cut: want.boot_cut,
+        ..Default::default()
+    };
     let _ = call(&SystemRequest::Filter { plan: keep });
 }
 
@@ -849,7 +977,11 @@ fn observe(coord: &CoordinatorHandle, driver: &dyn PlatformDriver) {
             }
             _ => {
                 collection_failed = true;
-                LeakReport::not_applicable(&info.path, "无法读取本机的连接或进程，泄露状态未知", now)
+                LeakReport::not_applicable(
+                    &info.path,
+                    "无法读取本机的连接或进程，泄露状态未知",
+                    now,
+                )
             }
         }
     };
@@ -862,15 +994,26 @@ fn observe(coord: &CoordinatorHandle, driver: &dyn PlatformDriver) {
     };
     let mut self_check = snap.self_check;
     self_check.leak_radar_active = leak.applicable;
-    if let Some(item) = self_check.items.iter_mut().find(|item| item.id == "leak_radar") {
+    if let Some(item) = self_check
+        .items
+        .iter_mut()
+        .find(|item| item.id == "leak_radar")
+    {
         use cg_protocol::SelfCheckStatus;
-        item.status = if !snap.config.leak_watch { SelfCheckStatus::Disabled }
-            else if collection_failed { SelfCheckStatus::Degraded }
-            else if !leak.applicable { SelfCheckStatus::Unknown }
-            else { SelfCheckStatus::Healthy };
+        item.status = if !snap.config.leak_watch {
+            SelfCheckStatus::Disabled
+        } else if collection_failed {
+            SelfCheckStatus::Degraded
+        } else if !leak.applicable {
+            SelfCheckStatus::Unknown
+        } else {
+            SelfCheckStatus::Healthy
+        };
         item.detail = if leak.applicable {
             format!("lsof 已采集受管应用的 {} 条连接", leak.agent_conns)
-        } else { leak.note.clone() };
+        } else {
+            leak.note.clone()
+        };
     }
     coord.try_send_telemetry(crate::coordinator::TelemetryBundle {
         cfg_rev: snap.cfg_rev,
@@ -910,7 +1053,10 @@ pub fn run() -> io::Result<()> {
     let trace = std::env::var_os("NOVA_TRACE_STARTUP").is_some();
     let mark = |what: &str| {
         if trace {
-            eprintln!("[nova-startup] {:>6} ms  {what}", started.elapsed().as_millis());
+            eprintln!(
+                "[nova-startup] {:>6} ms  {what}",
+                started.elapsed().as_millis()
+            );
         }
     };
     let (_lock, listener, socket) = bind(&data)?;

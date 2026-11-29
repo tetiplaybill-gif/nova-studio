@@ -93,7 +93,9 @@ fn block(hook: &Path) -> io::Result<String> {
 }
 
 pub(crate) fn installed(data: &Path) -> bool {
-    let Some(root) = data.parent() else { return false };
+    let Some(root) = data.parent() else {
+        return false;
+    };
     root.join(HOOK_FILE).is_file()
         && zshrc_path()
             .and_then(fs::read_to_string)
@@ -110,7 +112,9 @@ fn write_atomic(path: &Path, text: &str, mode: u32) -> io::Result<()> {
 
 /// Installs or removes the hook. Returns a short description for the console.
 pub(crate) fn configure(data: &Path, install: bool) -> io::Result<String> {
-    let root = data.parent().ok_or_else(|| io::Error::other("缺少 NOVA 数据目录"))?;
+    let root = data
+        .parent()
+        .ok_or_else(|| io::Error::other("缺少 NOVA 数据目录"))?;
     let hook = root.join(HOOK_FILE);
     let rc = zshrc_path()?;
     if fs::symlink_metadata(&rc).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -164,13 +168,21 @@ mod tests {
         let twice = format!("{}{}", strip_block(&once), block(hook).unwrap());
         assert_eq!(twice.matches(BEGIN).count(), 1);
         assert!(twice.starts_with("export PATH=$HOME/bin:$PATH\nalias ll='ls -l'\n"));
-        assert!(twice.contains("source '/Users/a b/Library/Application Support/NOVA Guard/terminal-hook.zsh'"));
-        assert_eq!(strip_block(&twice), "export PATH=$HOME/bin:$PATH\nalias ll='ls -l'\n");
+        assert!(twice.contains(
+            "source '/Users/a b/Library/Application Support/NOVA Guard/terminal-hook.zsh'"
+        ));
+        assert_eq!(
+            strip_block(&twice),
+            "export PATH=$HOME/bin:$PATH\nalias ll='ls -l'\n"
+        );
     }
 
     #[test]
     fn script_quotes_paths_and_defines_both_commands() {
-        let s = hook_script(Path::new("/Applications/It's NOVA.app/Contents/MacOS/nova-guard-gui")).unwrap();
+        let s = hook_script(Path::new(
+            "/Applications/It's NOVA.app/Contents/MacOS/nova-guard-gui",
+        ))
+        .unwrap();
         assert!(s.contains(r"'/Applications/It'\''s NOVA.app/Contents/MacOS/nova-guard-gui'"));
         assert!(s.contains("claude() { __nova_guard_run claude claude-code \"$@\"; }"));
         assert!(s.contains("codex() { __nova_guard_run codex codex \"$@\"; }"));

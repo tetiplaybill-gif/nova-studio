@@ -48,10 +48,15 @@ impl FilterPlan {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SystemRequest {
     Status,
-    Filter { plan: FilterPlan },
+    Filter {
+        plan: FilterPlan,
+    },
     /// IANA zone, e.g. `America/Los_Angeles`. `auto_location` restores or turns off
     /// "Set time zone automatically", which would otherwise override the change.
-    Timezone { name: String, auto_location: bool },
+    Timezone {
+        name: String,
+        auto_location: bool,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +96,10 @@ pub fn call(req: &SystemRequest) -> io::Result<SystemResponse> {
     s.write_all(line.as_bytes())?;
     let mut out = String::new();
     if BufReader::new(io::Read::take(s, 64 * 1024)).read_line(&mut out)? == 0 {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "系统组件未返回结果"));
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "系统组件未返回结果",
+        ));
     }
     let resp: SystemResponse = serde_json::from_str(&out).map_err(io::Error::other)?;
     if resp.ok {
@@ -166,18 +174,43 @@ mod tests {
     use super::*;
     #[test]
     fn requests_are_tagged_json_lines() {
-        let r = SystemRequest::Timezone { name: "America/Los_Angeles".into(), auto_location: false };
+        let r = SystemRequest::Timezone {
+            name: "America/Los_Angeles".into(),
+            auto_location: false,
+        };
         let j = serde_json::to_string(&r).unwrap();
-        assert_eq!(j, r#"{"op":"timezone","name":"America/Los_Angeles","auto_location":false}"#);
-        let f = serde_json::to_string(&SystemRequest::Filter { plan: FilterPlan { cut: true, ..Default::default() } }).unwrap();
+        assert_eq!(
+            j,
+            r#"{"op":"timezone","name":"America/Los_Angeles","auto_location":false}"#
+        );
+        let f = serde_json::to_string(&SystemRequest::Filter {
+            plan: FilterPlan {
+                cut: true,
+                ..Default::default()
+            },
+        })
+        .unwrap();
         assert!(f.starts_with(r#"{"op":"filter","plan":{"#));
         assert!(FilterPlan::default().is_empty());
-        assert!(!FilterPlan { boot_cut: true, ipv6: true, ..Default::default() }.is_empty());
+        assert!(
+            !FilterPlan {
+                boot_cut: true,
+                ipv6: true,
+                ..Default::default()
+            }
+            .is_empty()
+        );
     }
     #[test]
     fn install_script_quotes_bundle_path_and_copies_to_root_location() {
-        let s = install_script("/Users/a b/App's/NOVA Guard.app/Contents/Helpers/nova-guard-macos", 501, "5.0.0");
-        assert!(s.contains(r"'/Users/a b/App'\''s/NOVA Guard.app/Contents/Helpers/nova-guard-macos'"));
+        let s = install_script(
+            "/Users/a b/App's/NOVA Guard.app/Contents/Helpers/nova-guard-macos",
+            501,
+            "5.0.0",
+        );
+        assert!(
+            s.contains(r"'/Users/a b/App'\''s/NOVA Guard.app/Contents/Helpers/nova-guard-macos'")
+        );
         assert!(s.contains("/Library/PrivilegedHelperTools/cc.cdkai.nova.guard.system"));
         assert!(s.contains("<string>--system</string>"));
         assert!(s.contains("/bin/echo 501 >"));

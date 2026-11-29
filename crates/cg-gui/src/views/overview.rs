@@ -670,7 +670,10 @@ pub fn render_overview(
     // On a Mac the leak shields need the NOVA system component (reported through
     // `network_isolation_supported`); the Antigravity proxy component is Windows-only.
     let is_mac = snap.as_deref().is_some_and(|s| s.platform == "macos");
-    let mac_no_filter = is_mac && snap.as_deref().is_some_and(|s| !s.network_isolation_supported);
+    let mac_no_filter = is_mac
+        && snap
+            .as_deref()
+            .is_some_and(|s| !s.network_isolation_supported);
     let hooks_unconfigured = snap
         .as_deref()
         .is_some_and(|s| !s.hooks.claude_code_hook_installed);
@@ -2203,7 +2206,6 @@ pub fn render_overview(
         .when_some(usage_card, |col, card| col.child(card))
 }
 
-
 #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
 fn render_codex_usage(
     ctrl: Entity<AppController>,
@@ -2211,7 +2213,10 @@ fn render_codex_usage(
     cx: &mut Context<ConsoleWindowView>,
 ) -> Div {
     let controller = ctrl.read(cx);
-    let armed = controller.snapshot.as_deref().is_some_and(crate::mac_guard::usage::eligible);
+    let armed = controller
+        .snapshot
+        .as_deref()
+        .is_some_and(crate::mac_guard::usage::eligible);
     let loading = controller.mac_usage_loading;
     let ready = armed && !loading;
     let now = crate::demo::now_unix_secs();
@@ -2222,24 +2227,35 @@ fn render_codex_usage(
     } else {
         match &controller.mac_usage {
             Some(Ok(usage)) => {
-                let windows = usage.windows.iter().map(|window| {
-                    let period = match window.window_duration_mins {
-                        300 => "5 小时".to_owned(),
-                        10080 => "7 天".to_owned(),
-                        mins => format!("{mins} 分钟"),
-                    };
-                    let reset = window.resets_at.map_or_else(String::new, |at| {
-                        let mins = at.saturating_sub(now).div_ceil(60);
-                        if mins == 0 { " · 等待刷新".to_owned() } else if mins < 60 {
-                            format!(" · {mins} 分钟后重置")
-                        } else {
-                            format!(" · {} 小时 {} 分后重置", mins / 60, mins % 60)
-                        }
-                    });
-                    format!("{period} 剩余 {:.1}%{reset}", window.remaining())
-                }).collect::<Vec<_>>().join("　");
+                let windows = usage
+                    .windows
+                    .iter()
+                    .map(|window| {
+                        let period = match window.window_duration_mins {
+                            300 => "5 小时".to_owned(),
+                            10080 => "7 天".to_owned(),
+                            mins => format!("{mins} 分钟"),
+                        };
+                        let reset = window.resets_at.map_or_else(String::new, |at| {
+                            let mins = at.saturating_sub(now).div_ceil(60);
+                            if mins == 0 {
+                                " · 等待刷新".to_owned()
+                            } else if mins < 60 {
+                                format!(" · {mins} 分钟后重置")
+                            } else {
+                                format!(" · {} 小时 {} 分后重置", mins / 60, mins % 60)
+                            }
+                        });
+                        format!("{period} 剩余 {:.1}%{reset}", window.remaining())
+                    })
+                    .collect::<Vec<_>>()
+                    .join("　");
                 let age = now.saturating_sub(usage.observed_at);
-                let stamp = if age < 60 { "刚更新".to_owned() } else { format!("{} 分钟前的数据", age / 60) };
+                let stamp = if age < 60 {
+                    "刚更新".to_owned()
+                } else {
+                    format!("{} 分钟前的数据", age / 60)
+                };
                 format!("{windows}　·　{stamp}")
             }
             Some(Err(error)) => error.clone(),
@@ -2256,13 +2272,40 @@ fn render_codex_usage(
         .rounded(px(11.))
         .border_1()
         .border_color(rgb(p.card_border))
-        .child(div().min_w(px(0.)).flex().flex_col().gap(px(3.))
-            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child("Codex 订阅额度 · 当前本机账号"))
-            .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child(status)))
-        .child(action_button("mac-codex-usage", "读取额度", ButtonKind::Secondary, ready, p)
-            .when(ready, |button| button.on_mouse_up(
-                MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                    ctrl.update(cx, |controller, cx| controller.refresh_mac_usage(cx));
-                }),
-            )))
+        .child(
+            div()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Codex 订阅额度 · 当前本机账号"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(p.text_secondary))
+                        .child(status),
+                ),
+        )
+        .child(
+            action_button(
+                "mac-codex-usage",
+                "读取额度",
+                ButtonKind::Secondary,
+                ready,
+                p,
+            )
+            .when(ready, |button| {
+                button.on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        ctrl.update(cx, |controller, cx| controller.refresh_mac_usage(cx));
+                    }),
+                )
+            }),
+        )
 }

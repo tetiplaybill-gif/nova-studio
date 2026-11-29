@@ -1,12 +1,12 @@
 //! Shared contract types, config v5 migration, snapshots, and Named Pipe framing for NovaGuard v5.
 
+pub mod brand;
+pub mod config;
 /// Native Mac session transport and availability of platform-specific operations.
 #[cfg(target_os = "macos")]
 pub mod local_socket;
 #[cfg(target_os = "macos")]
 pub mod mac_system;
-pub mod brand;
-pub mod config;
 pub mod model;
 pub mod pipe;
 pub mod snapshot;

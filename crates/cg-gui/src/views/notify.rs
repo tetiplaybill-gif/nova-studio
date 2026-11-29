@@ -203,23 +203,46 @@ pub fn render_notify_page(
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text_primary))
-                                .child(if cfg!(target_os = "macos") { "macOS 系统通知" } else { "Windows 系统通知" }),
+                                .child(if cfg!(target_os = "macos") {
+                                    "macOS 系统通知"
+                                } else {
+                                    "Windows 系统通知"
+                                }),
                         )
                         .child(
                             div()
                                 .text_size(px(10.5))
                                 .line_height(px(15.))
                                 .text_color(rgb(p.text_muted))
-                                 .child(if cfg!(target_os = "macos") { "检查系统通知权限 ›" } else { "关键事件推送至系统通知中心" })
+                                .child(if cfg!(target_os = "macos") {
+                                    "检查系统通知权限 ›"
+                                } else {
+                                    "关键事件推送至系统通知中心"
+                                })
                                 .map(|row| {
                                     #[cfg(target_os = "macos")]
-                                    { row.id("nt-mac-permission").cursor_pointer().on_mouse_up(MouseButton::Left,
-                                        cx.listener(move |_, _, _, cx| {
-                                            permission_ctrl.update(cx, |c, cx| c.authorize_notifications(
-                                                |c, status, cx| c.set_toast(status, true, cx), cx));
-                                        })).into_any_element() }
+                                    {
+                                        row.id("nt-mac-permission")
+                                            .cursor_pointer()
+                                            .on_mouse_up(
+                                                MouseButton::Left,
+                                                cx.listener(move |_, _, _, cx| {
+                                                    permission_ctrl.update(cx, |c, cx| {
+                                                        c.authorize_notifications(
+                                                            |c, status, cx| {
+                                                                c.set_toast(status, true, cx)
+                                                            },
+                                                            cx,
+                                                        )
+                                                    });
+                                                }),
+                                            )
+                                            .into_any_element()
+                                    }
                                     #[cfg(not(target_os = "macos"))]
-                                    { row.into_any_element() }
+                                    {
+                                        row.into_any_element()
+                                    }
                                 }),
                         ),
                 )
@@ -232,8 +255,18 @@ pub fn render_notify_page(
                                 ctrl_en.update(cx, |c, cx| {
                                     #[cfg(target_os = "macos")]
                                     if next {
-                                        c.authorize_notifications(|c, _, cx| c.save_toggle_patch("nt-enabled", true,
-                                            |cfg| cfg.notify.enabled = true, "系统通知已开启", cx), cx);
+                                        c.authorize_notifications(
+                                            |c, _, cx| {
+                                                c.save_toggle_patch(
+                                                    "nt-enabled",
+                                                    true,
+                                                    |cfg| cfg.notify.enabled = true,
+                                                    "系统通知已开启",
+                                                    cx,
+                                                )
+                                            },
+                                            cx,
+                                        );
                                         return;
                                     }
                                     c.save_toggle_patch(

@@ -51,10 +51,16 @@ pub fn render_breaker_page(
         .as_ref()
         .map(|s| s.lifecycle)
         .unwrap_or(Lifecycle::Unconfigured);
-    let native_mac = snap.as_ref().map_or(cfg!(target_os = "macos") && !ctrl_r.client.is_demo(), |s| s.platform == "macos");
+    let native_mac = snap
+        .as_ref()
+        .map_or(cfg!(target_os = "macos") && !ctrl_r.client.is_demo(), |s| {
+            s.platform == "macos"
+        });
     let lockdown_manual = snap.as_ref().is_some_and(|s| {
         #[cfg(target_os = "macos")]
-        if native_mac { return s.local_launch_hold; }
+        if native_mac {
+            return s.local_launch_hold;
+        }
         s.lockdown_manual
     });
     // The Mac host latches its own trip and reports it through `lockdown`.
@@ -69,8 +75,8 @@ pub fn render_breaker_page(
     #[cfg(target_os = "macos")]
     let mac_component = crate::mac_guard::system_component::state();
     #[cfg(target_os = "macos")]
-    let mac_ready = native_mac
-        && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
+    let mac_ready =
+        native_mac && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
     #[cfg(not(target_os = "macos"))]
     let mac_ready = false;
     let can_act = connected && !busy;
@@ -254,16 +260,26 @@ pub fn render_breaker_page(
                                                 .text_size(px(12.5))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(p.text_primary))
-                                                .child(if native_mac { "受管客户端" } else { "断网档位与受管应用" }),
+                                                .child(if native_mac {
+                                                    "受管客户端"
+                                                } else {
+                                                    "断网档位与受管应用"
+                                                }),
                                         )
                                         .child(
                                             div()
                                                 .text_size(px(11.))
                                                 .text_color(rgb(p.text_muted))
-                                                .child(if native_mac { "当前用户" } else { "支持无损恢复" }),
+                                                .child(if native_mac {
+                                                    "当前用户"
+                                                } else {
+                                                    "支持无损恢复"
+                                                }),
                                         ),
                                 )
-                                .when(!native_mac, |card| card.child(segmented_capsule_track(p).children(cut_items))),
+                                .when(!native_mac, |card| {
+                                    card.child(segmented_capsule_track(p).children(cut_items))
+                                }),
                         )
                         .child(
                             div()
@@ -282,9 +298,11 @@ pub fn render_breaker_page(
                                         div()
                                             .text_size(px(10.5))
                                             .text_color(rgb(p.badge_warn.text))
-                                            .child(
-                                                if native_mac { "可选择需要在进程实况中管理的应用。" } else { "未勾选受管桌面应用，熔断时不会执行应用级隔离。" },
-                                            ),
+                                            .child(if native_mac {
+                                                "可选择需要在进程实况中管理的应用。"
+                                            } else {
+                                                "未勾选受管桌面应用，熔断时不会执行应用级隔离。"
+                                            }),
                                     )
                                 }),
                         ),
@@ -488,14 +506,23 @@ pub fn render_breaker_page(
                                   cx: &mut Context<ConsoleWindowView>|
              -> Div {
                 let manual_process = native_mac && matches!(id, "br-sweep");
-                let extension = native_mac && !mac_ready && matches!(id, "br-lock-auto" | "br-wfp-boot");
+                let extension =
+                    native_mac && !mac_ready && matches!(id, "br-lock-auto" | "br-wfp-boot");
                 let editable = can_act && (!manual_process && !extension || on);
-                let sub = if manual_process { "可在「防线与进程实况」手动操作" }
-                    else if extension { "需要 NOVA 系统组件（防泄露页安装）" } else { sub };
-                let needs_exit_confirm = native_mac && !on && matches!(id, "mac-exit-gui" | "mac-exit-cli");
+                let sub = if manual_process {
+                    "可在「防线与进程实况」手动操作"
+                } else if extension {
+                    "需要 NOVA 系统组件（防泄露页安装）"
+                } else {
+                    sub
+                };
+                let needs_exit_confirm =
+                    native_mac && !on && matches!(id, "mac-exit-gui" | "mac-exit-cli");
                 let sub = if needs_exit_confirm && ctrl_c.read(cx).is_confirm_armed(id) {
                     "再次点击确认。将启用自动处置，合规检查失败时可能中断工作。"
-                } else { sub };
+                } else {
+                    sub
+                };
                 let mut cell = div()
                     .flex()
                     .flex_1()
@@ -535,7 +562,9 @@ pub fn render_breaker_page(
                         cx.listener(move |_, _, _, cx| {
                             let next = !on;
                             ctrl_c.update(cx, |c, cx| {
-                                if needs_exit_confirm && !c.arm_or_consume_confirm(id, cx) { return; }
+                                if needs_exit_confirm && !c.arm_or_consume_confirm(id, cx) {
+                                    return;
+                                }
                                 c.save_toggle_patch(
                                     id,
                                     next,
@@ -682,13 +711,34 @@ pub fn render_breaker_page(
             #[cfg(target_os = "macos")]
             if native_mac {
                 let mut tests = div().flex().gap(px(8.)).flex_wrap();
-                for (id, label) in [("claude", "核验 Claude"), ("codex", "核验 Codex"), ("antigravity", "核验 Antigravity")] {
-                    let ready = can_act && !ctrl.read(cx).is_scope_busy(&ActionScope::LaunchGate(id.into()));
+                for (id, label) in [
+                    ("claude", "核验 Claude"),
+                    ("codex", "核验 Codex"),
+                    ("antigravity", "核验 Antigravity"),
+                ] {
+                    let ready = can_act
+                        && !ctrl
+                            .read(cx)
+                            .is_scope_busy(&ActionScope::LaunchGate(id.into()));
                     let controller = ctrl.clone();
-                    tests = tests.child(action_button(gpui::ElementId::Name(format!("mac-gate-{id}").into()), label, ButtonKind::Secondary, ready, p)
-                        .when(ready, |b| b.on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                            controller.update(cx, |c, cx| c.test_mac_launch_gate(id, id, cx));
-                        }))));
+                    tests = tests.child(
+                        action_button(
+                            gpui::ElementId::Name(format!("mac-gate-{id}").into()),
+                            label,
+                            ButtonKind::Secondary,
+                            ready,
+                            p,
+                        )
+                        .when(ready, |b| {
+                            b.on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    controller
+                                        .update(cx, |c, cx| c.test_mac_launch_gate(id, id, cx));
+                                }),
+                            )
+                        }),
+                    );
                 }
                 let filter_available = crate::mac_guard::filter::available();
                 let filter_status = if crate::mac_guard::filter::online() {
@@ -701,16 +751,76 @@ pub fn render_breaker_page(
                 let network = ctrl.clone();
                 let processes = ctrl.clone();
                 let criteria = bento_card_bloom(p, 17., 13., choreo.tile(1, 0))
-                    .gap(px(9.)).child(div().font_weight(FontWeight::SEMIBOLD).child("启动前网络核验"))
-                    .child(div().text_size(px(11.5)).text_color(rgb(p.text_secondary)).child("按当前出口和白名单试验启动条件，核验过程不会打开客户端。"))
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("启动前网络核验"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(rgb(p.text_secondary))
+                            .child("按当前出口和白名单试验启动条件，核验过程不会打开客户端。"),
+                    )
                     .child(tests)
-                    .child(div().text_size(px(11.5)).text_color(rgb(p.text_secondary)).child(filter_status))
-                    .when(filter_available, |v| v.child(action_button("mac-enable-filter","启用系统网络过滤",ButtonKind::Secondary,true,p)
-                        .on_mouse_up(MouseButton::Left,cx.listener(|_,_,_,_| crate::mac_guard::filter::enable()))))
-                    .when(filter_available, |v| v.child(action_button("mac-disable-filter","停用系统网络过滤",ButtonKind::Secondary,true,p)
-                        .on_mouse_up(MouseButton::Left,cx.listener(|_,_,_,_| crate::mac_guard::filter::disable()))))
-                    .child(make_rule_cell("br-access", "要求系统代理或隧道", "每次受管启动重新读取 Mac 网络路径，无法确认时拒绝启动。", enforce_access_path, true, ctrl.clone(), |x, v| x.enforce_access_path = v, cx))
-                    .child(make_rule_cell("br-mac-leaks", "观察受管进程的连接", "在本机网络检查中显示连接采样与采集状态。", ctrl.read(cx).effective_toggle("br-mac-leaks", cfg.leak_watch), false, ctrl.clone(), |x, v| x.leak_watch = v, cx));
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(rgb(p.text_secondary))
+                            .child(filter_status),
+                    )
+                    .when(filter_available, |v| {
+                        v.child(
+                            action_button(
+                                "mac-enable-filter",
+                                "启用系统网络过滤",
+                                ButtonKind::Secondary,
+                                true,
+                                p,
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, _| crate::mac_guard::filter::enable()),
+                            ),
+                        )
+                    })
+                    .when(filter_available, |v| {
+                        v.child(
+                            action_button(
+                                "mac-disable-filter",
+                                "停用系统网络过滤",
+                                ButtonKind::Secondary,
+                                true,
+                                p,
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, _| crate::mac_guard::filter::disable()),
+                            ),
+                        )
+                    })
+                    .child(make_rule_cell(
+                        "br-access",
+                        "要求系统代理或隧道",
+                        "每次受管启动重新读取 Mac 网络路径，无法确认时拒绝启动。",
+                        enforce_access_path,
+                        true,
+                        ctrl.clone(),
+                        |x, v| x.enforce_access_path = v,
+                        cx,
+                    ))
+                    .child(make_rule_cell(
+                        "br-mac-leaks",
+                        "观察受管进程的连接",
+                        "在本机网络检查中显示连接采样与采集状态。",
+                        ctrl.read(cx)
+                            .effective_toggle("br-mac-leaks", cfg.leak_watch),
+                        false,
+                        ctrl.clone(),
+                        |x, v| x.leak_watch = v,
+                        cx,
+                    ));
                 let automatic = bento_card_bloom(p, 17., 13., choreo.tile(2, 0))
                     .gap(px(6.)).child(div().font_weight(FontWeight::SEMIBOLD).child("出口异常时的处置"))
                     .child(div().text_size(px(11.5)).text_color(rgb(p.text_secondary)).child("仅对勾选的客户端生效。连续两次实测地址不符合白名单且达到熔断阈值后，请求对应进程退出。单次超时不会结束会话。"))
@@ -741,14 +851,34 @@ pub fn render_breaker_page(
                             })))));
                 // Trip actions and the pf kill switch (needs the NOVA system component).
                 let mut cut_track = segmented_capsule_track(p);
-                for (mode, label) in [(crate::protocol::CutMode::Off, "仅退出受管客户端"), (crate::protocol::CutMode::Firewall, "全局断网（pf）")] {
-                    let selectable = can_act && (mac_ready || mode == crate::protocol::CutMode::Off);
+                for (mode, label) in [
+                    (crate::protocol::CutMode::Off, "仅退出受管客户端"),
+                    (crate::protocol::CutMode::Firewall, "全局断网（pf）"),
+                ] {
+                    let selectable =
+                        can_act && (mac_ready || mode == crate::protocol::CutMode::Off);
                     let ctrl_c = ctrl.clone();
                     cut_track = cut_track.child(
-                        segmented_capsule_item(gpui::ElementId::Name(format!("mac-cut-{mode:?}").into()), label, cfg.cut_mode == mode, p)
-                            .when(selectable, |item| item.on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                                ctrl_c.update(cx, |c, cx| c.save_config_patch(move |x| x.cut_mode = mode, "断网档位已更新", cx));
-                            }))),
+                        segmented_capsule_item(
+                            gpui::ElementId::Name(format!("mac-cut-{mode:?}").into()),
+                            label,
+                            cfg.cut_mode == mode,
+                            p,
+                        )
+                        .when(selectable, |item| {
+                            item.on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    ctrl_c.update(cx, |c, cx| {
+                                        c.save_config_patch(
+                                            move |x| x.cut_mode = mode,
+                                            "断网档位已更新",
+                                            cx,
+                                        )
+                                    });
+                                }),
+                            )
+                        }),
                     );
                 }
                 let mut protection = bento_card_bloom(p, 17., 13., choreo.tile(2, 0))
@@ -767,10 +897,25 @@ pub fn render_breaker_page(
                     protection = protection.child(div().text_size(px(11.)).text_color(rgb(p.badge_warn.text))
                         .child("全局断网、断网相关开关需要 NOVA 系统组件：到「防泄露 → 防漏护盾与雷达」点「安装系统组件」，输入一次管理员密码。"));
                 }
-                let body = div().w_full().flex().flex_col().gap(px(11.))
-                    .child(div().flex().gap(px(11.)).child(left_top).child(right_top)).child(criteria).child(protection).child(automatic).child(details);
-                return div().flex().flex_col().w_full().min_w(px(0.)).overflow_hidden().gap(px(10.))
-                    .child(choreo.slot(0).apply(tabs)).child(offset_pane(subtab_dx, body));
+                let body = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(11.))
+                    .child(div().flex().gap(px(11.)).child(left_top).child(right_top))
+                    .child(criteria)
+                    .child(protection)
+                    .child(automatic)
+                    .child(details);
+                return div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .gap(px(10.))
+                    .child(choreo.slot(0).apply(tabs))
+                    .child(offset_pane(subtab_dx, body));
             }
 
             let guide = page_guide_card(
@@ -965,7 +1110,9 @@ pub fn render_breaker_page(
                 let icon_key = agent_icon_key(&row.id, &row.kind);
                 let display_name = canonical_agent_label(&row.id, &row.name).to_string();
                 let ctrl_k = ctrl.clone();
-                let sub_line = if native_mac { format!("已检测到 {} 个运行进程", row.running_count) } else if row.orphan_count > 0 {
+                let sub_line = if native_mac {
+                    format!("已检测到 {} 个运行进程", row.running_count)
+                } else if row.orphan_count > 0 {
                     format!(
                         "运行 {} · 孤儿 {} · 隔离规则 {} 条",
                         row.running_count, row.orphan_count, row.firewall_rules
@@ -1071,7 +1218,13 @@ pub fn render_breaker_page(
                                         },
                                         6.0,
                                     ))
-                                    .child(if native_mac { if row.running_count > 0 { "运行中" } else { "未运行" } } else if row.quarantined {
+                                    .child(if native_mac {
+                                        if row.running_count > 0 {
+                                            "运行中"
+                                        } else {
+                                            "未运行"
+                                        }
+                                    } else if row.quarantined {
                                         "已隔离"
                                     } else {
                                         "正常放行"
@@ -1083,8 +1236,17 @@ pub fn render_breaker_page(
                                         format!("br-live-kill-{}", row.id).into(),
                                     ),
                                     if native_mac {
-                                        if ctrl.read(cx).is_confirm_armed(&format!("mac-stop-{}", row.id)) { "确认结束" } else { "结束进程" }
-                                    } else { "清理" },
+                                        if ctrl
+                                            .read(cx)
+                                            .is_confirm_armed(&format!("mac-stop-{}", row.id))
+                                        {
+                                            "确认结束"
+                                        } else {
+                                            "结束进程"
+                                        }
+                                    } else {
+                                        "清理"
+                                    },
                                     ButtonKind::Secondary,
                                     can_kill,
                                     p,
@@ -1098,7 +1260,14 @@ pub fn render_breaker_page(
                                         cx.listener(move |_, _, _, cx| {
                                             let id = rid.clone();
                                             ctrl_k.update(cx, |c, cx| {
-                                                if native_mac && !c.arm_or_consume_confirm(format!("mac-stop-{id}"), cx) { return; }
+                                                if native_mac
+                                                    && !c.arm_or_consume_confirm(
+                                                        format!("mac-stop-{id}"),
+                                                        cx,
+                                                    )
+                                                {
+                                                    return;
+                                                }
                                                 c.send_request(
                                                     PipeRequest::ForceKillAgent {
                                                         agent_id: Some(id),
@@ -1511,7 +1680,10 @@ pub fn render_breaker_page(
                 .w_full()
                 .gap(px(11.))
                 .child(live_card)
-                .when(!native_mac, |page| page.child(wfp_waterfall_card).child(choreo.tile(1, 1).apply(guide)))
+                .when(!native_mac, |page| {
+                    page.child(wfp_waterfall_card)
+                        .child(choreo.tile(1, 1).apply(guide))
+                })
         }
     };
 

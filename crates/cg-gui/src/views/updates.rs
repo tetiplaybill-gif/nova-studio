@@ -356,8 +356,7 @@ pub fn render_updates_page(
         concat!("v", env!("CARGO_PKG_VERSION")),
     );
     let cg_has_up = cg.phase == UpdateCheckPhase::UpdateAvailable;
-    let cg_release_url =
-        cg_has_up.then_some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL);
+    let cg_release_url = cg_has_up.then_some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL);
     let cg_age = format_relative_secs(cg.checked_at, now);
     let cg_latest = fmt_ver(cg.latest_version.as_deref(), false, "待检查");
 

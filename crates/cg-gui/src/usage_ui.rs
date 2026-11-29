@@ -3,7 +3,9 @@
 use crate::app::{AppController, ConsoleWindowView};
 use crate::theme::{BadgeTone, ThemePalette};
 use crate::usage::{self, CostTotals, Provider, Snapshot};
-use crate::widgets::controls::{ButtonKind, action_button, bento_card, spinning_ui_icon, status_pill};
+use crate::widgets::controls::{
+    ButtonKind, action_button, bento_card, spinning_ui_icon, status_pill,
+};
 use cg_protocol::{AccessLevel, GuardSnapshot, Lifecycle, ProtectionState};
 use gpui::{Context, Div, Entity, FontWeight, MouseButton, div, prelude::*, px, relative, rgb};
 use serde::{Deserialize, Serialize};
@@ -58,7 +60,10 @@ impl UsageCards {
         }
     }
     fn save(&self) {
-        let prefs = Prefs { show_used: self.show_used, claude_keychain_ok: self.claude_keychain_ok };
+        let prefs = Prefs {
+            show_used: self.show_used,
+            claude_keychain_ok: self.claude_keychain_ok,
+        };
         if let (Some(p), Ok(t)) = (prefs_path(), serde_json::to_string(&prefs)) {
             let _ = std::fs::write(p, t);
         }
@@ -91,7 +96,11 @@ pub fn usage_route(s: &GuardSnapshot, now: u64) -> Result<Option<String>, String
     match (s.access.level, s.access.proxy_addr.as_deref()) {
         (AccessLevel::SystemProxy, Some(addr)) if !addr.trim().is_empty() => {
             let addr = addr.trim();
-            Ok(Some(if addr.contains("://") { addr.to_string() } else { format!("http://{addr}") }))
+            Ok(Some(if addr.contains("://") {
+                addr.to_string()
+            } else {
+                format!("http://{addr}")
+            }))
         }
         (AccessLevel::Tun, _) => Ok(None),
         _ => Err("等待守护核验代理后读取额度".into()),
@@ -114,20 +123,26 @@ impl AppController {
         }
         self.usage.generation += 1;
         let generation = self.usage.generation;
-        let route = self.snapshot.as_deref().map(|s| usage_route(s, crate::demo::now_unix_secs()))
+        let route = self
+            .snapshot
+            .as_deref()
+            .map(|s| usage_route(s, crate::demo::now_unix_secs()))
             .unwrap_or_else(|| Err("等待守护连接".into()));
         let keychain_ok = self.usage.claude_keychain_ok;
         for provider in [Provider::Claude, Provider::Codex] {
             self.usage.card_mut(provider).loading = true;
             let route = route.clone();
             cx.spawn(async move |this, cx| {
-                let (fetched, cost) = cx.background_executor().spawn(async move {
-                    let fetched = route.and_then(|proxy| match provider {
-                        Provider::Claude => usage::fetch_claude(proxy.as_deref(), keychain_ok),
-                        Provider::Codex => usage::fetch_codex(proxy.as_deref()),
-                    });
-                    (fetched, usage::scan_costs(provider))
-                }).await;
+                let (fetched, cost) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let fetched = route.and_then(|proxy| match provider {
+                            Provider::Claude => usage::fetch_claude(proxy.as_deref(), keychain_ok),
+                            Provider::Codex => usage::fetch_codex(proxy.as_deref()),
+                        });
+                        (fetched, usage::scan_costs(provider))
+                    })
+                    .await;
                 let _ = this.update(cx, |c, cx| {
                     if c.usage.generation != generation {
                         return;
@@ -155,7 +170,9 @@ impl AppController {
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(REFRESH_SECS)).await;
+            cx.background_executor()
+                .timer(Duration::from_secs(REFRESH_SECS))
+                .await;
             let _ = this.update(cx, |c, cx| {
                 if c.usage.generation == generation {
                     c.usage_refresh(cx);
@@ -181,30 +198,80 @@ impl AppController {
 // ---------------------------------------------------------------- views
 
 fn muted(text: impl Into<gpui::SharedString>, p: &ThemePalette) -> Div {
-    div().text_size(px(11.5)).line_height(px(16.)).text_color(rgb(p.text_muted)).child(text.into())
+    div()
+        .text_size(px(11.5))
+        .line_height(px(16.))
+        .text_color(rgb(p.text_muted))
+        .child(text.into())
 }
 
 fn progress_bar(fill: f64, accent: u32, pace: Option<(f64, bool)>, p: &ThemePalette) -> Div {
     let track = if p.is_dark { 0x3A3A40 } else { 0xE4E4E8 };
-    let mut bar = div().relative().w_full().h(px(6.)).rounded(px(3.)).bg(rgb(track)).overflow_hidden()
-        .child(div().absolute().top_0().left_0().h_full().rounded(px(3.)).w(relative((fill / 100.0) as f32)).bg(rgb(accent)));
+    let mut bar = div()
+        .relative()
+        .w_full()
+        .h(px(6.))
+        .rounded(px(3.))
+        .bg(rgb(track))
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .rounded(px(3.))
+                .w(relative((fill / 100.0) as f32))
+                .bg(rgb(accent)),
+        );
     if let Some((pos, deficit)) = pace {
         let stripe = if deficit { 0xE5484D } else { 0x30A46C };
-        bar = bar.child(div().absolute().top_0().h_full().w(px(2.)).left(relative((pos / 100.0) as f32)).bg(rgb(stripe)));
+        bar = bar.child(
+            div()
+                .absolute()
+                .top_0()
+                .h_full()
+                .w(px(2.))
+                .left(relative((pos / 100.0) as f32))
+                .bg(rgb(stripe)),
+        );
     }
     bar
 }
 
 fn metric_row(w: &usage::Window, accent: u32, show_used: bool, now: i64, p: &ThemePalette) -> Div {
     let pace = usage::pace(w, now);
-    let mut row = div().flex().flex_col().gap(px(6.))
+    let mut row = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
         .child(
-            div().flex().items_baseline().justify_between().gap(px(8.))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text_primary))
-                    .child(format!("{} {}", w.title, usage::percent_label(w.used, show_used))))
-                .when_some(usage::reset_text(w.resets_at, now), |d, t| d.child(muted(t, p))),
+            div()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(p.text_primary))
+                        .child(format!(
+                            "{} {}",
+                            w.title,
+                            usage::percent_label(w.used, show_used)
+                        )),
+                )
+                .when_some(usage::reset_text(w.resets_at, now), |d, t| {
+                    d.child(muted(t, p))
+                }),
         )
-        .child(progress_bar(usage::fill_percent(w.used, show_used), accent, pace.as_ref().map(|x| usage::pace_marker(x, show_used)), p));
+        .child(progress_bar(
+            usage::fill_percent(w.used, show_used),
+            accent,
+            pace.as_ref().map(|x| usage::pace_marker(x, show_used)),
+            p,
+        ));
     if let Some(pace) = pace {
         row = row.child(muted(usage::pace_text(&pace), p));
     }
@@ -238,22 +305,85 @@ fn render_card(
         ("尚无用量".to_string(), false)
     };
 
-    let mut card = bento_card(p).p(px(14.)).gap(px(10.)).min_w(px(0.)).flex_1()
+    let mut card = bento_card(p)
+        .p(px(14.))
+        .gap(px(10.))
+        .min_w(px(0.))
+        .flex_1()
         .child(
-            div().flex().flex_col().gap(px(3.))
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
                 .child(
-                    div().flex().items_baseline().justify_between().gap(px(8.))
-                        .child(div().flex().items_center().gap(px(7.))
-                            .child(div().w(px(8.)).h(px(8.)).rounded(px(4.)).bg(rgb(accent)))
-                            .child(div().text_size(px(14.5)).font_weight(FontWeight::BOLD).text_color(rgb(p.text_primary)).child(provider.name())))
-                        .when_some(snap.and_then(|s| s.email.clone()), |d, e| d.child(div().min_w(px(0.)).truncate().text_size(px(12.)).text_color(rgb(p.text_secondary)).child(e))),
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(7.))
+                                .child(div().w(px(8.)).h(px(8.)).rounded(px(4.)).bg(rgb(accent)))
+                                .child(
+                                    div()
+                                        .text_size(px(14.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(p.text_primary))
+                                        .child(provider.name()),
+                                ),
+                        )
+                        .when_some(snap.and_then(|s| s.email.clone()), |d, e| {
+                            d.child(
+                                div()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(p.text_secondary))
+                                    .child(e),
+                            )
+                        }),
                 )
                 .child(
-                    div().flex().items_center().justify_between().gap(px(8.))
-                        .child(div().flex().items_center().gap(px(6.))
-                            .when(state.loading, |d| d.child(spinning_ui_icon(if provider == Provider::Claude { "usage-spin-claude" } else { "usage-spin-codex" }, "icons/ui/refresh.svg", 11.0, p.text_muted, true)))
-                            .child(div().text_size(px(11.5)).text_color(rgb(if tone_err { p.badge_fail.text } else { p.text_muted })).child(subtitle)))
-                        .when_some(snap.and_then(|s| s.plan.clone()), |d, plan| d.child(status_pill(plan, BadgeTone::Muted, p))),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .when(state.loading, |d| {
+                                    d.child(spinning_ui_icon(
+                                        if provider == Provider::Claude {
+                                            "usage-spin-claude"
+                                        } else {
+                                            "usage-spin-codex"
+                                        },
+                                        "icons/ui/refresh.svg",
+                                        11.0,
+                                        p.text_muted,
+                                        true,
+                                    ))
+                                })
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(rgb(if tone_err {
+                                            p.badge_fail.text
+                                        } else {
+                                            p.text_muted
+                                        }))
+                                        .child(subtitle),
+                                ),
+                        )
+                        .when_some(snap.and_then(|s| s.plan.clone()), |d, plan| {
+                            d.child(status_pill(plan, BadgeTone::Muted, p))
+                        }),
                 ),
         )
         .child(divider(p));
@@ -279,22 +409,67 @@ fn render_card(
 
     if let Some(s) = snap {
         if provider == Provider::Codex && (s.credits.is_some() || s.credits_unlimited) {
-            let value = if s.credits_unlimited { "无限".to_string() } else { format!("{:.2}", s.credits.unwrap_or(0.0)) };
+            let value = if s.credits_unlimited {
+                "无限".to_string()
+            } else {
+                format!("{:.2}", s.credits.unwrap_or(0.0))
+            };
             card = card.child(divider(p)).child(
-                div().flex().justify_between()
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text_primary)).child("额度"))
-                    .child(div().text_size(px(13.)).text_color(rgb(p.text_secondary)).child(value)),
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(p.text_primary))
+                            .child("额度"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(rgb(p.text_secondary))
+                            .child(value),
+                    ),
             );
         }
         if let Some(e) = &s.extra {
-            let used_pct = if e.limit > 0.0 { (e.used / e.limit * 100.0).clamp(0.0, 100.0) } else { 0.0 };
-            let fill = if show_used { used_pct } else { 100.0 - used_pct };
-            let money = |v: f64| if e.currency == "USD" { usage::usd(v) } else { format!("{v:.2} {}", e.currency) };
+            let used_pct = if e.limit > 0.0 {
+                (e.used / e.limit * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let fill = if show_used {
+                used_pct
+            } else {
+                100.0 - used_pct
+            };
+            let money = |v: f64| {
+                if e.currency == "USD" {
+                    usage::usd(v)
+                } else {
+                    format!("{v:.2} {}", e.currency)
+                }
+            };
             card = card.child(divider(p)).child(
-                div().flex().flex_col().gap(px(6.))
-                    .child(div().flex().items_baseline().justify_between()
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text_primary)).child("额外用量"))
-                        .child(muted(format!("{} / {}", money(e.used), money(e.limit)), p)))
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(p.text_primary))
+                                    .child("额外用量"),
+                            )
+                            .child(muted(format!("{} / {}", money(e.used), money(e.limit)), p)),
+                    )
                     .child(progress_bar(fill, accent, None, p)),
             );
         }
@@ -302,15 +477,36 @@ fn render_card(
 
     if let Some(cost) = &state.cost {
         card = card.child(divider(p)).child(
-            div().flex().flex_col().gap(px(3.))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text_primary)).child("费用"))
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(p.text_primary))
+                        .child("费用"),
+                )
                 .when(cost.has_logs, |d| {
                     let (today, month) = usage::cost_lines(cost);
-                    d.child(div().text_size(px(12.)).text_color(rgb(p.text_secondary)).child(today))
-                        .child(div().text_size(px(12.)).text_color(rgb(p.text_secondary)).child(month))
-                        .child(muted("根据本地日志估算，可能与实际账单不同", p))
+                    d.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.text_secondary))
+                            .child(today),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.text_secondary))
+                            .child(month),
+                    )
+                    .child(muted("根据本地日志估算，可能与实际账单不同", p))
                 })
-                .when(!cost.has_logs, |d| d.child(muted("近 30 天没有本地使用记录", p))),
+                .when(!cost.has_logs, |d| {
+                    d.child(muted("近 30 天没有本地使用记录", p))
+                }),
         );
     }
     card
@@ -324,23 +520,89 @@ pub fn render_usage_section(
 ) -> Div {
     let (claude, codex, show_used, busy) = {
         let r = ctrl.read(cx);
-        (r.usage.claude.clone(), r.usage.codex.clone(), r.usage.show_used, r.usage.claude.loading || r.usage.codex.loading)
+        (
+            r.usage.claude.clone(),
+            r.usage.codex.clone(),
+            r.usage.show_used,
+            r.usage.claude.loading || r.usage.codex.loading,
+        )
     };
     let ctrl_refresh = ctrl.clone();
     let ctrl_toggle = ctrl.clone();
     let claude_card = render_card(Provider::Claude, &claude, show_used, &ctrl, p, cx);
     let codex_card = render_card(Provider::Codex, &codex, show_used, &ctrl, p, cx);
-    div().flex().flex_col().gap(px(8.)).w_full()
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .w_full()
         .child(
-            div().flex().items_center().justify_between().gap(px(8.))
-                .child(div().flex().items_baseline().gap(px(8.))
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.text_primary)).child("AI 用量"))
-                    .child(muted("每 5 分钟刷新 · 经已核验的代理读取", p)))
-                .child(div().flex().gap(px(8.))
-                    .child(action_button("usage-toggle", if show_used { "显示剩余" } else { "显示已使用" }, ButtonKind::Ghost, true, p)
-                        .on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| { ctrl_toggle.update(cx, |c, cx| c.usage_toggle_used(cx)); })))
-                    .child(action_button("usage-refresh", if busy { "正在刷新" } else { "刷新" }, ButtonKind::Secondary, !busy, p)
-                        .on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| { ctrl_refresh.update(cx, |c, cx| c.usage_refresh(cx)); })))),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text_primary))
+                                .child("AI 用量"),
+                        )
+                        .child(muted("每 5 分钟刷新 · 经已核验的代理读取", p)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            action_button(
+                                "usage-toggle",
+                                if show_used {
+                                    "显示剩余"
+                                } else {
+                                    "显示已使用"
+                                },
+                                ButtonKind::Ghost,
+                                true,
+                                p,
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    ctrl_toggle.update(cx, |c, cx| c.usage_toggle_used(cx));
+                                }),
+                            ),
+                        )
+                        .child(
+                            action_button(
+                                "usage-refresh",
+                                if busy { "正在刷新" } else { "刷新" },
+                                ButtonKind::Secondary,
+                                !busy,
+                                p,
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    ctrl_refresh.update(cx, |c, cx| c.usage_refresh(cx));
+                                }),
+                            ),
+                        ),
+                ),
         )
-        .child(div().flex().items_start().gap(px(11.)).w_full().child(claude_card).child(codex_card))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(11.))
+                .w_full()
+                .child(claude_card)
+                .child(codex_card),
+        )
 }

@@ -69,8 +69,8 @@ pub fn render_environment_page(
     #[cfg(target_os = "macos")]
     let mac_component = crate::mac_guard::system_component::state();
     #[cfg(target_os = "macos")]
-    let mac_ready = native_mac
-        && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
+    let mac_ready =
+        native_mac && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
     #[cfg(not(target_os = "macos"))]
     let mac_ready = false;
     #[cfg(target_os = "macos")]
@@ -195,7 +195,11 @@ pub fn render_environment_page(
             .child(
                 subtab_item(
                     "env-tab-hooks",
-                    if native_mac { "终端保护" } else { "CLI 门禁 & WSL2" },
+                    if native_mac {
+                        "终端保护"
+                    } else {
+                        "CLI 门禁 & WSL2"
+                    },
                     tab == EnvSubTab::HooksWsl,
                     hooks_alert.then_some(p.badge_warn.dot),
                     None,
@@ -211,25 +215,27 @@ pub fn render_environment_page(
                     }),
                 ),
             )
-            .when(true, |bar| bar.child(
-                subtab_item(
-                    "env-tab-ag",
-                    "反重力代理注入",
-                    tab == EnvSubTab::Antigravity,
-                    ag_issue.then_some(p.badge_fail.dot),
-                    None,
-                    p,
+            .when(true, |bar| {
+                bar.child(
+                    subtab_item(
+                        "env-tab-ag",
+                        "反重力代理注入",
+                        tab == EnvSubTab::Antigravity,
+                        ag_issue.then_some(p.badge_fail.dot),
+                        None,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            ctrl_t2.update(cx, |c, cx| {
+                                c.env_tab = EnvSubTab::Antigravity;
+                                cx.notify();
+                            });
+                        }),
+                    ),
                 )
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(move |_, _, _, cx| {
-                        ctrl_t2.update(cx, |c, cx| {
-                            c.env_tab = EnvSubTab::Antigravity;
-                            cx.notify();
-                        });
-                    }),
-                ),
-            ))
+            })
             .child(
                 subtab_item(
                     "env-tab-tz",
@@ -702,26 +708,28 @@ pub fn render_environment_page(
                                     .border_b_1()
                                     .border_color(rgb(p.card_border)),
                                 )
-                                .when(!native_mac, |d| d.child(switch_row_gated(
-                                    "env-leak-trip",
-                                    "发现直连自动熔断",
-                                    "默认仅告警，确认无误报后可开启",
-                                    leak_trip_on,
-                                    can_act,
-                                    p,
-                                    cx.listener(move |_, _, _, cx| {
-                                        let next = !leak_trip_on;
-                                        ctrl_lt.update(cx, |c, cx| {
-                                            c.save_toggle_patch(
-                                                "env-leak-trip",
-                                                next,
-                                                move |x| x.leak_trip = next,
-                                                "直连自动熔断已更新",
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                                ))),
+                                .when(!native_mac, |d| {
+                                    d.child(switch_row_gated(
+                                        "env-leak-trip",
+                                        "发现直连自动熔断",
+                                        "默认仅告警，确认无误报后可开启",
+                                        leak_trip_on,
+                                        can_act,
+                                        p,
+                                        cx.listener(move |_, _, _, cx| {
+                                            let next = !leak_trip_on;
+                                            ctrl_lt.update(cx, |c, cx| {
+                                                c.save_toggle_patch(
+                                                    "env-leak-trip",
+                                                    next,
+                                                    move |x| x.leak_trip = next,
+                                                    "直连自动熔断已更新",
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                    ))
+                                }),
                         )
                         .child(
                             inset_box(p)
@@ -854,7 +862,14 @@ pub fn render_environment_page(
                                 .when(!native_mac || mac_ready, |d| d.child(left_shield))
                                 .when(native_mac && !mac_ready, |d| {
                                     #[cfg(target_os = "macos")]
-                                    let d = d.child(mac_component_card(ctrl.clone(), mac_component, mac_busy, choreo.tile(0, 0), p, cx));
+                                    let d = d.child(mac_component_card(
+                                        ctrl.clone(),
+                                        mac_component,
+                                        mac_busy,
+                                        choreo.tile(0, 0),
+                                        p,
+                                        cx,
+                                    ));
                                     d
                                 }),
                         )
@@ -2389,26 +2404,78 @@ pub fn render_environment_page(
                     let ready = can_act && installed;
                     let launch = ctrl.clone();
                     let copy = ctrl.clone();
-                    card = card.child(div().flex().items_center().gap(px(8.))
-                        .child(div().flex_1().child(client.name()))
-                        .child(tone_tag(if installed { "已检测到" } else { "未检测到" },
-                                        if installed { BadgeTone::Pass } else { BadgeTone::Muted }, p))
-                        .child(action_button(gpui::ElementId::Name(format!("mac-open-{}", client.id()).into()),
-                            "打开终端", ButtonKind::Secondary, ready, p)
-                            .when(ready, |el| el.on_mouse_up(MouseButton::Left, cx.listener(move |_,_,_,cx| {
-                                launch.update(cx, |c,cx| c.open_managed_terminal(client,cx));
-                            }))))
-                        .child(action_button(gpui::ElementId::Name(format!("mac-copy-{}", client.id()).into()),
-                            "复制命令", ButtonKind::Secondary, ready, p)
-                            .when(ready, |el| el.on_mouse_up(MouseButton::Left,cx.listener(move |_,_,_,cx| {
-                                copy.update(cx, |c,cx| match client.terminal_command() {
-                                    Ok(cmd) => c.copy_to_clipboard(cmd,"终端命令",cx),
-                                    Err(error) => c.set_toast(error,false,cx),
-                                });
-                            })))));
+                    card = card.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().flex_1().child(client.name()))
+                            .child(tone_tag(
+                                if installed {
+                                    "已检测到"
+                                } else {
+                                    "未检测到"
+                                },
+                                if installed {
+                                    BadgeTone::Pass
+                                } else {
+                                    BadgeTone::Muted
+                                },
+                                p,
+                            ))
+                            .child(
+                                action_button(
+                                    gpui::ElementId::Name(
+                                        format!("mac-open-{}", client.id()).into(),
+                                    ),
+                                    "打开终端",
+                                    ButtonKind::Secondary,
+                                    ready,
+                                    p,
+                                )
+                                .when(ready, |el| {
+                                    el.on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| {
+                                            launch.update(cx, |c, cx| {
+                                                c.open_managed_terminal(client, cx)
+                                            });
+                                        }),
+                                    )
+                                }),
+                            )
+                            .child(
+                                action_button(
+                                    gpui::ElementId::Name(
+                                        format!("mac-copy-{}", client.id()).into(),
+                                    ),
+                                    "复制命令",
+                                    ButtonKind::Secondary,
+                                    ready,
+                                    p,
+                                )
+                                .when(ready, |el| {
+                                    el.on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| {
+                                            copy.update(cx, |c, cx| {
+                                                match client.terminal_command() {
+                                                    Ok(cmd) => {
+                                                        c.copy_to_clipboard(cmd, "终端命令", cx)
+                                                    }
+                                                    Err(error) => c.set_toast(error, false, cx),
+                                                }
+                                            });
+                                        }),
+                                    )
+                                }),
+                            ),
+                    );
                 }
                 card
-            } else { hooks_card };
+            } else {
+                hooks_card
+            };
 
             let wsl_card = bento_card_bloom(p, 16.0, 14.0, choreo.tile(0, 1))
                 .flex_1()
@@ -2826,7 +2893,11 @@ fn render_antigravity_proxy_card(
         is_repairing,
         ag_running,
     } = ctx;
-    let native_mac = ctrl.read(cx).snapshot.as_ref().is_some_and(|s| s.platform == "macos");
+    let native_mac = ctrl
+        .read(cx)
+        .snapshot
+        .as_ref()
+        .is_some_and(|s| s.platform == "macos");
     let can_repair = connected && !tripped && ag.installed && !is_repairing;
     let repair_confirm_armed = ctrl.read(cx).is_confirm_armed("env-ag-repair-running");
     let ctrl_kill_ag = ctrl.clone();
@@ -2899,15 +2970,27 @@ fn render_antigravity_proxy_card(
         &[
             (
                 "1. 强制接管流量",
-                if cfg!(target_os = "macos") { "Antigravity 的语言服务不一定跟随系统代理；Mac 版写入编辑器的 http.proxy 并设为强制覆盖，全部经本地代理转发。" } else { "Antigravity 部分后台组件不走系统代理，注入后强制全部经本地代理转发。" },
+                if cfg!(target_os = "macos") {
+                    "Antigravity 的语言服务不一定跟随系统代理；Mac 版写入编辑器的 http.proxy 并设为强制覆盖，全部经本地代理转发。"
+                } else {
+                    "Antigravity 部分后台组件不走系统代理，注入后强制全部经本地代理转发。"
+                },
             ),
             (
                 "2. 更新覆盖风险",
-                if cfg!(target_os = "macos") { "设置保存在你的用户目录，客户端更新不会覆盖；端口变化时会提示不一致。" } else { "客户端自动更新可能覆盖 version.dll 导致注入失效，系统会及时告警。" },
+                if cfg!(target_os = "macos") {
+                    "设置保存在你的用户目录，客户端更新不会覆盖；端口变化时会提示不一致。"
+                } else {
+                    "客户端自动更新可能覆盖 version.dll 导致注入失效，系统会及时告警。"
+                },
             ),
             (
                 "3. 自动与手动修复",
-                if cfg!(target_os = "macos") { "开启自动修复后，设置缺失或端口漂移时自动写回；也可手动点修复。改用 TUN 可关闭。" } else { "默认自更新后后台静默补回注入模块与配置，也可点「下载并热修复」；改用 TUN 可关闭。" },
+                if cfg!(target_os = "macos") {
+                    "开启自动修复后，设置缺失或端口漂移时自动写回；也可手动点修复。改用 TUN 可关闭。"
+                } else {
+                    "默认自更新后后台静默补回注入模块与配置，也可点「下载并热修复」；改用 TUN 可关闭。"
+                },
             ),
         ],
         p,
@@ -3423,8 +3506,16 @@ pub(crate) fn mac_component_card(
                 spinning_action_button(
                     "mac-system-component",
                     "icons/ui/shield.svg",
-                    if busy { "等待管理员确认…" } else { action },
-                    if install { ButtonKind::Primary } else { ButtonKind::Ghost },
+                    if busy {
+                        "等待管理员确认…"
+                    } else {
+                        action
+                    },
+                    if install {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Ghost
+                    },
                     ready,
                     busy,
                     p,

@@ -155,7 +155,8 @@ pub fn unprotect_bytes(ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
 /// Unit tests never touch the user's login Keychain.
 #[cfg(all(target_os = "macos", test))]
 fn test_seal_key() -> &'static crate::macos_seal::NotificationKey {
-    static KEY: std::sync::OnceLock<crate::macos_seal::NotificationKey> = std::sync::OnceLock::new();
+    static KEY: std::sync::OnceLock<crate::macos_seal::NotificationKey> =
+        std::sync::OnceLock::new();
     KEY.get_or_init(|| crate::macos_seal::NotificationKey::ephemeral().expect("ephemeral key"))
 }
 #[cfg(all(target_os = "macos", test))]
@@ -538,10 +539,16 @@ pub fn aes256_gcm_encrypt(
     plaintext: &[u8],
 ) -> Result<(Vec<u8>, [u8; 16]), String> {
     use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
-    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?);
+    let key = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?,
+    );
     let mut buf = plaintext.to_vec();
     let tag = key
-        .seal_in_place_separate_tag(Nonce::assume_unique_for_key(*nonce_12), Aad::from(aad), &mut buf)
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(*nonce_12),
+            Aad::from(aad),
+            &mut buf,
+        )
         .map_err(|_| "AES-256-GCM encryption failed".to_string())?;
     let mut t = [0u8; 16];
     t.copy_from_slice(tag.as_ref());
@@ -579,12 +586,18 @@ pub fn aes256_gcm_decrypt(
     tag_16: &[u8; 16],
 ) -> Result<Vec<u8>, String> {
     use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
-    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?);
+    let key = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?,
+    );
     let mut buf = Vec::with_capacity(ciphertext.len() + 16);
     buf.extend_from_slice(ciphertext);
     buf.extend_from_slice(tag_16);
     let plain = key
-        .open_in_place(Nonce::assume_unique_for_key(*nonce_12), Aad::from(aad), &mut buf)
+        .open_in_place(
+            Nonce::assume_unique_for_key(*nonce_12),
+            Aad::from(aad),
+            &mut buf,
+        )
         .map_err(|_| "AES-256-GCM 校验失败：备份已损坏或被篡改".to_string())?;
     Ok(plain.to_vec())
 }

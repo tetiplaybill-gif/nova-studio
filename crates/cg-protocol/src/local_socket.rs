@@ -1,5 +1,5 @@
 //! Private macOS transport for the same framed request/response protocol as Windows.
-use crate::{read_frame, write_frame, PipeRequest, PipeResponse};
+use crate::{PipeRequest, PipeResponse, read_frame, write_frame};
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
@@ -77,22 +77,56 @@ pub fn unavailable_reason(request: &PipeRequest) -> Option<&'static str> {
     use PipeRequest::*;
     let why = match request {
         SetManualLockdown { .. } | TriggerPanicLockdown => "当前没有需要解除的封锁。",
-        SyncLeakShield => "需要 NOVA 系统组件。请在「防泄露」页点「安装系统组件」，输入一次管理员密码。",
+        SyncLeakShield => {
+            "需要 NOVA 系统组件。请在「防泄露」页点「安装系统组件」，输入一次管理员密码。"
+        }
         ClearWfpBlockedEvents => "WFP 拦截日志由 Windows 内核生成；此 Mac 没有 WFP 日志可清除。",
         ConfigureCliHooks { .. } => "终端保护由 NOVA Guard 的 Mac 服务处理。",
         SyncWslBridge => "WSL 联动需要 Windows Subsystem for Linux，macOS 没有该子系统。",
         GenerateVaultShortcuts { .. } => "Mac 使用「创建桌面工作区替身」。",
-        DeleteVault { purge_disk_data: true, .. } =>
-            "此 Mac 包支持移除工作区记录。清除磁盘文件请先在 Finder 核对工作区内容。",
-        SetLocalLaunchHold { .. } | GetSnapshot | RecheckNow { .. } | SetPolicyPreset { .. } | SaveConfig { .. } | Pause { .. }
-        | RecoverSafeFlowA | DisarmAndRestoreFlowB { .. } | Rearm | CheckLaunchGate { .. }
-        | SweepOrphans | ForceKillAgent { .. } | ProbeOnboarding | CompleteOnboarding { .. }
-        | QueryLogs { .. } | CheckUpdates { .. } | SaveFeishuConfig { .. } | TestFeishu { .. }
-        | SwitchProxyNode { .. } | ExportDiagnostics | NotifySystemShutdown | FastHookGate { .. }
-        | UpsertVault { .. } | DeleteVault { purge_disk_data: false, .. } | ListCleanRoomBackups
-        | ClearGeoVelocityCooldown | BuildHealthCard { .. } | RunDeepRiskAudit | RepairAntigravityProxy | ScanCleanRoom { .. } | ExecuteCleanRoom { .. }
-        | RestoreCleanRoomBackup { .. } | LaunchVault { .. } | StopVault { .. }
-        | ApplyEnvAlignment { .. } | RollbackEnvAlignment => return None,
+        DeleteVault {
+            purge_disk_data: true,
+            ..
+        } => "此 Mac 包支持移除工作区记录。清除磁盘文件请先在 Finder 核对工作区内容。",
+        SetLocalLaunchHold { .. }
+        | GetSnapshot
+        | RecheckNow { .. }
+        | SetPolicyPreset { .. }
+        | SaveConfig { .. }
+        | Pause { .. }
+        | RecoverSafeFlowA
+        | DisarmAndRestoreFlowB { .. }
+        | Rearm
+        | CheckLaunchGate { .. }
+        | SweepOrphans
+        | ForceKillAgent { .. }
+        | ProbeOnboarding
+        | CompleteOnboarding { .. }
+        | QueryLogs { .. }
+        | CheckUpdates { .. }
+        | SaveFeishuConfig { .. }
+        | TestFeishu { .. }
+        | SwitchProxyNode { .. }
+        | ExportDiagnostics
+        | NotifySystemShutdown
+        | FastHookGate { .. }
+        | UpsertVault { .. }
+        | DeleteVault {
+            purge_disk_data: false,
+            ..
+        }
+        | ListCleanRoomBackups
+        | ClearGeoVelocityCooldown
+        | BuildHealthCard { .. }
+        | RunDeepRiskAudit
+        | RepairAntigravityProxy
+        | ScanCleanRoom { .. }
+        | ExecuteCleanRoom { .. }
+        | RestoreCleanRoomBackup { .. }
+        | LaunchVault { .. }
+        | StopVault { .. }
+        | ApplyEnvAlignment { .. }
+        | RollbackEnvAlignment => return None,
     };
     Some(why)
 }

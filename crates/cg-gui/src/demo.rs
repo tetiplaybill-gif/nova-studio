@@ -1511,8 +1511,8 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
         version: env!("CARGO_PKG_VERSION").into(),
         platform: "windows".into(),
         network_isolation_supported: true,
-            #[cfg(target_os = "macos")]
-            local_launch_hold: false,
+        #[cfg(target_os = "macos")]
+        local_launch_hold: false,
         lifecycle,
         protection,
         cfg_rev: 3,

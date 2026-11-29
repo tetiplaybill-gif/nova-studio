@@ -837,7 +837,9 @@ pub fn fetch_nova_guard_release(
         .call()
         .map_err(|e| map_transport_err(route, e))?;
     if response.status() != 200 {
-        return Err(PlatformError::Network("NOVA Guard 更新服务返回异常状态".into()));
+        return Err(PlatformError::Network(
+            "NOVA Guard 更新服务返回异常状态".into(),
+        ));
     }
     let version = parse_nova_guard_version(&read_response_body(route, response)?)?;
     Ok(GithubReleaseInfo {
@@ -1235,15 +1237,26 @@ pub fn fetch_claude_macos_latest(route: &ProbeRoute, timeout: Duration) -> Platf
     // Publisher's universal Mac feed. The downloads URLs in its payload are not executed.
     let api = "https://downloads.claude.ai/releases/darwin/universal/RELEASES.json";
     let client = build_update_agent(route, timeout, 0)?;
-    let response = client.get(api).set("Accept", "application/json").call()
-        .map_err(|e| map_transport_err(route,e))?;
+    let response = client
+        .get(api)
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| map_transport_err(route, e))?;
     if response.status() != 200 {
-        return Err(PlatformError::Network(format!("Mac 版本源返回 HTTP {}", response.status())));
+        return Err(PlatformError::Network(format!(
+            "Mac 版本源返回 HTTP {}",
+            response.status()
+        )));
     }
     let feed: MacFeed = serde_json::from_str(&read_response_body(route, response)?)
         .map_err(|_| PlatformError::Network("Mac 版本源未返回有效版本".into()))?;
-    if feed.release.len() > 64 || feed.release.split('.').count() < 2 ||
-        !feed.release.split('.').all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit())) {
+    if feed.release.len() > 64
+        || feed.release.split('.').count() < 2
+        || !feed
+            .release
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+    {
         return Err(PlatformError::Network("Mac 版本源的版本格式无效".into()));
     }
     Ok(feed.release)
@@ -1870,10 +1883,7 @@ where
             next.release_url = Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL.into());
             if is_version_newer(&rel.version, &cur) {
                 next.phase = UpdateCheckPhase::UpdateAvailable;
-                next.note = format!(
-                    "发现 NOVA Guard 新版：当前 v{cur} -> 最新 v{}",
-                    rel.version
-                );
+                next.note = format!("发现 NOVA Guard 新版：当前 v{cur} -> 最新 v{}", rel.version);
             } else {
                 next.phase = UpdateCheckPhase::UpToDate;
                 next.note = format!("当前 v{cur} 已无可用更新");
@@ -2186,9 +2196,7 @@ pub fn check_all_updates_full(
         if matches(&["claudeguard"]) {
             gh_handles.push((
                 NOVA_GUARD_FEED,
-                s.spawn(|| {
-                    fetch_nova_guard_release(route, DEFAULT_UPDATE_CHECK_TIMEOUT)
-                }),
+                s.spawn(|| fetch_nova_guard_release(route, DEFAULT_UPDATE_CHECK_TIMEOUT)),
             ));
         }
         if ag_proxy.installed
@@ -2682,7 +2690,10 @@ mod tests {
         assert_eq!(s1.codex_msix_version.as_deref(), Some("26.1111.2228.0"));
         assert_eq!(s1.claudeguard.phase, UpdateCheckPhase::UpToDate);
         assert!(s1.claudeguard.asset_url.is_none());
-        assert_eq!(s1.claudeguard.release_url.as_deref(), Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL));
+        assert_eq!(
+            s1.claudeguard.release_url.as_deref(),
+            Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL)
+        );
         assert_eq!(
             s1.antigravity_proxy.phase,
             UpdateCheckPhase::UpdateAvailable
@@ -2937,8 +2948,19 @@ mod tests {
 
     #[test]
     fn nova_brand_feed_requires_a_real_release_version() {
-        assert_eq!(parse_nova_guard_version(r#"{"version":"3.22.1","download":"https://example.invalid"}"#).unwrap(), "3.22.1");
-        for invalid in [r#"{}"#, r#"{"version":"5.0"}"#, r#"{"version":"5.0.0-beta"}"#, r#"{"version":"5.0.0<script>"}"#] {
+        assert_eq!(
+            parse_nova_guard_version(
+                r#"{"version":"3.22.1","download":"https://example.invalid"}"#
+            )
+            .unwrap(),
+            "3.22.1"
+        );
+        for invalid in [
+            r#"{}"#,
+            r#"{"version":"5.0"}"#,
+            r#"{"version":"5.0.0-beta"}"#,
+            r#"{"version":"5.0.0<script>"}"#,
+        ] {
             assert!(parse_nova_guard_version(invalid).is_err());
         }
     }

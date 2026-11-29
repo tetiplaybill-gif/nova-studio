@@ -115,7 +115,11 @@ pub(crate) fn tray_hotkeys(enabled: bool, p: &str, h: &str) {
     if let Ok(label) = std::ffi::CString::new(p) {
         let r = unsafe { nova_tray_hotkeys(enabled, pk, pm, hk, hm, label.as_ptr()) };
         HOTKEYS.store(
-            if enabled { r | 4 | if p.is_empty() { 0 } else { 8 } } else { 0 },
+            if enabled {
+                r | 4 | if p.is_empty() { 0 } else { 8 }
+            } else {
+                0
+            },
             std::sync::atomic::Ordering::Relaxed,
         )
     }

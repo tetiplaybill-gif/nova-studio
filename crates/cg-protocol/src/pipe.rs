@@ -56,7 +56,9 @@ pub enum PipeRequest {
     },
     /// Local launch gate only; never represents a system firewall operation.
     #[cfg(target_os = "macos")]
-    SetLocalLaunchHold { on: bool },
+    SetLocalLaunchHold {
+        on: bool,
+    },
     SetManualLockdown {
         on: bool,
     },

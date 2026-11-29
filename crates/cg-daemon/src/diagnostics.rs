@@ -54,11 +54,16 @@ fn os_set_timezone(tz: &str, _auto: Option<bool>) -> Result<String, String> {
 fn os_set_timezone(tz: &str, auto: Option<bool>) -> Result<String, String> {
     use cg_protocol::mac_system::{call, installed, SystemRequest};
     if !installed() {
-        return Err("需要先在「防泄露 → 时区与区域指纹」安装 NOVA 系统组件（一次性输入管理员密码）".into());
+        return Err(
+            "需要先在「防泄露 → 时区与区域指纹」安装 NOVA 系统组件（一次性输入管理员密码）".into(),
+        );
     }
-    call(&SystemRequest::Timezone { name: tz.into(), auto_location: auto.unwrap_or(false) })
-        .map(|r| r.timezone)
-        .map_err(|e| e.to_string())
+    call(&SystemRequest::Timezone {
+        name: tz.into(),
+        auto_location: auto.unwrap_or(false),
+    })
+    .map(|r| r.timezone)
+    .map_err(|e| e.to_string())
 }
 
 /// Inspects `symlink_metadata` across every existing prefix of `path` to detect junctions/symlinks.
@@ -347,7 +352,9 @@ fn resolve_diagnostics_dir_with(
 /// Picks a user-accessible output directory (`Desktop` if writable and free of reparse points,
 /// interactive user home under Session-0 `LocalSystem`, `env::temp_dir()` fallback, otherwise `<data_dir>\diagnostics`).
 #[cfg(target_os = "macos")]
-fn resolve_diagnostics_dir(data_dir: &Path) -> PathBuf { data_dir.join("diagnostics") }
+fn resolve_diagnostics_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("diagnostics")
+}
 
 #[cfg(not(target_os = "macos"))]
 fn resolve_diagnostics_dir(data_dir: &Path) -> PathBuf {
@@ -520,22 +527,33 @@ pub fn load_recent_daemon_log_entries(data_dir: &Path, limit: usize) -> Vec<LogE
     let mut lines: Vec<String> = Vec::new();
     for name in [DAEMON_LOG_PREV_FILE, DAEMON_LOG_FILE] {
         let path = data_dir.join(name);
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
         if crate::journal::is_reparse_point_metadata(&meta) || !meta.is_file() {
             continue;
         }
-        let Ok(mut file) = File::open(&path) else { continue };
+        let Ok(mut file) = File::open(&path) else {
+            continue;
+        };
         let len = meta.len();
         if len > MAX_DIAGNOSTIC_LOG_READ_BYTES {
             let _ = file.seek(SeekFrom::Start(len - MAX_DIAGNOSTIC_LOG_READ_BYTES));
         }
         let mut raw = Vec::new();
-        if file.take(MAX_DIAGNOSTIC_LOG_READ_BYTES).read_to_end(&mut raw).is_err() {
+        if file
+            .take(MAX_DIAGNOSTIC_LOG_READ_BYTES)
+            .read_to_end(&mut raw)
+            .is_err()
+        {
             continue;
         }
         lines.extend(String::from_utf8_lossy(&raw).lines().map(str::to_owned));
     }
-    let parsed: Vec<_> = lines.iter().filter_map(|l| parse_daemon_log_line(l)).collect();
+    let parsed: Vec<_> = lines
+        .iter()
+        .filter_map(|l| parse_daemon_log_line(l))
+        .collect();
     let start = parsed.len().saturating_sub(limit);
     parsed[start..]
         .iter()
@@ -1378,7 +1396,11 @@ mod tests {
         let tmp = tempdir().unwrap();
         let real = tmp.path().canonicalize().unwrap();
         struct Dir(std::path::PathBuf);
-        impl Dir { fn path(&self) -> &std::path::Path { &self.0 } }
+        impl Dir {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+        }
         let dir = Dir(real);
         let mk = |id, level, msg: &str| LogEntry {
             id,
@@ -1389,7 +1411,11 @@ mod tests {
         };
         append_redacted_daemon_log_entries(
             dir.path(),
-            &[mk(1, LogLevel::Info, "first"), mk(2, LogLevel::Warn, "second] note"), mk(3, LogLevel::Audit, "third")],
+            &[
+                mk(1, LogLevel::Info, "first"),
+                mk(2, LogLevel::Warn, "second] note"),
+                mk(3, LogLevel::Audit, "third"),
+            ],
         );
         std::fs::OpenOptions::new()
             .append(true)

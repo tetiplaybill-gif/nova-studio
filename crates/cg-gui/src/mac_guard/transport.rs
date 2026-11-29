@@ -131,7 +131,11 @@ pub(crate) fn approved_snapshot(id: &str) -> Result<Box<cg_protocol::GuardSnapsh
         agent_id: Some(id.into()),
     };
     match local_socket::call(s, &req, Duration::from_secs(100)).map_err(|e| e.to_string())? {
-        PipeResponse::LaunchGate { allowed: true, snapshot: Some(snapshot), .. } => Ok(snapshot),
+        PipeResponse::LaunchGate {
+            allowed: true,
+            snapshot: Some(snapshot),
+            ..
+        } => Ok(snapshot),
         PipeResponse::LaunchGate { reason, .. }
         | PipeResponse::Error {
             message: reason, ..

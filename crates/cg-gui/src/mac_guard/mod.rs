@@ -1,12 +1,12 @@
 pub mod filter;
 pub(crate) mod menu;
-pub mod system_component;
 mod store;
-#[cfg(feature = "local-codex-usage")]
-pub(crate) mod usage;
 pub(crate) mod system;
+pub mod system_component;
 pub mod terminal;
 pub(crate) mod transport;
+#[cfg(feature = "local-codex-usage")]
+pub(crate) mod usage;
 use std::{
     os::unix::process::CommandExt,
     path::{Path, PathBuf},

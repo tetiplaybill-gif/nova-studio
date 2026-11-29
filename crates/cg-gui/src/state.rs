@@ -2504,7 +2504,10 @@ mod tests {
         if cfg!(target_os = "macos") {
             // The Mac card describes the editor proxy setting instead of a DLL.
             assert!(pass_card.dll_primary.contains("编辑器代理设置"));
-            assert_eq!(pass_card.config_primary, "socks5://127.0.0.1:7890 · 强制覆盖");
+            assert_eq!(
+                pass_card.config_primary,
+                "socks5://127.0.0.1:7890 · 强制覆盖"
+            );
             assert!(pass_card.runtime_primary.contains("强制使用代理"));
         } else {
             assert!(pass_card.dll_primary.contains("已就绪 · 签名有效"));

@@ -29,9 +29,13 @@ pub enum TransportEndpoint {
 impl Default for TransportEndpoint {
     fn default() -> Self {
         #[cfg(target_os = "macos")]
-        { Self::Mac }
+        {
+            Self::Mac
+        }
         #[cfg(not(target_os = "macos"))]
-        { Self::Pipe(DEFAULT_PIPE_NAME.to_string()) }
+        {
+            Self::Pipe(DEFAULT_PIPE_NAME.to_string())
+        }
     }
 }
 
@@ -110,7 +114,8 @@ impl DaemonClient {
             #[cfg(target_os = "macos")]
             PipeRequest::SetLocalLaunchHold { .. } => PipeResponse::Error {
                 code: cg_protocol::ErrorCode::Unsupported,
-                message: "演示模式不能更改本机启动锁".into(), receipt: None,
+                message: "演示模式不能更改本机启动锁".into(),
+                receipt: None,
             },
             PipeRequest::GetSnapshot => PipeResponse::Snapshot {
                 snapshot: Box::new(snap.clone()),
@@ -1829,11 +1834,15 @@ pub fn launch_agent_normal_user(
 }
 
 #[cfg(target_os = "macos")]
-pub fn launch_agent_normal_user(agent_id: &str, paths: &[String], _ctx: &LaunchHygieneContext) -> Result<String,String> {
+pub fn launch_agent_normal_user(
+    agent_id: &str,
+    paths: &[String],
+    _ctx: &LaunchHygieneContext,
+) -> Result<String, String> {
     crate::mac_guard::transport::launch_desktop(agent_id, paths)
 }
 
-#[cfg(not(any(windows,target_os="macos")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn launch_agent_normal_user(
     agent_id: &str,
     _install_paths: &[String],
@@ -1878,12 +1887,21 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn open_external_url(url:&str)->Result<(),String>{
-    if !url.starts_with("https://") || url.chars().any(char::is_control) {return Err("仅允许打开安全的 HTTPS 外部链接".into())}
-    let status=std::process::Command::new("/usr/bin/open").arg(url).status().map_err(|e|e.to_string())?;
-    if status.success(){Ok(())}else{Err("无法打开浏览器".into())}
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(char::is_control) {
+        return Err("仅允许打开安全的 HTTPS 外部链接".into());
+    }
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法打开浏览器".into())
+    }
 }
-#[cfg(not(any(windows,target_os="macos")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn open_external_url(url: &str) -> Result<(), String> {
     if !url.trim().starts_with("https://") {
         return Err("仅允许打开安全的 HTTPS 外部链接".into());

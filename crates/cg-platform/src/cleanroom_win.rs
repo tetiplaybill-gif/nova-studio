@@ -537,7 +537,9 @@ fn collect_cleanroom_plan(
                     location_display: if cfg!(target_os = "macos") {
                         format!(
                             "macOS 钥匙串 ({})",
-                            mask_identifier(cred.target_name.split('\u{1f}').next().unwrap_or_default())
+                            mask_identifier(
+                                cred.target_name.split('\u{1f}').next().unwrap_or_default()
+                            )
                         )
                     } else {
                         format!(
@@ -1102,7 +1104,10 @@ pub fn enumerate_matching_credentials(scope: &CleanRoomScope) -> Vec<CredentialS
 /// (e.g. `Claude Code-credentials`, `Claude Safe Storage`). Listing reads attributes only.
 #[cfg(target_os = "macos")]
 pub fn enumerate_matching_credentials(scope: &CleanRoomScope) -> Vec<CredentialSummary> {
-    let Ok(out) = std::process::Command::new("/usr/bin/security").arg("dump-keychain").output() else {
+    let Ok(out) = std::process::Command::new("/usr/bin/security")
+        .arg("dump-keychain")
+        .output()
+    else {
         return Vec::new();
     };
     let text = String::from_utf8_lossy(&out.stdout);
@@ -1115,14 +1120,23 @@ pub fn enumerate_matching_credentials(scope: &CleanRoomScope) -> Vec<CredentialS
             block.lines().find_map(|l| {
                 let l = l.trim();
                 let rest = l.strip_prefix(&format!("\"{key}\"<blob>="))?;
-                rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')).map(str::to_owned)
+                rest.strip_prefix('"')
+                    .and_then(|r| r.strip_suffix('"'))
+                    .map(str::to_owned)
             })
         };
-        let Some(service) = attr("svce") else { continue };
+        let Some(service) = attr("svce") else {
+            continue;
+        };
         let account = attr("acct").unwrap_or_default();
-        let Some(client) = match_credential_target_client(&service, scope) else { continue };
+        let Some(client) = match_credential_target_client(&service, scope) else {
+            continue;
+        };
         let target = format!("{service}\u{1f}{account}");
-        if found.iter().any(|c: &CredentialSummary| c.target_name == target) {
+        if found
+            .iter()
+            .any(|c: &CredentialSummary| c.target_name == target)
+        {
             continue;
         }
         found.push(CredentialSummary {
@@ -1289,7 +1303,11 @@ fn delete_windows_credential(target_name: &str, _cred_type: u32) -> Result<(), S
         .status()
         .map_err(|e| e.to_string())?
         .success();
-    if ok { Ok(()) } else { Err(format!("未能删除钥匙串项目「{service}」")) }
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("未能删除钥匙串项目「{service}」"))
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -1357,12 +1375,25 @@ fn restore_windows_credential(entry: &BackupCredentialEntry) -> Result<(), Strin
         .map_err(|e| e.to_string())?;
     let secret = String::from_utf8(secret).map_err(|_| "钥匙串备份数据损坏".to_string())?;
     let ok = std::process::Command::new("/usr/bin/security")
-        .args(["add-generic-password", "-U", "-s", service, "-a", account, "-w", &secret])
+        .args([
+            "add-generic-password",
+            "-U",
+            "-s",
+            service,
+            "-a",
+            account,
+            "-w",
+            &secret,
+        ])
         .stdout(std::process::Stdio::null())
         .status()
         .map_err(|e| e.to_string())?
         .success();
-    if ok { Ok(()) } else { Err(format!("未能还原钥匙串项目「{service}」")) }
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("未能还原钥匙串项目「{service}」"))
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -1390,7 +1421,10 @@ pub fn scan_orphan_processes_from_list(
         {
             Some("chatgpt")
         } else if scope.antigravity
-            && matches!(lower.as_str(), "antigravity.exe" | "antigravity ide.exe" | "antigravity")
+            && matches!(
+                lower.as_str(),
+                "antigravity.exe" | "antigravity ide.exe" | "antigravity"
+            )
         {
             Some("antigravity")
         } else {
@@ -2074,7 +2108,10 @@ fn terminate_verified_pids(targets: &[(u32, String)]) {
             "chatgpt.exe" | "chatgpt classic.exe" | "codex.exe" | "chatgpt" | "codex"
         ) {
             agent_ids.insert("chatgpt");
-        } else if matches!(low.as_str(), "antigravity.exe" | "antigravity ide.exe" | "antigravity") {
+        } else if matches!(
+            low.as_str(),
+            "antigravity.exe" | "antigravity ide.exe" | "antigravity"
+        ) {
             agent_ids.insert("antigravity");
         }
     }

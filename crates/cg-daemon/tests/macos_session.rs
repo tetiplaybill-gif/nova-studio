@@ -27,7 +27,11 @@ impl Session {
         loop {
             match UnixStream::connect(&socket) {
                 Ok(_) => break,
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) => {}
                 Err(e) => panic!("could not connect to test daemon: {e}"),
             }
             assert!(child.try_wait().unwrap().is_none());

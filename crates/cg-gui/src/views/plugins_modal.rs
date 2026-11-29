@@ -8,8 +8,8 @@ use crate::protocol::{ComponentUpdateStatus, PipeRequest, UpdateCheckPhase};
 use crate::state::format_relative_secs;
 use crate::theme::{BadgeTone, ThemePalette};
 use crate::widgets::controls::{
-    ButtonKind, action_button, float_shadow, mono_tabular,
-    spinning_action_button, spinning_ui_icon, tone_tag,
+    ButtonKind, action_button, float_shadow, mono_tabular, spinning_action_button,
+    spinning_ui_icon, tone_tag,
 };
 use gpui::{
     AnimationExt, BoxShadow, Context, Div, Entity, FontWeight, MouseButton, SpringAnimation, div,
@@ -458,7 +458,9 @@ pub fn render_plugins_modal(
                                             div()
                                                 .text_size(px(11.))
                                                 .text_color(rgb(p.text_muted))
-                                                .child("自动识别本机版本，经本地代理只读探测最新更新"),
+                                                .child(
+                                                    "自动识别本机版本，经本地代理只读探测最新更新",
+                                                ),
                                         ),
                                 ),
                         )

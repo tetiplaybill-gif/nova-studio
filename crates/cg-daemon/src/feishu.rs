@@ -235,7 +235,9 @@ fn notification_key() -> &'static cg_platform::macos::NotificationKey {
 }
 
 fn encrypt_opt(plain: &str) -> Result<String, String> {
-    if plain.is_empty() { return Ok(String::new()); }
+    if plain.is_empty() {
+        return Ok(String::new());
+    }
     #[cfg(target_os = "macos")]
     let result = notification_key().seal(plain);
     #[cfg(not(target_os = "macos"))]
@@ -244,7 +246,9 @@ fn encrypt_opt(plain: &str) -> Result<String, String> {
 }
 
 fn decrypt_opt(enc: &str) -> Result<String, String> {
-    if enc.is_empty() { return Ok(String::new()); }
+    if enc.is_empty() {
+        return Ok(String::new());
+    }
     #[cfg(target_os = "macos")]
     let result = notification_key().open(enc);
     #[cfg(not(target_os = "macos"))]
@@ -585,18 +589,30 @@ mod tests {
         let dir = tempdir().unwrap();
         let notifier = FeishuNotifier::load(dir.path());
         let webhook = "https://open.larkoffice.com/open-apis/bot/v2/hook/test-fixture";
-        notifier.save_config(true, Some(webhook.into()), Some("fixture-signer".into()), false).unwrap();
+        notifier
+            .save_config(
+                true,
+                Some(webhook.into()),
+                Some("fixture-signer".into()),
+                false,
+            )
+            .unwrap();
         assert!(notifier.enqueue("warning", "fixture", "fixture"));
         notifier.state.lock().unwrap().secret_enc = "invalid-envelope".into();
-        assert_eq!(notifier.flush_due_with(|_,_,_| panic!("must not send without a readable signer")),0);
-        assert_eq!(notifier.status().queued,1);
+        assert_eq!(
+            notifier.flush_due_with(|_, _, _| panic!("must not send without a readable signer")),
+            0
+        );
+        assert_eq!(notifier.status().queued, 1);
         assert!(!notifier.status().last_error.is_empty());
 
         // Simulate an unwritable destination using only a temporary test directory.
         let other = tempdir().unwrap();
         std::fs::create_dir(other.path().join("feishu.json")).unwrap();
         let failed = FeishuNotifier::load(other.path());
-        assert!(failed.save_config(true,Some(webhook.into()),None,false).is_err());
+        assert!(failed
+            .save_config(true, Some(webhook.into()), None, false)
+            .is_err());
         assert!(!failed.status().enabled && !failed.status().has_webhook);
     }
 

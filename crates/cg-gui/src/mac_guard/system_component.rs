@@ -91,7 +91,11 @@ pub fn install() -> Result<String> {
             Ok(s) => {
                 return Ok(format!(
                     "系统组件已就绪（当前时区 {}）",
-                    if s.timezone.is_empty() { "未知" } else { &s.timezone }
+                    if s.timezone.is_empty() {
+                        "未知"
+                    } else {
+                        &s.timezone
+                    }
                 ));
             }
             Err(e) if Instant::now() >= end => {

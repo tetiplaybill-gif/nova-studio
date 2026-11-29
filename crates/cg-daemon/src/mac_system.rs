@@ -55,7 +55,11 @@ fn save_state(s: &State) {
 fn run(cmd: &str, args: &[&str], stdin: Option<&str>) -> io::Result<(bool, String)> {
     let mut child = Command::new(cmd)
         .args(args)
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -83,7 +87,9 @@ pub(crate) fn render_rules(plan: &FilterPlan) -> String {
         r.push_str("block drop out quick proto udp from any to ! <nova_local> port 443\n");
     }
     if plan.dns {
-        r.push_str("block drop out quick proto { tcp udp } from any to ! <nova_local> port { 53 853 }\n");
+        r.push_str(
+            "block drop out quick proto { tcp udp } from any to ! <nova_local> port { 53 853 }\n",
+        );
     }
     if plan.ipv6 {
         r.push_str("block drop out quick inet6 from any to ! <nova_local>\n");
@@ -111,7 +117,14 @@ fn ensure_main_ruleset() -> io::Result<()> {
         ));
     }
     let (ok, out) = run("/sbin/pfctl", &["-f", "/etc/pf.conf"], None)?;
-    if ok { Ok(()) } else { Err(io::Error::other(format!("加载系统默认 pf 规则失败：{}", out.trim()))) }
+    if ok {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "加载系统默认 pf 规则失败：{}",
+            out.trim()
+        )))
+    }
 }
 
 fn apply(state: &mut State, plan: FilterPlan) -> io::Result<()> {
@@ -122,7 +135,11 @@ fn apply(state: &mut State, plan: FilterPlan) -> io::Result<()> {
         }
     } else {
         ensure_main_ruleset()?;
-        let (ok, out) = run("/sbin/pfctl", &["-a", ANCHOR, "-f", "-"], Some(&render_rules(&plan)))?;
+        let (ok, out) = run(
+            "/sbin/pfctl",
+            &["-a", ANCHOR, "-f", "-"],
+            Some(&render_rules(&plan)),
+        )?;
         if !ok {
             return Err(io::Error::other(format!("pf 规则加载失败：{}", out.trim())));
         }
@@ -150,23 +167,35 @@ fn valid_zone(name: &str) -> bool {
     !name.is_empty()
         && name.len() < 64
         && !name.starts_with('/')
-        && !name.split('/').any(|p| p.is_empty() || p == "." || p == "..")
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))
+        && !name
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))
         && Path::new(ZONEINFO).join(name).is_file()
 }
 
 pub(crate) fn current_zone() -> String {
     fs::read_link("/etc/localtime")
         .ok()
-        .and_then(|p| p.to_str().and_then(|s| s.split("zoneinfo/").nth(1)).map(str::to_owned))
+        .and_then(|p| {
+            p.to_str()
+                .and_then(|s| s.split("zoneinfo/").nth(1))
+                .map(str::to_owned)
+        })
         .unwrap_or_default()
 }
 
 fn auto_timezone() -> Option<bool> {
-    run("/usr/bin/defaults", &["read", AUTO_TZ_PREFS, "Active"], None)
-        .ok()
-        .filter(|(ok, _)| *ok)
-        .map(|(_, t)| t.trim() == "1")
+    run(
+        "/usr/bin/defaults",
+        &["read", AUTO_TZ_PREFS, "Active"],
+        None,
+    )
+    .ok()
+    .filter(|(ok, _)| *ok)
+    .map(|(_, t)| t.trim() == "1")
 }
 
 fn set_zone(name: &str, auto_location: bool) -> io::Result<()> {
@@ -174,7 +203,11 @@ fn set_zone(name: &str, auto_location: bool) -> io::Result<()> {
         return Err(io::Error::other(format!("无效的时区：{name}")));
     }
     let flag = if auto_location { "true" } else { "false" };
-    let _ = run("/usr/bin/defaults", &["write", AUTO_TZ_PREFS, "Active", "-bool", flag], None);
+    let _ = run(
+        "/usr/bin/defaults",
+        &["write", AUTO_TZ_PREFS, "Active", "-bool", flag],
+        None,
+    );
     if current_zone() != name {
         let _ = run("/usr/sbin/systemsetup", &["-settimezone", name], None);
     }
@@ -185,7 +218,11 @@ fn set_zone(name: &str, auto_location: bool) -> io::Result<()> {
         let _ = fs::remove_file(tmp);
         std::os::unix::fs::symlink(&target, tmp)?;
         fs::rename(tmp, "/etc/localtime")?;
-        let _ = run("/usr/bin/notifyutil", &["-p", "com.apple.system.timezone"], None);
+        let _ = run(
+            "/usr/bin/notifyutil",
+            &["-p", "com.apple.system.timezone"],
+            None,
+        );
     }
     if current_zone() == name {
         Ok(())
@@ -209,22 +246,38 @@ fn status(state: &State, message: String) -> SystemResponse {
 
 fn serve(stream: UnixStream, owner: u32, state: &mut State) -> io::Result<()> {
     let (mut uid, mut gid) = (u32::MAX, u32::MAX);
-    if unsafe { getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 || (uid != owner && uid != 0) {
+    if unsafe { getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0
+        || (uid != owner && uid != 0)
+    {
         return Ok(());
     }
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
     BufReader::new((&stream).take(64 * 1024)).read_line(&mut line)?;
     let reply = match serde_json::from_str::<SystemRequest>(&line) {
-        Err(_) => SystemResponse { message: "无法识别的请求".into(), ..Default::default() },
+        Err(_) => SystemResponse {
+            message: "无法识别的请求".into(),
+            ..Default::default()
+        },
         Ok(SystemRequest::Status) => status(state, String::new()),
         Ok(SystemRequest::Filter { plan }) => match apply(state, plan) {
             Ok(()) => status(state, "规则已生效".into()),
-            Err(e) => SystemResponse { message: e.to_string(), ..status(state, String::new()) }.failed(),
+            Err(e) => SystemResponse {
+                message: e.to_string(),
+                ..status(state, String::new())
+            }
+            .failed(),
         },
-        Ok(SystemRequest::Timezone { name, auto_location }) => match set_zone(&name, auto_location) {
+        Ok(SystemRequest::Timezone {
+            name,
+            auto_location,
+        }) => match set_zone(&name, auto_location) {
             Ok(()) => status(state, format!("系统时区已设为 {name}")),
-            Err(e) => SystemResponse { message: e.to_string(), ..status(state, String::new()) }.failed(),
+            Err(e) => SystemResponse {
+                message: e.to_string(),
+                ..status(state, String::new())
+            }
+            .failed(),
         },
     };
     let mut out = serde_json::to_string(&reply).map_err(io::Error::other)?;
@@ -285,11 +338,20 @@ mod tests {
     fn rules_follow_the_plan() {
         let none = render_rules(&FilterPlan::default());
         assert!(!none.contains("block"));
-        let all = render_rules(&FilterPlan { quic: true, dns: true, ipv6: true, cut: true, boot_cut: false });
+        let all = render_rules(&FilterPlan {
+            quic: true,
+            dns: true,
+            ipv6: true,
+            cut: true,
+            boot_cut: false,
+        });
         assert_eq!(all.matches("block drop out quick").count(), 4);
         assert!(all.contains("port { 53 853 }"));
         assert!(all.contains("198.18.0.0/15"));
-        let quic = render_rules(&FilterPlan { quic: true, ..Default::default() });
+        let quic = render_rules(&FilterPlan {
+            quic: true,
+            ..Default::default()
+        });
         assert!(quic.contains("proto udp from any to ! <nova_local> port 443"));
         assert!(!quic.contains("inet6 from"));
     }
