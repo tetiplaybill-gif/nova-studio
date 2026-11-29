@@ -1,3 +1,5 @@
+pub mod account;
+pub mod account_ui;
 pub mod app;
 pub mod assets;
 pub mod demo;

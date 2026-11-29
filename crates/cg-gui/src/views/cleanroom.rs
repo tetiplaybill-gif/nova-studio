@@ -66,7 +66,6 @@ pub fn render_cleanroom_page(
     let executing = ctrl_r.is_scope_busy(&ActionScope::CleanRoomExecute);
     let purge_armed = ctrl_r.is_confirm_armed("cr-execute-purge");
     let can_kill_procs = ctrl_r.can_kill_processes();
-    let native_mac = snap.as_ref().is_some_and(|s| s.platform == "macos");
     let can_act = connected && !busy;
     let can_manage_windows_data = can_act;
     let now = now_unix_secs();

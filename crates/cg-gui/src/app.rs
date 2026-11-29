@@ -381,6 +381,8 @@ pub struct InputHandles {
 /// Central controller entity managing daemon IPC, drafts, theme, tray, and dual windows.
 pub struct AppController {
     pub client: DaemonClient,
+    /// Sign-in gate: the console stays locked until the account owns an active residential IP.
+    pub account: crate::account_ui::AccountGate,
     pub snapshot: Option<Arc<GuardSnapshot>>,
     pub snapshot_seq: u64,
     pub connected: bool,
@@ -850,6 +852,7 @@ impl AppController {
         };
 
         let mut ctrl = Self {
+            account: crate::account_ui::AccountGate::new(client.is_demo()),
             client,
             snapshot: None,
             snapshot_seq: 0,
@@ -949,6 +952,7 @@ impl AppController {
 
         // Start non-blocking background polling loop.
         ctrl.start_polling_loop(cx);
+        ctrl.account_init(cx);
         ctrl
     }
 
@@ -1733,6 +1737,9 @@ impl AppController {
             self.reconcile_cleanroom_selection();
         }
         self.snapshot = Some(Arc::new(snapshot));
+        if self.account.phase.unlocks_console() && self.account.cache.is_some() {
+            self.sync_account_whitelist(cx);
+        }
         self.snapshot_seq = self.snapshot_seq.wrapping_add(1);
         self.invalidate_console_cache();
         self.invalidate_hud_cache();
@@ -2320,7 +2327,7 @@ impl AppController {
         cx.notify();
     }
 
-    fn base_config_for_patch(&self) -> Option<Config> {
+    pub(crate) fn base_config_for_patch(&self) -> Option<Config> {
         self.in_flight_config
             .as_ref()
             .map(|(_, cfg)| cfg.clone())
@@ -4611,9 +4618,12 @@ impl Render for ConsoleWindowView {
             NavSection::Audit => {
                 views::audit::render_audit_page(ctrl_entity.clone(), &proj, page_choreo, p, cx)
             }
-            NavSection::Updates => {
-                views::updates::render_updates_page(ctrl_entity.clone(), page_choreo, p, cx)
-            }
+            NavSection::Updates => div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(crate::account_ui::render_account_card(ctrl_entity.clone(), p, cx))
+                .child(views::updates::render_updates_page(ctrl_entity.clone(), page_choreo, p, cx)),
             NavSection::Notify => views::notify::render_notify_page(
                 ctrl_entity.clone(),
                 page_choreo,
@@ -4734,6 +4744,9 @@ impl Render for ConsoleWindowView {
                 p,
                 cx,
             ));
+        }
+        if !self.ctrl.read(cx).account.phase.unlocks_console() {
+            root = root.child(crate::account_ui::render_account_gate(ctrl_entity.clone(), p, cx));
         }
 
         // Dynamic-Island Floating Toast Overlay: rendered LAST (above modals), ZERO layout shift!

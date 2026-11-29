@@ -59,7 +59,11 @@ pub fn render_breaker_page(
     });
     // The Mac host latches its own trip and reports it through `lockdown`.
     let tripped = snap.as_ref().is_some_and(|s| {
-        s.is_tripped() || (native_mac && s.lockdown && !s.local_launch_hold)
+        #[cfg(target_os = "macos")]
+        let mac_latched = native_mac && s.lockdown && !s.local_launch_hold;
+        #[cfg(not(target_os = "macos"))]
+        let mac_latched = false;
+        s.is_tripped() || mac_latched
     });
     let lock_active = tripped || lockdown_manual;
     #[cfg(target_os = "macos")]
