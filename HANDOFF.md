@@ -108,4 +108,5 @@
 - **网站**（`untitled folder 2`）：迁移 `2026_11_29_000047_create_nova_guard_devices`；`NovaGuardLoginController`；接口 `POST /api/nova-guard/{start,token,logout}`、`GET /api/nova-guard/me`、`/api/platform/nova-guard/{decide,devices,devices/{id}/revoke}`；页面 `/guard/authorize`（`NovaGuardAuthorize.vue`）。每账户 2 台设备；改密码后设备自动失效。`NovaGuardLoginTest` 4 项通过，Ori/PageMeta 回归通过，前端构建通过。**尚未部署**。
 - **AI 用量卡片**（`usage.rs`、`usage_ui.rs`）：按 CodexBar（MIT，`NOTICE` 已附许可）的卡片设计、窗口、措辞和价格表用 Rust 重写，Mac/Windows 同一实现，界面无上游品牌。Claude：`/api/oauth/usage`（会话、每周、Sonnet/Opus、额外用量），凭据读 `~/.claude/.credentials.json`，Mac 钥匙串需用户点按钮授权一次。Codex：`wham/usage`（会话、每周、额度），凭据读 `~/.codex/auth.json`。请求**只走守护已核验的代理/TUN**，守护异常时暂停读取。费用由本地 JSONL 日志估算（今日、近 30 天）。每 5 分钟刷新，可切换「剩余/已使用」。
 - Mac 编译与账户测试通过；Linux 上 GUI 全部 77 项测试与 clippy 通过；Windows 交叉检查在加入用量卡片前通过（`Claude-构建.command` 第 4 步会再检一次）。同时修复了此前 Mac 改动导致的 Windows 编译错误（`breaker.rs` 的 `local_launch_hold`）。
-- 待办：运行 `Claude-构建.command` 打新包；部署网站后实测登录→授权→解锁全流程与真实额度；Windows 真机验收。
+- 2026-11-29 23:20 构建通过：`_claude/build-20261128-231929/NOVA Guard.app`；GUI 83、协议 29、守护 7+5+6、核心 116 项测试通过，Windows 交叉检查通过。新版**尚未替换**正在运行的旧版：网站登录接口未部署前，新版会锁住控制台。
+- 网站部署包 `untitled folder 2/outputs/release/nova-guard-login-b63cbee2.tgz`，用户暂缓部署。部署后再打开新版，实测登录→授权→解锁、白名单自动加入与真实额度卡片；保险库启动、清理执行与 Windows 真机仍待实测。

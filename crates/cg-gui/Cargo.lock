@@ -623,6 +623,7 @@ name = "cg-gui"
 version = "5.0.0"
 dependencies = [
  "cg-protocol",
+ "chrono",
  "gpui",
  "gpui_platform",
  "serde",

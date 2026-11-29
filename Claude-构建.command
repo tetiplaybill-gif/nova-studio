@@ -15,6 +15,7 @@ fail() { echo "FAIL $1 $(date '+%F %T')" >>"$STATUS"; echo; echo "失败：$1（
 step "1 build app"
 # Record new edges to already-locked crates (offline; no version changes).
 cargo update --offline --workspace >>"$LOG" 2>&1 || fail "lockfile"
+(cd crates/cg-gui && cargo update --offline --workspace) >>"$LOG" 2>&1 || fail "gui lockfile"
 OUT="$HERE/_claude/build-$(date +%Y%m%d-%H%M%S)"
 bash scripts/package-macos-preview.sh --native "$OUT" >>"$LOG" 2>&1 || fail "build"
 APP="$OUT/NOVA Guard.app"; echo "APP $APP" >>"$STATUS"
