@@ -21,6 +21,12 @@ pub mod firewall_com;
 pub mod hygiene_win;
 pub mod ip_intel;
 pub mod leak_shield_win;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+pub mod macos_antigravity;
+#[cfg(target_os = "macos")]
+mod macos_seal;
 pub mod mihomo_win;
 pub mod netwatch_win;
 pub mod notify_win;
@@ -36,7 +42,7 @@ pub mod zip_util;
 pub use cg_protocol;
 pub use update_check::{
     check_all_updates, fetch_github_latest_from_url, fetch_github_latest_release, is_version_newer,
-    parse_github_latest_release, GithubReleaseInfo, ANTIGRAVITY_PROXY_REPO, CLAUDEGUARD_REPO,
+    parse_github_latest_release, GithubReleaseInfo, ANTIGRAVITY_PROXY_REPO,
 };
 
 #[cfg(windows)]
@@ -338,7 +344,9 @@ impl PlatformDriver for WindowsPlatformDriver {
 pub type NativePlatformDriver = WindowsPlatformDriver;
 
 /// Platform driver alias (`WindowsPlatformDriver` on Windows, `UnsupportedPlatformDriver` elsewhere).
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub type NativePlatformDriver = macos::MacPlatformDriver;
+#[cfg(not(any(windows, target_os = "macos")))]
 pub type NativePlatformDriver = UnsupportedPlatformDriver;
 
 /// Construct the default driver for the current compile target.

@@ -1,5 +1,4 @@
-//! GitHub Release update checker for ClaudeGuard (`daha1216/ClaudeGuard`) and
-//! `yuaotian/antigravity-proxy`, strictly honoring `ProbeRoute` / no-direct-fallback policy.
+//! NOVA Guard release and compatible client version checks using the configured probe route.
 
 use std::io::Read;
 use std::time::Duration;
@@ -13,7 +12,7 @@ use crate::probe_http::{
 use crate::traits::{PlatformError, PlatformResult};
 
 /// Official ClaudeGuard repository for self-update checks.
-pub const CLAUDEGUARD_REPO: &str = "daha1216/ClaudeGuard";
+pub const NOVA_GUARD_FEED: &str = "https://cdkai.cc/downloads/nova/latest.json";
 /// Upstream `antigravity-proxy` injector repository.
 pub const ANTIGRAVITY_PROXY_REPO: &str = "yuaotian/antigravity-proxy";
 /// Upstream `antigravity-desktop-cn` Chinese localization repository.
@@ -778,22 +777,6 @@ fn fetch_github_latest_via_web_redirect_base(
     }
     let html_url = format!("https://github.com/{trimmed}/releases/tag/{tag}");
 
-    let requests_cg_setup = preferred_exts.iter().any(|ext| {
-        let e = ext.trim().to_ascii_lowercase();
-        e.contains("setup")
-    });
-    if trimmed.eq_ignore_ascii_case(CLAUDEGUARD_REPO) && requests_cg_setup {
-        return Ok(GithubReleaseInfo {
-            tag_name: tag.clone(),
-            version,
-            html_url,
-            asset_url: Some(format!(
-                "https://github.com/{CLAUDEGUARD_REPO}/releases/download/{tag}/ClaudeGuard-{tag}-setup.exe"
-            )),
-            published_at: None,
-        });
-    }
-
     let mut asset_url = None;
     let mut published_at = None;
     if !preferred_exts.is_empty() {
@@ -840,6 +823,52 @@ pub fn fetch_github_latest_via_web_redirect(
         preferred_exts,
         timeout,
     )
+}
+
+/// Reads the version from NOVA's publication feed. The manifest cannot supply an executable URL.
+pub fn fetch_nova_guard_release(
+    route: &ProbeRoute,
+    timeout: Duration,
+) -> PlatformResult<GithubReleaseInfo> {
+    let agent = build_update_agent(route, timeout, 0)?;
+    let response = agent
+        .get(NOVA_GUARD_FEED)
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| map_transport_err(route, e))?;
+    if response.status() != 200 {
+        return Err(PlatformError::Network("NOVA Guard 更新服务返回异常状态".into()));
+    }
+    let version = parse_nova_guard_version(&read_response_body(route, response)?)?;
+    Ok(GithubReleaseInfo {
+        tag_name: format!("v{version}"),
+        version,
+        html_url: cg_protocol::NOVA_GUARD_DOWNLOAD_URL.into(),
+        asset_url: None,
+        published_at: None,
+    })
+}
+
+fn parse_nova_guard_version(body: &str) -> PlatformResult<String> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        version: String,
+    }
+    let invalid = || PlatformError::Network("NOVA Guard 更新版本无效".into());
+    let version = serde_json::from_str::<Manifest>(body)
+        .map_err(|_| invalid())?
+        .version;
+    let version = version.strip_prefix('v').unwrap_or(&version);
+    if version.split('.').count() != 3
+        || !version.split('.').all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && part.parse::<u32>().is_ok()
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(version.to_owned())
 }
 
 /// Fetch and parse a GitHub Release JSON endpoint honoring `ProbeRoute`.
@@ -1194,6 +1223,30 @@ pub fn parse_claude_desktop_redirect(location: &str, arch: &str) -> PlatformResu
         ));
     }
     Ok(normalize_version(ver))
+}
+
+#[cfg(target_os = "macos")]
+pub fn fetch_claude_macos_latest(route: &ProbeRoute, timeout: Duration) -> PlatformResult<String> {
+    #[derive(Deserialize)]
+    struct MacFeed {
+        #[serde(rename = "currentRelease")]
+        release: String,
+    }
+    // Publisher's universal Mac feed. The downloads URLs in its payload are not executed.
+    let api = "https://downloads.claude.ai/releases/darwin/universal/RELEASES.json";
+    let client = build_update_agent(route, timeout, 0)?;
+    let response = client.get(api).set("Accept", "application/json").call()
+        .map_err(|e| map_transport_err(route,e))?;
+    if response.status() != 200 {
+        return Err(PlatformError::Network(format!("Mac 版本源返回 HTTP {}", response.status())));
+    }
+    let feed: MacFeed = serde_json::from_str(&read_response_body(route, response)?)
+        .map_err(|_| PlatformError::Network("Mac 版本源未返回有效版本".into()))?;
+    if feed.release.len() > 64 || feed.release.split('.').count() < 2 ||
+        !feed.release.split('.').all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit())) {
+        return Err(PlatformError::Network("Mac 版本源的版本格式无效".into()));
+    }
+    Ok(feed.release)
 }
 
 /// Check latest Claude Desktop version via GCS static `downloads.claude.ai/releases/win32/{arch}/RELEASES`
@@ -1572,8 +1625,8 @@ pub fn hydrate_summary_locals(
     ensure_slot(
         &mut summary.claudeguard,
         "claudeguard",
-        "ClaudeGuard 上游版本",
-        CLAUDEGUARD_REPO,
+        "NOVA Guard 官方更新",
+        "cdkai.cc",
     );
     summary.claudeguard.installed_version = Some(normalize_version(cg_version));
 
@@ -1684,8 +1737,8 @@ fn ensure_component_defaults(summary: &mut UpdateSummary, cg_version: &str) {
     ensure_slot(
         &mut summary.claudeguard,
         "claudeguard",
-        "ClaudeGuard 上游版本",
-        CLAUDEGUARD_REPO,
+        "NOVA Guard 官方更新",
+        "cdkai.cc",
     );
     summary.claudeguard.installed_version = Some(normalize_version(cg_version));
     ensure_slot(
@@ -1803,31 +1856,32 @@ where
     let cur = normalize_version(cg_version);
     let mut next = prev.clone();
     next.id = "claudeguard".to_string();
-    next.name = "ClaudeGuard 上游版本".to_string();
-    next.repo = CLAUDEGUARD_REPO.to_string();
-    // This row tracks the source project. Its installer cannot update this distribution.
+    next.name = "NOVA Guard 官方更新".to_string();
+    next.repo = "cdkai.cc".into();
     next.asset_url = None;
+    next.latest_version = None;
+    next.release_url = None;
     next.installed_version = Some(cur.clone());
     next.checked_at = Some(now_secs);
 
-    match fetcher(CLAUDEGUARD_REPO, &["-setup.exe", ".exe"]) {
+    match fetcher(NOVA_GUARD_FEED, &[]) {
         Ok(rel) => {
             next.latest_version = Some(rel.version.clone());
-            next.release_url = (!rel.html_url.is_empty()).then_some(rel.html_url);
+            next.release_url = Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL.into());
             if is_version_newer(&rel.version, &cur) {
                 next.phase = UpdateCheckPhase::UpdateAvailable;
                 next.note = format!(
-                    "发现上游新版 ClaudeGuard：当前 v{cur} -> 最新 v{}",
+                    "发现 NOVA Guard 新版：当前 v{cur} -> 最新 v{}",
                     rel.version
                 );
             } else {
                 next.phase = UpdateCheckPhase::UpToDate;
-                next.note = format!("当前 v{cur} 与 ClaudeGuard 上游正式版一致");
+                next.note = format!("当前 v{cur} 已无可用更新");
             }
         }
-        Err(err) => {
+        Err(_) => {
             next.phase = UpdateCheckPhase::Failed;
-            next.note = format!("检查 ClaudeGuard 更新失败：{err}");
+            next.note = "NOVA Guard 官方更新检查失败，请稍后重试".into();
         }
     }
     next
@@ -2131,14 +2185,9 @@ pub fn check_all_updates_full(
 
         if matches(&["claudeguard"]) {
             gh_handles.push((
-                CLAUDEGUARD_REPO,
+                NOVA_GUARD_FEED,
                 s.spawn(|| {
-                    fetch_github_latest_release(
-                        route,
-                        CLAUDEGUARD_REPO,
-                        &["-setup.exe", ".exe"],
-                        DEFAULT_UPDATE_CHECK_TIMEOUT,
-                    )
+                    fetch_nova_guard_release(route, DEFAULT_UPDATE_CHECK_TIMEOUT)
                 }),
             ));
         }
@@ -2611,10 +2660,10 @@ mod tests {
             &prev,
             1000,
             |repo, _| match repo {
-                CLAUDEGUARD_REPO => Ok(GithubReleaseInfo {
+                NOVA_GUARD_FEED => Ok(GithubReleaseInfo {
                     tag_name: "v4.0.0".into(),
                     version: "4.0.0".into(),
-                    html_url: "https://github.com/daha1216/ClaudeGuard/releases/tag/v4.0.0".into(),
+                    html_url: "https://example.invalid/release".into(),
                     asset_url: Some("https://example.invalid/upstream-setup.exe".into()),
                     published_at: None,
                 }),
@@ -2633,6 +2682,7 @@ mod tests {
         assert_eq!(s1.codex_msix_version.as_deref(), Some("26.1111.2228.0"));
         assert_eq!(s1.claudeguard.phase, UpdateCheckPhase::UpToDate);
         assert!(s1.claudeguard.asset_url.is_none());
+        assert_eq!(s1.claudeguard.release_url.as_deref(), Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL));
         assert_eq!(
             s1.antigravity_proxy.phase,
             UpdateCheckPhase::UpdateAvailable
@@ -2790,11 +2840,11 @@ mod tests {
             |repo, _| {
                 Ok(GithubReleaseInfo {
                     tag_name: match repo {
-                        CLAUDEGUARD_REPO => "v4.0.0".into(),
+                        NOVA_GUARD_FEED => "v4.0.0".into(),
                         _ => "v2.6.3".into(),
                     },
                     version: match repo {
-                        CLAUDEGUARD_REPO => "4.0.0".into(),
+                        NOVA_GUARD_FEED => "4.0.0".into(),
                         _ => "2.6.3".into(),
                     },
                     html_url: String::new(),
@@ -2886,12 +2936,20 @@ mod tests {
     }
 
     #[test]
+    fn nova_brand_feed_requires_a_real_release_version() {
+        assert_eq!(parse_nova_guard_version(r#"{"version":"3.22.1","download":"https://example.invalid"}"#).unwrap(), "3.22.1");
+        for invalid in [r#"{}"#, r#"{"version":"5.0"}"#, r#"{"version":"5.0.0-beta"}"#, r#"{"version":"5.0.0<script>"}"#] {
+            assert!(parse_nova_guard_version(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn github_web_redirect_expanded_assets_and_commits_atom_zero_ratelimit_parsers() {
         // 1. parse_github_web_redirect_tag
         assert_eq!(
             parse_github_web_redirect_tag(
-                "https://github.com/daha1216/ClaudeGuard/releases/tag/v4.2.0?utm=1#frag",
-                CLAUDEGUARD_REPO
+                "https://github.com/example/update-fixture/releases/tag/v4.2.0?utm=1#frag",
+                "example/update-fixture"
             ),
             Some("v4.2.0".to_string())
         );
@@ -2913,15 +2971,15 @@ mod tests {
         // Foreign host or mismatched repo -> None
         assert_eq!(
             parse_github_web_redirect_tag(
-                "https://evil.example/daha1216/ClaudeGuard/releases/tag/v9.9.9",
-                CLAUDEGUARD_REPO
+                "https://evil.example/example/update-fixture/releases/tag/v9.9.9",
+                "example/update-fixture"
             ),
             None
         );
         assert_eq!(
             parse_github_web_redirect_tag(
                 "https://github.com/other/repo/releases/tag/v1.0.0",
-                CLAUDEGUARD_REPO
+                "example/update-fixture"
             ),
             None
         );
@@ -2954,26 +3012,6 @@ mod tests {
             Some("https://github.com/yuaotian/antigravity-proxy/releases/download/v2.7.0/antigravity-proxy-win-x64.zip")
         );
         assert_eq!(pub_at.as_deref(), Some("2026-11-21T09:15:00Z"));
-
-        // 3. Deterministic ClaudeGuard setup asset via 1-hop web redirect (zero second HTTP call)
-        let (cg_addr, cg_h) = serve_once_capturing_req(
-            "HTTP/1.1 302 Found\r\nLocation: https://github.com/daha1216/ClaudeGuard/releases/tag/v4.3.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
-        );
-        let cg_rel = fetch_github_latest_via_web_redirect_base(
-            &ProbeRoute::Direct,
-            &format!("http://{cg_addr}"),
-            CLAUDEGUARD_REPO,
-            &["-setup.exe", ".exe"],
-            Duration::from_secs(2),
-        )
-        .unwrap();
-        assert_eq!(cg_rel.tag_name, "v4.3.0");
-        assert_eq!(cg_rel.version, "4.3.0");
-        assert_eq!(
-            cg_rel.asset_url.as_deref(),
-            Some("https://github.com/daha1216/ClaudeGuard/releases/download/v4.3.0/ClaudeGuard-v4.3.0-setup.exe")
-        );
-        cg_h.join().unwrap();
 
         // 4. parse_github_commits_atom
         let atom_xml = r#"<?xml version="1.0" encoding="UTF-8"?>

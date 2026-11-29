@@ -155,6 +155,63 @@ fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=../../assets/claude.ico");
 
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/mac_guard/native.m");
+        println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+        println!("cargo:rerun-if-env-changed=SDKROOT");
+        let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+        let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+            Ok("aarch64") => "arm64",
+            Ok("x86_64") => "x86_64",
+            _ => panic!("Unsupported macOS architecture"),
+        };
+        let min = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".into());
+        assert!(
+            Command::new("/usr/bin/xcrun")
+                .args([
+                    "--sdk",
+                    "macosx",
+                    "clang",
+                    "-arch",
+                    arch,
+                    "-fobjc-arc",
+                    "-fblocks",
+                    "-Os"
+                ])
+                .arg(format!("-mmacosx-version-min={min}"))
+                .args(["-c", "src/mac_guard/native.m", "-o"])
+                .arg(out.join("nova-mac.o"))
+                .status()
+                .expect("Apple clang")
+                .success()
+        );
+        let filter_host = "../../macos/filter/Host.m";
+        println!("cargo:rerun-if-changed={filter_host}");
+        println!("cargo:rerun-if-changed=../../macos/filter/Policy.h");
+        assert!(Command::new("/usr/bin/xcrun")
+            .args(["--sdk", "macosx", "clang", "-arch", arch, "-fobjc-arc", "-fblocks", "-Os"])
+            .arg(format!("-mmacosx-version-min={min}")).args(["-c", filter_host, "-o"])
+            .arg(out.join("nova-filter-host.o")).status().expect("Apple clang").success());
+        assert!(
+            Command::new("/usr/bin/ar")
+                .arg("rcs")
+                .arg(out.join("libnova_mac.a"))
+                .arg(out.join("nova-mac.o"))
+                .arg(out.join("nova-filter-host.o"))
+                .status()
+                .expect("Apple ar")
+                .success()
+        );
+        println!("cargo:rustc-link-search=native={}", out.display());
+        println!("cargo:rustc-link-lib=static=nova_mac");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=UserNotifications");
+        println!("cargo:rustc-link-lib=framework=Carbon");
+        for framework in ["Security", "SystemExtensions", "NetworkExtension", "SystemConfiguration"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        return;
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
         || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
     {

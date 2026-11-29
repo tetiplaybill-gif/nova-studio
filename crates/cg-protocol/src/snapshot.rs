@@ -25,6 +25,9 @@ pub struct GuardSnapshot {
     pub version: String,
     pub platform: String,
     pub network_isolation_supported: bool,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_launch_hold: bool,
     pub lifecycle: Lifecycle,
     pub protection: ProtectionState,
     pub cfg_rev: u64,

@@ -413,17 +413,15 @@ fn demo_updates(now: u64, scenario: DemoScenario) -> UpdateSummary {
     let pkg_ver = env!("CARGO_PKG_VERSION");
     let claudeguard = ComponentUpdateStatus {
         id: "claudeguard".into(),
-        name: "ClaudeGuard 上游版本".into(),
-        repo: "daha1216/ClaudeGuard".into(),
+        name: "NOVA Guard 官方更新".into(),
+        repo: "cdkai.cc".into(),
         phase: UpdateCheckPhase::UpToDate,
         installed_version: Some(pkg_ver.into()),
         latest_version: Some(pkg_ver.into()),
-        release_url: Some(format!(
-            "https://github.com/daha1216/ClaudeGuard/releases/tag/v{pkg_ver}"
-        )),
+        release_url: Some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL.into()),
         asset_url: None,
         checked_at: Some(now.saturating_sub(18)),
-        note: format!("演示记录：上游版本 v{pkg_ver}"),
+        note: format!("演示记录：NOVA Guard v{pkg_ver}"),
     };
     let antigravity_proxy = match scenario {
         DemoScenario::Trip => ComponentUpdateStatus {
@@ -1513,6 +1511,8 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
         version: env!("CARGO_PKG_VERSION").into(),
         platform: "windows".into(),
         network_isolation_supported: true,
+            #[cfg(target_os = "macos")]
+            local_launch_hold: false,
         lifecycle,
         protection,
         cfg_rev: 3,

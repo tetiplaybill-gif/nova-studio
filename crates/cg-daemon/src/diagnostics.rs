@@ -29,6 +29,36 @@ pub struct EnvBackup {
     pub orig_lat: Option<String>,
     pub orig_lon: Option<String>,
     pub applied: AppliedEnv,
+    /// macOS "Set time zone automatically" before NOVA turned it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orig_auto_tz: Option<bool>,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn os_timezone() -> (String, Option<bool>) {
+    (env_win::read_env_info().tz_key, None)
+}
+#[cfg(target_os = "macos")]
+fn os_timezone() -> (String, Option<bool>) {
+    use cg_protocol::mac_system::{call, SystemRequest};
+    match call(&SystemRequest::Status) {
+        Ok(s) => (s.timezone, s.auto_timezone),
+        Err(_) => (crate::mac_system::current_zone(), None),
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn os_set_timezone(tz: &str, _auto: Option<bool>) -> Result<String, String> {
+    env_win::set_windows_timezone(tz).map_err(|e| e.to_string())
+}
+#[cfg(target_os = "macos")]
+fn os_set_timezone(tz: &str, auto: Option<bool>) -> Result<String, String> {
+    use cg_protocol::mac_system::{call, installed, SystemRequest};
+    if !installed() {
+        return Err("需要先在「防泄露 → 时区与区域指纹」安装 NOVA 系统组件（一次性输入管理员密码）".into());
+    }
+    call(&SystemRequest::Timezone { name: tz.into(), auto_location: auto.unwrap_or(false) })
+        .map(|r| r.timezone)
+        .map_err(|e| e.to_string())
 }
 
 /// Inspects `symlink_metadata` across every existing prefix of `path` to detect junctions/symlinks.
@@ -76,15 +106,19 @@ pub fn apply_env_alignment(
         return Err("请至少选择对齐时区或默认定位中的一项".into());
     }
 
+    if cfg!(target_os = "macos") && align_location {
+        return Err("macOS 不允许应用写入系统定位，默认位置无法对齐；时区可以同步".into());
+    }
     let existing = load_env_backup(data_dir);
-    let cur_env = env_win::read_env_info();
+    let (cur_tz, cur_auto) = os_timezone();
     let (cur_lat, cur_lon) = env_win::read_default_location().unwrap_or((None, None));
 
     let mut backup = existing.unwrap_or_else(|| EnvBackup {
-        orig_tz_key: (!cur_env.tz_key.is_empty()).then_some(cur_env.tz_key.clone()),
+        orig_tz_key: (!cur_tz.is_empty()).then_some(cur_tz.clone()),
         orig_lat: cur_lat,
         orig_lon: cur_lon,
         applied: AppliedEnv::default(),
+        orig_auto_tz: cur_auto,
     });
 
     // Write backup BEFORE mutating OS state (WAL discipline).
@@ -101,8 +135,8 @@ pub fn apply_env_alignment(
             .ok_or_else(|| {
                 "当前未检测到合规出口对应的目标时区，请先完成一次出口探测".to_string()
             })?;
-        let verified = env_win::set_windows_timezone(desired_tz)
-            .map_err(|e| format!("应用系统时区失败：{e}"))?;
+        let verified =
+            os_set_timezone(desired_tz, None).map_err(|e| format!("应用系统时区失败：{e}"))?;
         if backup.applied.tz_from.is_empty() {
             backup.applied.tz_from = backup.orig_tz_key.clone().unwrap_or_default();
         }
@@ -144,7 +178,7 @@ pub fn rollback_env_alignment(data_dir: &Path) -> Result<String, String> {
             backup.orig_tz_key.as_deref()
         };
         if let Some(tz) = orig_tz.filter(|s| !s.is_empty()) {
-            env_win::set_windows_timezone(tz)
+            os_set_timezone(tz, backup.orig_auto_tz)
                 .map_err(|e| format!("还原原始时区「{tz}」失败：{e}"))?;
             notes.push(format!("已还原时区至 {tz}"));
         }
@@ -312,6 +346,10 @@ fn resolve_diagnostics_dir_with(
 
 /// Picks a user-accessible output directory (`Desktop` if writable and free of reparse points,
 /// interactive user home under Session-0 `LocalSystem`, `env::temp_dir()` fallback, otherwise `<data_dir>\diagnostics`).
+#[cfg(target_os = "macos")]
+fn resolve_diagnostics_dir(data_dir: &Path) -> PathBuf { data_dir.join("diagnostics") }
+
+#[cfg(not(target_os = "macos"))]
 fn resolve_diagnostics_dir(data_dir: &Path) -> PathBuf {
     let user_profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
     let interactive = if user_profile.as_deref().is_none_or(is_system_profile_path) {
@@ -470,6 +508,66 @@ pub fn append_redacted_daemon_log_entries(data_dir: &Path, entries: &[LogEntry])
         }
     }
     let _ = file.write_all(payload.as_bytes());
+}
+
+/// Reads the newest `limit` entries back from the rolling daemon log (`daemon.log.1`
+/// then `daemon.log`). Used when a per-session host restarts so the audit view keeps
+/// its history. Malformed lines are skipped; ids are assigned 1..=n in file order.
+pub fn load_recent_daemon_log_entries(data_dir: &Path, limit: usize) -> Vec<LogEntry> {
+    if limit == 0 || has_reparse_point_in_chain(data_dir) {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for name in [DAEMON_LOG_PREV_FILE, DAEMON_LOG_FILE] {
+        let path = data_dir.join(name);
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if crate::journal::is_reparse_point_metadata(&meta) || !meta.is_file() {
+            continue;
+        }
+        let Ok(mut file) = File::open(&path) else { continue };
+        let len = meta.len();
+        if len > MAX_DIAGNOSTIC_LOG_READ_BYTES {
+            let _ = file.seek(SeekFrom::Start(len - MAX_DIAGNOSTIC_LOG_READ_BYTES));
+        }
+        let mut raw = Vec::new();
+        if file.take(MAX_DIAGNOSTIC_LOG_READ_BYTES).read_to_end(&mut raw).is_err() {
+            continue;
+        }
+        lines.extend(String::from_utf8_lossy(&raw).lines().map(str::to_owned));
+    }
+    let parsed: Vec<_> = lines.iter().filter_map(|l| parse_daemon_log_line(l)).collect();
+    let start = parsed.len().saturating_sub(limit);
+    parsed[start..]
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, mut e)| {
+            e.id = i as u64 + 1;
+            e
+        })
+        .collect()
+}
+
+fn parse_daemon_log_line(line: &str) -> Option<LogEntry> {
+    let rest = line.strip_prefix('[')?;
+    let (ts, rest) = rest.split_once("] ")?;
+    let timestamp = ts.parse::<u64>().ok()?;
+    let (level, rest) = rest.split_once(" [")?;
+    let level = match level {
+        "INFO" => LogLevel::Info,
+        "WARN" => LogLevel::Warn,
+        "ERROR" => LogLevel::Error,
+        "AUDIT" => LogLevel::Audit,
+        _ => return None,
+    };
+    let (category, message) = rest.split_once("] ")?;
+    Some(LogEntry {
+        id: 0,
+        timestamp,
+        level,
+        category: category.to_string(),
+        message: message.to_string(),
+    })
 }
 
 fn read_scrubbed_daemon_log_for_zip(data_dir: &Path, filename: &str) -> Option<Vec<u8>> {
@@ -1272,6 +1370,42 @@ mod tests {
         AgentKind, AgentRuntimeStatus, LogEntry, LogLevel, TargetState, TargetStatus,
     };
     use tempfile::tempdir;
+
+    #[test]
+    fn daemon_log_round_trips_newest_entries_for_audit_restore() {
+        // macOS temp dirs live behind the /var -> /private/var symlink, which the log
+        // writer deliberately refuses; use the physical path.
+        let tmp = tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap();
+        struct Dir(std::path::PathBuf);
+        impl Dir { fn path(&self) -> &std::path::Path { &self.0 } }
+        let dir = Dir(real);
+        let mk = |id, level, msg: &str| LogEntry {
+            id,
+            timestamp: 1_700_000_000 + id,
+            level,
+            category: "probe".into(),
+            message: msg.into(),
+        };
+        append_redacted_daemon_log_entries(
+            dir.path(),
+            &[mk(1, LogLevel::Info, "first"), mk(2, LogLevel::Warn, "second] note"), mk(3, LogLevel::Audit, "third")],
+        );
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(dir.path().join(DAEMON_LOG_FILE))
+            .unwrap()
+            .write_all(b"garbage line\n")
+            .unwrap();
+        let back = load_recent_daemon_log_entries(dir.path(), 2);
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].message, "second] note");
+        assert_eq!(back[0].level, LogLevel::Warn);
+        assert_eq!(back[1].level, LogLevel::Audit);
+        assert_eq!((back[0].id, back[1].id), (1, 2));
+        assert_eq!(back[1].timestamp, 1_700_000_003);
+        assert!(load_recent_daemon_log_entries(dir.path(), 0).is_empty());
+    }
 
     #[test]
     fn exported_diagnostics_zip_redacts_ips_coords_usernames_credentials_and_colos() {

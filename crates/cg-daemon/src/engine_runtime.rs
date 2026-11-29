@@ -164,6 +164,11 @@ fn resolve_access_and_route(
     }
 }
 
+#[cfg(target_os = "macos")]
+fn local_client_versions() -> update_check::LocalClientVersions {
+    cg_platform::macos::local_versions()
+}
+#[cfg(not(target_os = "macos"))]
 fn local_client_versions() -> update_check::LocalClientVersions {
     let (ag_ide_ver, ag_manifest_base) = process_win::installed_antigravity_ide_info();
     update_check::LocalClientVersions {
@@ -354,12 +359,18 @@ fn kill_gui_list_with_receipt(
     agents: &[String],
     item_prefix: &str,
     receipt: &mut OperationReceipt,
+    _manual: bool,
 ) -> (u32, bool, bool) {
     let mut total = 0u32;
     let mut any_failed = false;
     let mut any_supported = false;
     for agent in agents {
-        match driver.kill_gui_agent(agent) {
+        let stop = || driver.kill_gui_agent(agent);
+        #[cfg(target_os = "macos")]
+        let stop = || if _manual && driver.capabilities().os == "macos" {
+            cg_platform::macos::stop_selected(agent, false)
+        } else { stop() };
+        match stop() {
             Ok(list) => {
                 any_supported = true;
                 total = total.saturating_add(list.len() as u32);
@@ -394,12 +405,18 @@ fn kill_cli_list_with_receipt(
     driver: &dyn PlatformDriver,
     cli_ids: &[&str],
     receipt: &mut OperationReceipt,
+    _manual: bool,
 ) -> (u32, bool, bool) {
     let mut total = 0u32;
     let mut any_failed = false;
     let mut any_supported = false;
     for cli_id in cli_ids {
-        match driver.kill_cli_agent(cli_id) {
+        let stop = || driver.kill_cli_agent(cli_id);
+        #[cfg(target_os = "macos")]
+        let stop = || if _manual && driver.capabilities().os == "macos" {
+            cg_platform::macos::stop_selected(cli_id, true)
+        } else { stop() };
+        match stop() {
             Ok(list) => {
                 any_supported = true;
                 total = total.saturating_add(list.len() as u32);
@@ -723,6 +740,17 @@ impl RealEngineActor {
 
         let mut engine = EngineState::new(cfg, caps.app_quarantine, caps.global_cut, now);
         engine.timeline = timeline;
+        // The Mac host is per login session and restarts with the console, while the
+        // timeline is persisted. Reload the audit trail so both views agree.
+        let restored_log_watermark = if cfg!(target_os = "macos") {
+            let restored = diagnostics::load_recent_daemon_log_entries(&data_dir, 400);
+            let last = restored.last().map_or(0, |e| e.id);
+            engine.logs.extend(restored);
+            engine.next_log_id = last + 1;
+            last
+        } else {
+            0
+        };
 
         let disarmed_reason = disarm::read_disarmed(&data_dir).ok().flatten();
         if disarmed_reason.is_some() {
@@ -897,7 +925,7 @@ impl RealEngineActor {
             mihomo: MihomoStatus::default(),
             last_wal_heal_error: init_wal_heal_error,
             last_wal_heal_attempt: None,
-            last_flushed_log_id: AtomicU64::new(0),
+            last_flushed_log_id: AtomicU64::new(restored_log_watermark),
             egress_ledger: egress_ledger.clone(),
             last_cleanroom_report: None,
             cleanroom_backup_count,
@@ -2352,11 +2380,11 @@ impl RealEngineActor {
         let mut cli_killed = 0u32;
         if kill_on_fail {
             let (gui_n, _, _) =
-                kill_gui_list_with_receipt(&*self.driver, agents, "kill", &mut receipt);
+                kill_gui_list_with_receipt(&*self.driver, agents, "kill", &mut receipt, false);
             killed = gui_n;
             if kill_cli_on_fail {
                 let (cli_n, _, _) =
-                    kill_cli_list_with_receipt(&*self.driver, &KNOWN_CLI_AGENT_IDS, &mut receipt);
+                    kill_cli_list_with_receipt(&*self.driver, &KNOWN_CLI_AGENT_IDS, &mut receipt, false);
                 cli_killed = cli_n;
             }
         }
@@ -2878,6 +2906,24 @@ impl RealEngineActor {
             );
         }
 
+        #[cfg(target_os = "macos")]
+        if self.driver.capabilities().os == "macos" {
+            if let Some(change) = crate::mac_service::workspace_change(&self.data_dir, &self.engine.config, &req) {
+                let result = change.and_then(|cfg| self.config_store.save_verified(&cfg));
+                match result {
+                    Ok(saved) => {
+                        self.engine.config = saved;
+                        self.engine.cfg_rev = self.engine.cfg_rev.saturating_add(1);
+                        self.engine.push_log(now, LogLevel::Info, "vault", "已保存账号仓设置");
+                        self.engine.last_receipt = None;
+                    }
+                    Err(message) => self.mutation_error = Some(message),
+                }
+                let snap = self.publish_snapshot(snapshot_store, now);
+                self.send_mutation_reply(reply, snap);
+                return;
+            }
+        }
         match req {
             PipeRequest::GetSnapshot => {
                 let snap = snapshot_store.read();
@@ -3026,6 +3072,11 @@ impl RealEngineActor {
                         snapshot: Some(Box::new(snap)),
                     });
                 }
+            }
+            #[cfg(target_os = "macos")]
+            PipeRequest::SetLocalLaunchHold { .. } => {
+                let _ = reply.send(PipeResponse::Error {code: ErrorCode::Unsupported,
+                    message: "启动锁需要本机登录用户的守护服务".into(), receipt: None});
             }
             PipeRequest::SetPolicyPreset { preset } => {
                 self.step_and_run(EngineEvent::SetPolicyPreset { preset }, now);
@@ -3595,10 +3646,10 @@ impl RealEngineActor {
                     &*self.driver,
                     &gui_targets,
                     "kill_gui",
-                    &mut receipt,
+                    &mut receipt, true,
                 );
                 let (cli_killed, cli_failed, cli_supported) =
-                    kill_cli_list_with_receipt(&*self.driver, &cli_targets, &mut receipt);
+                    kill_cli_list_with_receipt(&*self.driver, &cli_targets, &mut receipt, true);
 
                 let any_failed = gui_failed || cli_failed;
                 let any_supported = gui_supported || cli_supported;
@@ -3896,7 +3947,13 @@ impl RealEngineActor {
                     },
                 );
                 let target_city = place.map(|p| p.city);
-                let target_tz = place.map(|p| p.tz);
+                let target_tz = place.map(|p| {
+                    if cfg!(target_os = "macos") {
+                        cg_core::geo::iana_tz(p)
+                    } else {
+                        p.tz
+                    }
+                });
                 let target_coords = place.map(|p| (p.lat, p.lon));
                 match diagnostics::apply_env_alignment(
                     &self.data_dir,
@@ -5148,10 +5205,10 @@ impl RealEngineActor {
                     &*self.driver,
                     &guis,
                     "panic_kill_gui",
-                    &mut receipt,
+                    &mut receipt, false,
                 );
                 let (cli_killed, _, _) =
-                    kill_cli_list_with_receipt(&*self.driver, &KNOWN_CLI_AGENT_IDS, &mut receipt);
+                    kill_cli_list_with_receipt(&*self.driver, &KNOWN_CLI_AGENT_IDS, &mut receipt, false);
                 let mut vault_killed = 0usize;
                 if let Ok(vaults_root) = self.effective_vaults_root() {
                     let mut vids: Vec<String> = self.vault_sessions.keys().cloned().collect();
@@ -7177,6 +7234,12 @@ impl CoordinatorActor for RealEngineActor {
                         }
                     }
                 }
+                #[cfg(target_os = "macos")]
+                let mac_previous = (accepted_round && self.driver.capabilities().os == "macos"
+                    && purpose != CheckPurpose::Launch && !self.in_wake_grace(now_secs)
+                    && !self.engine.config.monitor_only
+                    && (self.engine.config.mac_exit_gui_on_mismatch || self.engine.config.mac_exit_cli_on_mismatch))
+                    .then(|| self.engine.target_statuses.clone());
                 self.step_and_run(
                     EngineEvent::RoundCompleted {
                         cfg_rev,
@@ -7187,6 +7250,10 @@ impl CoordinatorActor for RealEngineActor {
                     },
                     now_secs,
                 );
+                #[cfg(target_os = "macos")]
+                if let Some(previous) = mac_previous {
+                    crate::mac_service::stop_for_verified_mismatch(&mut self.engine, &previous, now_secs);
+                }
                 if accepted_round && self.engine.lifecycle == Lifecycle::Armed {
                     self.sync_wfp_runtime_posture(now_secs);
                 }
@@ -8152,6 +8219,8 @@ pub fn build_defense_self_check(
             status: leak_status,
             detail: if !caps.leak_watch {
                 "当前平台不支持".into()
+            } else if cfg.leak_watch && caps.os == "macos" {
+                "已启用 lsof 连接采集，本轮结果见连接雷达".into()
             } else if cfg.leak_watch {
                 "GetExtendedTcpTable 监控中（排除 198.18.0.0/15）".into()
             } else {
@@ -8382,8 +8451,10 @@ fn compute_leak_report(
         .and_then(|(_, p)| p.trim_end_matches('/').parse::<u16>().ok())
         .filter(|&p| p > 0)
         .unwrap_or(snap.config.proxy_port);
-    let conns = driver.scan_tcp_connections().unwrap_or_default();
-    netwatch_win::fold(&conns, pid_map, active_proxy_port, access_info, now)
+    match driver.scan_tcp_connections() {
+        Ok(conns) => netwatch_win::fold(&conns, pid_map, active_proxy_port, access_info, now),
+        Err(_) => LeakReport::not_applicable(&access_info.path, "本次无法读取 TCP 连接，泄露状态未知", now),
+    }
 }
 
 /// Manages periodic monitor ticks, cached process/leak/env telemetry, and residual sweeps.
@@ -10962,6 +11033,9 @@ mod tests {
             }
             fn scan_tcp_connections(&self) -> PlatformResult<Vec<TcpConn>> {
                 self.scans.fetch_add(1, Ordering::AcqRel);
+                if self.conns.is_empty() {
+                    return Err(cg_platform::PlatformError::Io("fixture".into()));
+                }
                 Ok(self.conns.clone())
             }
             fn discover_agent_exes(&self, id: &str) -> PlatformResult<Vec<PathBuf>> {
@@ -11064,6 +11138,11 @@ mod tests {
         assert_eq!(drv.scans.load(Ordering::Acquire), 1);
         assert_eq!(r_px.proxied, 1);
         assert_eq!(r_px.direct_total, 0);
+        let mut unavailable = drv;
+        unavailable.conns.clear();
+        let failed = compute_leak_report(&unavailable, &snap, &pid_map, &info_px, 1003);
+        assert!(failed.note.contains("未知"));
+        assert!(!failed.applicable);
     }
 
     #[test]

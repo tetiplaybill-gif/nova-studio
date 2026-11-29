@@ -14,6 +14,9 @@ description = "NOVA Guard v5 native GPUI console and tray HUD"
 name = "nova-guard-gui"
 path = "src/main.rs"
 
+[features]
+local-codex-usage = []
+
 [dependencies]
 cg-protocol = { path = "../cg-protocol" }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "d2a4fb6ded7c470be25d1541281da3882495b65b", package = "gpui", default-features = false }

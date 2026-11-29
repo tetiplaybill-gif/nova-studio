@@ -1230,7 +1230,7 @@ fn main() {
     };
 
     if let Err(msg) = res {
-        win_api::show_error(&format!("ClaudeGuard v{APP_VERSION} 升级引导"), &msg);
+        win_api::show_error(&format!("NOVA Guard v{APP_VERSION} 升级引导"), &msg);
         process::exit(1);
     }
 }

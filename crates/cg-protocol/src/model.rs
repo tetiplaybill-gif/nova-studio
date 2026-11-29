@@ -771,8 +771,8 @@ pub struct ComponentUpdateStatus {
 fn default_claudeguard_update_status() -> ComponentUpdateStatus {
     ComponentUpdateStatus {
         id: "claudeguard".into(),
-        name: "ClaudeGuard 上游版本".into(),
-        repo: "daha1216/ClaudeGuard".into(),
+        name: "NOVA Guard 官方更新".into(),
+        repo: "cdkai.cc".into(),
         installed_version: Some(env!("CARGO_PKG_VERSION").into()),
         ..ComponentUpdateStatus::default()
     }
@@ -1746,7 +1746,7 @@ mod tests {
 
         let mut summary = UpdateSummary::default();
         assert_eq!(summary.claudeguard.id, "claudeguard");
-        assert_eq!(summary.claudeguard.repo, "daha1216/ClaudeGuard");
+        assert_eq!(summary.claudeguard.repo, "cdkai.cc");
         assert_eq!(
             summary.claudeguard.installed_version.as_deref(),
             Some(env!("CARGO_PKG_VERSION"))

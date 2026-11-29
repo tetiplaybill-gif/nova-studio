@@ -1,11 +1,4 @@
-//! Mode B — Frost Ceramic `客户端更新` view.
-//!
-//! Tracks all 10 components (strictly read-only through managed proxy):
-//! - Band 1: `ClaudeGuard 上游版本` + 6h auto-check switch + `全部巡检 (10)`
-//! - Band 2: `antigravity-proxy 代理注入器` + `检测` + `热修复 →`
-//! - Band 3: Symmetrical 2×3 grid (`Claude Desktop`, `Claude Code CLI`, `ChatGPT / Codex 桌面端`,
-//!   `Codex CLI`, `Antigravity IDE` [with `插件推荐` button opening the 4-plugin update modal],
-//!   `Antigravity 中文汉化引擎` [Silas-02/antigravity-desktop-cn]).
+//! NOVA Guard release checks and installed client status.
 
 use crate::app::{ActionScope, AppController, ConsoleWindowView, EnvSubTab};
 use crate::assets::{brand_icon_scaled, brand_mark, ui_icon};
@@ -40,90 +33,6 @@ fn fmt_ver(ver: Option<&str>, is_repo_track: bool, fallback: &str) -> String {
     }
 }
 
-fn strip_ascii_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = s.get(..prefix.len())?;
-    if head.eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
-    } else {
-        None
-    }
-}
-
-pub(crate) fn concise_update_error(note: &str) -> String {
-    let mut s = note.trim();
-    loop {
-        let prev = s;
-
-        for tag in [
-            "当前接入路径受阻，",
-            "巡检失败：",
-            "巡检失败:",
-            "检测失败：",
-            "检测失败:",
-            "检查失败：",
-            "检查失败:",
-            "更新失败：",
-            "更新失败:",
-            "失败：",
-            "失败:",
-        ] {
-            if let Some(rest) = s.strip_prefix(tag) {
-                s = rest.trim_start();
-            }
-        }
-
-        if s.starts_with("检查")
-            || s.starts_with("检测")
-            || s.starts_with("查询")
-            || s.starts_with("获取")
-        {
-            for marker in [
-                "更新失败：",
-                "更新失败:",
-                "检测失败：",
-                "检测失败:",
-                "检查失败：",
-                "检查失败:",
-                "失败：",
-                "失败:",
-            ] {
-                if let Some(after) = s
-                    .find(marker)
-                    .filter(|&pos| !s[..pos].contains(['：', ':', '，', ',']))
-                    .map(|pos| s[pos + marker.len()..].trim_start())
-                    .filter(|after| !after.is_empty())
-                {
-                    s = after;
-                    break;
-                }
-            }
-        }
-
-        for prefix in [
-            "network error:",
-            "i/o error:",
-            "io error:",
-            "access denied:",
-            "invalid input:",
-            "error:",
-        ] {
-            if let Some(rest) = strip_ascii_prefix_ci(s, prefix) {
-                s = rest.trim_start();
-            }
-        }
-
-        if s == prev {
-            break;
-        }
-    }
-
-    if s.is_empty() {
-        "请确认本地代理连通后重试".to_string()
-    } else {
-        s.to_string()
-    }
-}
-
 fn component_toast(id: &str) -> &'static str {
     match id {
         "claude_desktop" => "已检测 Claude Desktop 版本",
@@ -131,7 +40,7 @@ fn component_toast(id: &str) -> &'static str {
         "codex_desktop" => "已检测 ChatGPT / Codex 桌面端版本",
         "codex_cli" => "已检测 Codex CLI 版本",
         "antigravity_ide" => "已检测 Antigravity IDE 版本",
-        "antigravity_cn" => "已检测 Antigravity 汉化仓库",
+        "antigravity_cn" => "已检测中文支持组件",
         _ => "已完成版本检测",
     }
 }
@@ -141,9 +50,7 @@ struct GridCardSpec<'a> {
     icon_key: &'static str,
     title: &'static str,
     subtitle: &'static str,
-    source: &'static str,
     is_repo_track: bool,
-    repo_url: Option<&'static str>,
     has_plugins_btn: bool,
     is_checking: bool,
 }
@@ -167,7 +74,7 @@ fn render_grid_card(
     let has_up = item.phase == UpdateCheckPhase::UpdateAvailable;
     let is_failed = item.phase == UpdateCheckPhase::Failed;
     let phase_label = if spec.is_repo_track && has_up {
-        "仓库有更新"
+        "可更新"
     } else {
         item.phase.label()
     };
@@ -184,7 +91,7 @@ fn render_grid_card(
     let lat = fmt_ver(item.latest_version.as_deref(), spec.is_repo_track, "待检查");
 
     let ver_line = if is_failed {
-        mono_tabular(concise_update_error(&item.note))
+        mono_tabular("版本检查失败")
             .truncate()
             .text_size(px(11.5))
             .text_color(rgb(p.badge_fail.text))
@@ -201,13 +108,13 @@ fn render_grid_card(
                         .text_color(rgb(p.text_secondary)),
                 )
                 .child(
-                    mono_tabular(format!("上游 {lat}"))
+                    mono_tabular(format!("最新 {lat}"))
                         .text_size(px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.badge_warn.text)),
                 )
         } else {
-            mono_tabular(format!("本地 {cur} · {}", spec.source))
+            mono_tabular(format!("本地 {cur}"))
                 .truncate()
                 .text_size(px(11.5))
                 .text_color(rgb(p.text_secondary))
@@ -231,32 +138,16 @@ fn render_grid_card(
                     .text_color(rgb(p.badge_warn.text)),
             )
     } else {
-        mono_tabular(format!("本机 {cur} · {}", spec.source))
+        mono_tabular(format!("本机 {cur}"))
             .truncate()
             .text_size(px(11.5))
             .text_color(rgb(p.text_secondary))
     };
 
-    let external_url: Option<String> = item
-        .release_url
-        .as_deref()
-        .filter(|u| u.starts_with("https://"))
-        .map(ToString::to_string)
-        .or_else(|| spec.repo_url.map(ToString::to_string));
-    let link_label = if spec.is_repo_track && !has_up {
-        "仓库"
-    } else if has_up {
-        "下载"
-    } else {
-        "发布页"
-    };
-    let link_title = spec.title;
-
     let comp_id = item.id.clone();
     let toast_msg = component_toast(&item.id);
     let ctrl_chk = ctrl.clone();
     let ctrl_plug = ctrl.clone();
-    let ctrl_repo = ctrl;
 
     let hover_bg = p.sidebar_hover_bg;
     let sec_hover_bg = p.sidebar_hover_bg;
@@ -346,7 +237,7 @@ fn render_grid_card(
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(p.text_primary))
                                     .child(ui_icon("icons/ui/puzzle.svg", 11.0, p.text_primary))
-                                    .child("插件推荐")
+                                    .child("插件状态")
                                     .when(plugin_updates_count > 0, |btn| {
                                         btn.child(status_dot(p.badge_warn.dot, 5.5))
                                     })
@@ -360,35 +251,6 @@ fn render_grid_card(
                                             });
                                         }),
                                     ),
-                            )
-                        })
-                        .when_some(external_url, |row, url| {
-                            row.child(
-                                icon_action_button(
-                                    gpui::ElementId::Name(format!("upd-repo-{}", item.id).into()),
-                                    "icons/ui/ext.svg",
-                                    link_label,
-                                    ButtonKind::Secondary,
-                                    true,
-                                    p,
-                                )
-                                .h(px(24.))
-                                .px(px(8.))
-                                .text_size(px(11.))
-                                .on_mouse_up(
-                                    MouseButton::Left,
-                                    cx.listener(move |_, _, _, cx| {
-                                        let u = url.clone();
-                                        ctrl_repo.update(cx, |c, cx| {
-                                            c.open_url_async(u, cx);
-                                            c.set_toast(
-                                                format!("已在浏览器打开 {link_title}"),
-                                                true,
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                                ),
                             )
                         })
                         .child(
@@ -495,18 +357,12 @@ pub fn render_updates_page(
     );
     let cg_has_up = cg.phase == UpdateCheckPhase::UpdateAvailable;
     let cg_release_url =
-        cg_has_up.then(|| "https://github.com/daha1216/ClaudeGuard/releases".to_string());
+        cg_has_up.then_some(cg_protocol::NOVA_GUARD_DOWNLOAD_URL);
     let cg_age = format_relative_secs(cg.checked_at, now);
+    let cg_latest = fmt_ver(cg.latest_version.as_deref(), false, "待检查");
 
     let ag = &updates.antigravity_proxy;
     let ag_has_up = ag.phase == UpdateCheckPhase::UpdateAvailable;
-    let ag_release_url = ag_has_up.then(|| {
-        ag.release_url
-            .as_deref()
-            .filter(|u| u.starts_with("https://"))
-            .unwrap_or("https://github.com/yuaotian/antigravity-proxy/releases")
-            .to_string()
-    });
     let ag_local = if !ag_proxy.installed {
         "未安装".into()
     } else {
@@ -523,7 +379,6 @@ pub fn render_updates_page(
     let ctrl_auto = ctrl.clone();
     let ctrl_check_all = ctrl.clone();
     let ctrl_cg_dl = ctrl.clone();
-    let ctrl_ag_dl = ctrl.clone();
     let ctrl_ag_chk = ctrl.clone();
     let ctrl_ag_fix = ctrl.clone();
 
@@ -533,10 +388,8 @@ pub fn render_updates_page(
             item: &updates.claude_desktop,
             icon_key: "claude",
             title: "Claude Desktop",
-            subtitle: "Anthropic 桌面端",
-            source: "官方发布源",
+            subtitle: "桌面客户端",
             is_repo_track: false,
-            repo_url: Some("https://claude.ai/download"),
             has_plugins_btn: false,
             is_checking: checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("claude_desktop".into())),
@@ -545,10 +398,8 @@ pub fn render_updates_page(
             item: &updates.claude_code,
             icon_key: "claude-code",
             title: "Claude Code CLI",
-            subtitle: "@anthropic-ai/claude-code",
-            source: "npm",
+            subtitle: "命令行客户端",
             is_repo_track: false,
-            repo_url: Some("https://www.npmjs.com/package/@anthropic-ai/claude-code"),
             has_plugins_btn: false,
             is_checking: checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("claude_code".into())),
@@ -557,10 +408,8 @@ pub fn render_updates_page(
             item: &updates.codex_desktop,
             icon_key: "chatgpt",
             title: "ChatGPT / Codex 桌面端",
-            subtitle: "OpenAI 桌面端",
-            source: "官方发布源",
+            subtitle: "桌面客户端",
             is_repo_track: false,
-            repo_url: Some("https://openai.com/chatgpt/desktop/"),
             has_plugins_btn: false,
             is_checking: checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("codex_desktop".into())),
@@ -569,10 +418,8 @@ pub fn render_updates_page(
             item: &updates.codex_cli,
             icon_key: "codex-cli",
             title: "Codex CLI",
-            subtitle: "@openai/codex",
-            source: "npm",
+            subtitle: "命令行客户端",
             is_repo_track: false,
-            repo_url: Some("https://www.npmjs.com/package/@openai/codex"),
             has_plugins_btn: false,
             is_checking: checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("codex_cli".into())),
@@ -581,10 +428,8 @@ pub fn render_updates_page(
             item: &updates.antigravity_ide,
             icon_key: "antigravity",
             title: "Antigravity IDE",
-            subtitle: "Google 桌面端",
-            source: "官方源",
+            subtitle: "桌面客户端",
             is_repo_track: false,
-            repo_url: Some("https://antigravity.google/download"),
             has_plugins_btn: true,
             is_checking: checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("antigravity_ide".into())),
@@ -593,10 +438,8 @@ pub fn render_updates_page(
             item: &updates.antigravity_cn,
             icon_key: "antigravity_cn",
             title: "Antigravity 中文汉化引擎",
-            subtitle: "Silas-02/antigravity-desktop-cn",
-            source: "GitHub",
+            subtitle: "中文支持组件",
             is_repo_track: true,
-            repo_url: Some("https://github.com/Silas-02/antigravity-desktop-cn"),
             has_plugins_btn: false,
             is_checking: checking_all
                 || checking_plugins
@@ -722,7 +565,7 @@ pub fn render_updates_page(
                                                 .text_size(px(13.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(p.text_primary))
-                                                .child("ClaudeGuard 上游版本"),
+                                                .child("NOVA Guard 官方更新"),
                                         )
                                         .child(
                                             mono_tabular(cg_cur)
@@ -737,9 +580,9 @@ pub fn render_updates_page(
                                 )
                                 .child(
                                     mono_tabular(if cg.phase == UpdateCheckPhase::Failed {
-                                        format!("巡检失败：{}", concise_update_error(&cg.note))
+                                        "官方更新检查失败，请稍后重试".to_owned()
                                     } else {
-                                        format!("上游发布记录 · 上次巡检：{cg_age}")
+                                        format!("官网版本 {cg_latest} · 最近检查 {cg_age}")
                                     })
                                     .truncate()
                                     .text_size(px(11.))
@@ -803,7 +646,7 @@ pub fn render_updates_page(
                                 icon_action_button(
                                     "upd-cg-download",
                                     "icons/ui/ext.svg",
-                                    "上游说明",
+                                    "官网下载",
                                     ButtonKind::Secondary,
                                     true,
                                     p,
@@ -813,11 +656,11 @@ pub fn render_updates_page(
                                 .on_mouse_up(
                                     MouseButton::Left,
                                     cx.listener(move |_, _, _, cx| {
-                                        let u = url.clone();
+                                        let u = url.to_owned();
                                         ctrl_cg_dl.update(cx, |c, cx| {
                                             c.open_url_async(u, cx);
                                             c.set_toast(
-                                                "已打开上游版本说明",
+                                                "已打开 NOVA 官方下载页",
                                                 true,
                                                 cx,
                                             );
@@ -902,10 +745,10 @@ pub fn render_updates_page(
                                                 .text_size(px(13.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(p.text_primary))
-                                                .child("antigravity-proxy 代理注入器"),
+                                                .child("代理集成状态"),
                                         )
                                         .child(
-                                            mono_tabular("yuaotian/antigravity-proxy")
+                                            mono_tabular("本机代理组件")
                                                 .text_size(px(11.))
                                                 .text_color(rgb(p.text_muted)),
                                         )
@@ -929,7 +772,7 @@ pub fn render_updates_page(
                                             p.text_secondary
                                         }))
                                         .child(if ag.phase == UpdateCheckPhase::Failed {
-                                            format!("检测失败：{}", concise_update_error(&ag.note))
+                                            format!("检测失败：{}", "版本检查失败".to_owned())
                                         } else {
                                             "Antigravity 免 TUN 代理注入组件，保障进程流量走代理。"
                                                 .to_string()
@@ -980,34 +823,6 @@ pub fn render_updates_page(
                                         ),
                                 ),
                         )
-                        .when_some(ag_release_url, |row, url| {
-                            row.child(
-                                icon_action_button(
-                                    "upd-ag-release",
-                                    "icons/ui/ext.svg",
-                                    "发布页",
-                                    ButtonKind::Secondary,
-                                    true,
-                                    p,
-                                )
-                                .h(px(28.))
-                                .px(px(9.))
-                                .on_mouse_up(
-                                    MouseButton::Left,
-                                    cx.listener(move |_, _, _, cx| {
-                                        let u = url.clone();
-                                        ctrl_ag_dl.update(cx, |c, cx| {
-                                            c.open_url_async(u, cx);
-                                            c.set_toast(
-                                                "已在浏览器打开 antigravity-proxy 发布页",
-                                                true,
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                                ),
-                            )
-                        })
                         .child(
                             div()
                                 .id("upd-ag-check")
@@ -1038,7 +853,7 @@ pub fn render_updates_page(
                                                                 "antigravity_proxy".into(),
                                                             ),
                                                         },
-                                                        Some("已检测 antigravity-proxy 版本"),
+                                                        Some("已检测代理组件版本"),
                                                         cx,
                                                     );
                                                 });
@@ -1133,38 +948,4 @@ pub fn render_updates_page(
                 ))
                 .children(grid_rows),
         )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::concise_update_error;
-
-    #[test]
-    fn strips_nested_check_and_network_prefixes() {
-        assert_eq!(
-            concise_update_error(
-                "检查 NovaGuard 更新失败: network error: GitHub API 限流，稍后自动重试"
-            ),
-            "GitHub API 限流，稍后自动重试"
-        );
-        assert_eq!(
-            concise_update_error("失败：检查 antigravity-proxy 更新失败：Network Error: 请求超时"),
-            "请求超时"
-        );
-        assert_eq!(
-            concise_update_error(
-                "检测失败：检查 antigravity-usage-monitor 更新失败：io error: 连接被重置"
-            ),
-            "连接被重置"
-        );
-        assert_eq!(
-            concise_update_error("检查 agy-capsule 更新失败：GitHub 返回 HTTP 403"),
-            "GitHub 返回 HTTP 403"
-        );
-        assert_eq!(
-            concise_update_error("当前接入路径受阻，已拒绝直连检查更新：本地代理未监听"),
-            "已拒绝直连检查更新：本地代理未监听"
-        );
-        assert_eq!(concise_update_error("   "), "请确认本地代理连通后重试");
-    }
 }

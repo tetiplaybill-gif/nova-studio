@@ -54,6 +54,9 @@ pub enum PipeRequest {
         #[serde(default)]
         duration_secs: Option<u64>,
     },
+    /// Local launch gate only; never represents a system firewall operation.
+    #[cfg(target_os = "macos")]
+    SetLocalLaunchHold { on: bool },
     SetManualLockdown {
         on: bool,
     },

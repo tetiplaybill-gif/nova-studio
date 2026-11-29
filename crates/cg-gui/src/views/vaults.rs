@@ -93,6 +93,7 @@ pub fn render_vaults_page(
     let discard_armed = ctrl_r.is_confirm_armed("vault-discard-draft");
     let validation_err = ctrl_r.drafts.vault_validation_error.clone();
     let mihomo = snap.as_ref().map(|s| s.mihomo.clone()).unwrap_or_default();
+    let native_mac = snap.as_ref().is_some_and(|s| s.platform == "macos");
     let can_act = connected && !busy;
     let now = now_unix_secs();
 
@@ -138,9 +139,7 @@ pub fn render_vaults_page(
                         .child(tone_tag("数据独立防串号", BadgeTone::Pass, p)),
                 )
                 .child(
-                    mono_tabular(format!(
-                        "账号数据互不串号，节点不符自动拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"
-                    ))
+                    mono_tabular(format!("账号数据互不串号，节点不符自动拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"))
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(p.text_secondary)),
@@ -324,7 +323,7 @@ pub fn render_vaults_page(
                                 div()
                                     .text_size(px(10.5))
                                     .text_color(rgb(p.text_muted))
-                                    .child("按 Esc 关闭、Ctrl+S 保存；推荐使用「绑定当前节点地区」避免动态节点换 IP 被误拦。"),
+                                    .child(if cfg!(target_os = "macos") { "按 Esc 关闭、⌘S 保存；推荐使用「绑定当前节点地区」避免动态节点换 IP 被误拦。" } else { "按 Esc 关闭、Ctrl+S 保存；推荐使用「绑定当前节点地区」避免动态节点换 IP 被误拦。" }),
                             ),
                     )
                     .child(
@@ -1211,7 +1210,7 @@ pub fn render_vaults_page(
                                             format!("vault-lnk-{}", v.id).into(),
                                         ),
                                         "icons/ui/ext.svg",
-                                        "生成桌面快捷方式",
+                                        if native_mac { "创建桌面工作区替身" } else { "生成桌面快捷方式" },
                                         ButtonKind::Secondary,
                                         can_act,
                                         p,
@@ -1224,6 +1223,11 @@ pub fn render_vaults_page(
                                             MouseButton::Left,
                                             cx.listener(move |_, _, _, cx| {
                                                 let id = vid_lnk.clone();
+                                                #[cfg(target_os = "macos")]
+                                                if native_mac {
+                                                    ctrl_lnk.update(cx, |c,cx| c.create_workspace_shortcut(id,cx));
+                                                    return;
+                                                }
                                                 ctrl_lnk.update(cx, |c, cx| {
                                                     c.send_request(
                                                         PipeRequest::GenerateVaultShortcuts {
@@ -1239,12 +1243,15 @@ pub fn render_vaults_page(
                                 )
                                 .child({
                                     let ctrl_dir = ctrl.clone();
+                                    #[cfg(target_os = "macos")]
+                                    let vid = v.id.clone();
+                                    #[cfg(not(target_os = "macos"))]
                                     let vdir = format!(r"%LOCALAPPDATA%\NovaGuard\Vaults\{}", v.id);
                                     action_button(
                                         gpui::ElementId::Name(
                                             format!("vault-open-dir-{}", v.id).into(),
                                         ),
-                                        "打开隔离目录",
+                                        if native_mac { "在 Finder 中打开" } else { "打开隔离目录" },
                                         ButtonKind::Ghost,
                                         true,
                                         p,
@@ -1255,6 +1262,12 @@ pub fn render_vaults_page(
                                     .on_mouse_up(
                                         MouseButton::Left,
                                         cx.listener(move |_, _, _, cx| {
+                                            #[cfg(target_os = "macos")]
+                                            let d = match crate::mac_guard::workspace_directory(&vid) {
+                                                Ok(path) => path.to_string_lossy().into_owned(),
+                                                Err(e) => { ctrl_dir.update(cx, |c, cx| c.set_toast(e, false, cx)); return; }
+                                            };
+                                            #[cfg(not(target_os = "macos"))]
                                             let d = vdir.clone();
                                             ctrl_dir.update(cx, |c, cx| {
                                                 c.open_path_in_explorer_async(d, cx);

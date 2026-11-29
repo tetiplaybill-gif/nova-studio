@@ -212,6 +212,20 @@ pub fn validate_with_options(
     targets: Vec<Target>,
     require_enabled: bool,
 ) -> Result<Vec<Target>, String> {
+    validate_list(targets, require_enabled, false)
+}
+
+/// While the first-run wizard is open a user can save other preferences before
+/// supplying an egress rule. Arming and completed configurations still require it.
+pub fn validate_for_config(targets: Vec<Target>, first_run: bool) -> Result<Vec<Target>, String> {
+    validate_list(targets, !first_run, first_run)
+}
+
+fn validate_list(
+    targets: Vec<Target>,
+    require_enabled: bool,
+    allow_unconfigured: bool,
+) -> Result<Vec<Target>, String> {
     let mut pending = targets;
     for target in pending.iter_mut() {
         target.id = target.id.trim().to_ascii_lowercase();
@@ -253,6 +267,7 @@ pub fn validate_with_options(
         target.expect_ips = strict_ips(&target.name, &target.expect_ips)?;
         target.expect_regions = strict_regions(&target.name, &target.expect_regions)?;
         if target.enabled
+            && !allow_unconfigured
             && target.anchor_kind != AnchorKind::Reachability
             && target.expect_ips.is_empty()
             && target.expect_regions.is_empty()

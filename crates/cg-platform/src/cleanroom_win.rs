@@ -138,6 +138,11 @@ pub fn mask_email(raw: &str) -> String {
 
 /// Redacts Windows user home prefix so raw usernames never appear in clean-room displays.
 pub fn redact_user_path(path: &Path, user_home: &Path) -> String {
+    if !cfg!(windows) {
+        if let Ok(rel) = path.strip_prefix(user_home) {
+            return format!("~/{}", rel.display());
+        }
+    }
     if let Ok(rel) = path.strip_prefix(user_home) {
         let rel_str = rel.to_string_lossy().replace('/', "\\");
         if let Some(rest) = strip_prefix_ci(&rel_str, r"AppData\Roaming\") {
@@ -336,12 +341,24 @@ fn resolve_effective_home(user_home: Option<&Path>) -> Option<PathBuf> {
     if let Some(h) = user_home {
         return Some(h.to_path_buf());
     }
-    std::env::var_os("USERPROFILE")
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
 
+/// Windows-style relative locations (`Network\Cookies`) as a native path.
+fn native_rel(rel: &str) -> PathBuf {
+    rel.split('\\').collect()
+}
+
 fn resolve_appdata_dirs(user_home: Option<&Path>, effective_home: &Path) -> (PathBuf, PathBuf) {
+    // macOS keeps Electron app data in ~/Library/Application Support/<App> (same folder
+    // names as %APPDATA%); there are no MSIX packages.
+    if cfg!(target_os = "macos") {
+        let lib = effective_home.join("Library");
+        return (lib.join("Application Support"), lib.join("Caches"));
+    }
     if user_home.is_some() {
         return (
             effective_home.join("AppData").join("Roaming"),
@@ -364,6 +381,9 @@ fn should_query_host_os(user_home: Option<&Path>) -> bool {
     let Some(home) = user_home else {
         return true;
     };
+    if !cfg!(windows) {
+        return std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == home);
+    }
     if let Some(real_profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
         let a = home
             .to_string_lossy()
@@ -514,10 +534,17 @@ fn collect_cleanroom_plan(
                     client_id: cred.client_id.clone(),
                     vector: CleanRoomVector::WindowsCredentialManager,
                     risk_weight: 15,
-                    location_display: format!(
-                        "Windows Credential Manager ({})",
-                        mask_identifier(&cred.target_name)
-                    ),
+                    location_display: if cfg!(target_os = "macos") {
+                        format!(
+                            "macOS 钥匙串 ({})",
+                            mask_identifier(cred.target_name.split('\u{1f}').next().unwrap_or_default())
+                        )
+                    } else {
+                        format!(
+                            "Windows Credential Manager ({})",
+                            mask_identifier(&cred.target_name)
+                        )
+                    },
                     correlation_keys: vec!["CredentialTarget".into()],
                     masked_preview: format!(
                         "target={} (blob={} B, 已脱敏)",
@@ -884,7 +911,7 @@ fn scan_chromium_root(
     ];
 
     for &(rel, tag, weight) in file_targets {
-        let p = root.join(rel);
+        let p = root.join(native_rel(rel));
         if is_safe_existing_file(&p) {
             let size = file_or_dir_bytes(&p);
             plan.push(PlannedFinding {
@@ -916,7 +943,7 @@ fn scan_chromium_root(
     ];
 
     for &(rel, tag, weight) in dir_targets {
-        let dir = root.join(rel);
+        let dir = root.join(native_rel(rel));
         if is_safe_non_empty_dir(&dir) {
             let size = file_or_dir_bytes(&dir);
             plan.push(PlannedFinding {
@@ -1071,7 +1098,49 @@ pub fn enumerate_matching_credentials(scope: &CleanRoomScope) -> Vec<CredentialS
     out
 }
 
-#[cfg(not(windows))]
+/// macOS: generic-password items in the login Keychain whose service names a guarded client
+/// (e.g. `Claude Code-credentials`, `Claude Safe Storage`). Listing reads attributes only.
+#[cfg(target_os = "macos")]
+pub fn enumerate_matching_credentials(scope: &CleanRoomScope) -> Vec<CredentialSummary> {
+    let Ok(out) = std::process::Command::new("/usr/bin/security").arg("dump-keychain").output() else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut found = Vec::new();
+    for block in text.split("keychain: ") {
+        if !block.contains("class: \"genp\"") {
+            continue;
+        }
+        let attr = |key: &str| {
+            block.lines().find_map(|l| {
+                let l = l.trim();
+                let rest = l.strip_prefix(&format!("\"{key}\"<blob>="))?;
+                rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')).map(str::to_owned)
+            })
+        };
+        let Some(service) = attr("svce") else { continue };
+        let account = attr("acct").unwrap_or_default();
+        let Some(client) = match_credential_target_client(&service, scope) else { continue };
+        let target = format!("{service}\u{1f}{account}");
+        if found.iter().any(|c: &CredentialSummary| c.target_name == target) {
+            continue;
+        }
+        found.push(CredentialSummary {
+            target_name: target,
+            cred_type: 1,
+            blob_bytes: 0,
+            client_id: client.into(),
+        });
+    }
+    found
+}
+
+#[cfg(target_os = "macos")]
+fn split_keychain_target(target: &str) -> (&str, &str) {
+    target.split_once('\u{1f}').unwrap_or((target, ""))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn enumerate_matching_credentials(_scope: &CleanRoomScope) -> Vec<CredentialSummary> {
     Vec::new()
 }
@@ -1156,7 +1225,36 @@ fn read_credential_for_backup(
     Ok(None)
 }
 
-#[cfg(not(windows))]
+/// macOS asks the user to allow reading the item; a refusal leaves it in place.
+#[cfg(target_os = "macos")]
+fn read_credential_for_backup(
+    target_name: &str,
+    cred_type: u32,
+) -> Result<Option<BackupCredentialEntry>, String> {
+    let (service, account) = split_keychain_target(target_name);
+    let out = std::process::Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", service, "-a", account, "-w"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("未获准读取钥匙串项目「{service}」，已保留该项"));
+    }
+    let mut secret = out.stdout;
+    if secret.last() == Some(&b'\n') {
+        secret.pop();
+    }
+    Ok(Some(BackupCredentialEntry {
+        target_name: target_name.to_owned(),
+        cred_type,
+        user_name: Some(account.to_owned()),
+        comment: None,
+        target_alias: None,
+        persist: 0,
+        blob_b64: base64::engine::general_purpose::STANDARD.encode(&secret),
+    }))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn read_credential_for_backup(
     _target_name: &str,
     _cred_type: u32,
@@ -1182,7 +1280,19 @@ fn delete_windows_credential(target_name: &str, cred_type: u32) -> Result<(), St
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn delete_windows_credential(target_name: &str, _cred_type: u32) -> Result<(), String> {
+    let (service, account) = split_keychain_target(target_name);
+    let ok = std::process::Command::new("/usr/bin/security")
+        .args(["delete-generic-password", "-s", service, "-a", account])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    if ok { Ok(()) } else { Err(format!("未能删除钥匙串项目「{service}」")) }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn delete_windows_credential(_target_name: &str, _cred_type: u32) -> Result<(), String> {
     Ok(())
 }
@@ -1238,7 +1348,24 @@ fn restore_windows_credential(entry: &BackupCredentialEntry) -> Result<(), Strin
     unsafe { CredWriteW(&cred, 0).map_err(|e| format!("CredWriteW 还原凭据失败：{e}")) }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn restore_windows_credential(entry: &BackupCredentialEntry) -> Result<(), String> {
+    use base64::Engine;
+    let (service, account) = split_keychain_target(&entry.target_name);
+    let secret = base64::engine::general_purpose::STANDARD
+        .decode(&entry.blob_b64)
+        .map_err(|e| e.to_string())?;
+    let secret = String::from_utf8(secret).map_err(|_| "钥匙串备份数据损坏".to_string())?;
+    let ok = std::process::Command::new("/usr/bin/security")
+        .args(["add-generic-password", "-U", "-s", service, "-a", account, "-w", &secret])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    if ok { Ok(()) } else { Err(format!("未能还原钥匙串项目「{service}」")) }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn restore_windows_credential(_entry: &BackupCredentialEntry) -> Result<(), String> {
     Ok(())
 }
@@ -1251,18 +1378,19 @@ pub fn scan_orphan_processes_from_list(
     let mut out = Vec::new();
     for (pid, exe_name) in procs {
         let lower = exe_name.trim().to_ascii_lowercase();
-        let client_id = if scope.claude && matches!(lower.as_str(), "claude.exe" | "cowork-svc.exe")
+        let client_id = if scope.claude
+            && matches!(lower.as_str(), "claude.exe" | "cowork-svc.exe" | "claude")
         {
             Some("claude")
         } else if scope.chatgpt_codex
             && matches!(
                 lower.as_str(),
-                "chatgpt.exe" | "chatgpt classic.exe" | "codex.exe"
+                "chatgpt.exe" | "chatgpt classic.exe" | "codex.exe" | "chatgpt" | "codex"
             )
         {
             Some("chatgpt")
         } else if scope.antigravity
-            && matches!(lower.as_str(), "antigravity.exe" | "antigravity ide.exe")
+            && matches!(lower.as_str(), "antigravity.exe" | "antigravity ide.exe" | "antigravity")
         {
             Some("antigravity")
         } else {
@@ -1635,14 +1763,16 @@ pub fn list_cleanroom_backups(data_dir: &Path) -> Vec<CleanRoomBackupMeta> {
         let Ok(raw) = std::fs::read(&p) else {
             continue;
         };
-        let Ok(meta) = serde_json::from_slice::<CleanRoomBackupMeta>(&raw) else {
+        let Ok(mut meta) = serde_json::from_slice::<CleanRoomBackupMeta>(&raw) else {
             continue;
         };
         if !is_valid_backup_id(&meta.backup_id) {
             continue;
         }
         let cgbak = backups_dir.join(format!("{}.cgbak", meta.backup_id));
-        if is_safe_existing_file(&cgbak) {
+        if name == format!("{}.meta.json", meta.backup_id) && is_safe_existing_file(&cgbak) {
+            // A copied backup can contain an old path in its manifest. Reveal the verified file.
+            meta.file_path = cgbak.to_string_lossy().into_owned();
             out.push(meta);
         }
     }
@@ -1750,6 +1880,10 @@ fn build_allowed_restore_roots(data_dir: &Path) -> Vec<String> {
     for home in crate::process_win::user_home_dirs() {
         push_root(&home);
     }
+    #[cfg(not(windows))]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        push_root(&home);
+    }
     if !crate::access_win::is_session_zero() {
         if let Some(up) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
             push_root(&up);
@@ -1852,6 +1986,10 @@ fn validate_allowed_cleanroom_rel_path(rel: &Path) -> Result<(), String> {
         || norm.starts_with("appdata/roaming/chatgpt/")
         || norm.starts_with("appdata/roaming/codex/")
         || norm.starts_with("appdata/roaming/antigravity/")
+        || norm.starts_with("library/application support/claude/")
+        || norm.starts_with("library/application support/chatgpt/")
+        || norm.starts_with("library/application support/codex/")
+        || norm.starts_with("library/application support/antigravity/")
         || (norm.starts_with("appdata/local/packages/")
             && (norm.contains("/localcache/roaming/claude/")
                 || norm.contains("/localcache/roaming/chatgpt/")
@@ -1929,17 +2067,23 @@ fn terminate_verified_pids(targets: &[(u32, String)]) {
     let mut agent_ids = BTreeSet::new();
     for (_, exe_name) in targets {
         let low = exe_name.trim().to_ascii_lowercase();
-        if matches!(low.as_str(), "claude.exe" | "cowork-svc.exe") {
+        if matches!(low.as_str(), "claude.exe" | "cowork-svc.exe" | "claude") {
             agent_ids.insert("claude");
         } else if matches!(
             low.as_str(),
-            "chatgpt.exe" | "chatgpt classic.exe" | "codex.exe"
+            "chatgpt.exe" | "chatgpt classic.exe" | "codex.exe" | "chatgpt" | "codex"
         ) {
             agent_ids.insert("chatgpt");
-        } else if matches!(low.as_str(), "antigravity.exe" | "antigravity ide.exe") {
+        } else if matches!(low.as_str(), "antigravity.exe" | "antigravity ide.exe" | "antigravity") {
             agent_ids.insert("antigravity");
         }
     }
+    #[cfg(target_os = "macos")]
+    for aid in &agent_ids {
+        let _ = crate::macos::stop_selected(aid, false);
+    }
+    #[cfg(target_os = "macos")]
+    std::thread::sleep(std::time::Duration::from_millis(600));
 
     let mut killed_pids: Vec<u32> = Vec::new();
     for aid in agent_ids {
@@ -2146,7 +2290,8 @@ mod tests {
         let nonce = crypto_win::random_hex(6).unwrap_or_else(|_| "aabbcc".into());
         let dir = std::env::temp_dir().join(format!("cg-cleanroom-test-{tag}-{nonce}"));
         std::fs::create_dir_all(&dir).expect("create sandbox");
-        dir
+        // macOS temp lives behind /var -> /private/var, which the reparse guard refuses.
+        std::fs::canonicalize(&dir).unwrap_or(dir)
     }
 
     #[test]
@@ -2461,10 +2606,9 @@ mod tests {
         std::fs::create_dir_all(&fake_home).unwrap();
         std::fs::create_dir_all(&data_dir).unwrap();
 
-        let ag_root = fake_home
-            .join("AppData")
-            .join("Roaming")
-            .join("Antigravity");
+        // Same app-data root the scanner uses on this platform.
+        let roaming = resolve_appdata_dirs(Some(&fake_home), &fake_home).0;
+        let ag_root = roaming.join("Antigravity");
         std::fs::create_dir_all(ag_root.join("Network")).unwrap();
         std::fs::create_dir_all(ag_root.join("User").join("globalStorage")).unwrap();
 
@@ -2485,7 +2629,7 @@ mod tests {
         )
         .unwrap();
 
-        let codex_roaming = fake_home.join("AppData").join("Roaming").join("Codex");
+        let codex_roaming = roaming.clone().join("Codex");
         std::fs::create_dir_all(codex_roaming.join("Local Storage").join("leveldb")).unwrap();
         std::fs::write(
             codex_roaming

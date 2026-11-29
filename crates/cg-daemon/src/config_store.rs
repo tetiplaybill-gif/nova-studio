@@ -25,47 +25,7 @@ pub struct ConfigStore {
     dir: PathBuf,
 }
 
-/// Validates `targets` against `cg_core::targets::validate`, allowing empty IP/region allowlists
-/// ONLY while `first_run == true` (pre-onboarding `Lifecycle::Unconfigured`), while still enforcing
-/// all built-in target presence, URL/SSRF checks, ID uniqueness, and syntax validation.
-pub fn validate_targets_for_config(
-    targets: Vec<cg_protocol::Target>,
-    first_run: bool,
-) -> Result<Vec<cg_protocol::Target>, String> {
-    if !first_run {
-        return targets::validate(targets);
-    }
-
-    for id in targets::BUILTIN_IDS {
-        if !targets.iter().any(|t| t.id.trim().eq_ignore_ascii_case(id)) {
-            return Err(format!("缺少内置目标 {id}，请点“恢复默认”"));
-        }
-    }
-
-    let mut empty_allowlist_ids: Vec<String> = Vec::new();
-    let mut staged = targets;
-    for t in &mut staged {
-        let id_norm = t.id.trim().to_ascii_lowercase();
-        let has_ip = t.expect_ips.iter().any(|s| !s.trim().is_empty());
-        let has_region = t.expect_regions.iter().any(|s| !s.trim().is_empty());
-        if t.enabled
-            && t.anchor_kind != cg_protocol::AnchorKind::Reachability
-            && !has_ip
-            && !has_region
-        {
-            empty_allowlist_ids.push(id_norm);
-            t.expect_regions = vec!["US".to_string()];
-        }
-    }
-
-    let mut validated = targets::validate_with_options(staged, false)?;
-    for t in &mut validated {
-        if empty_allowlist_ids.iter().any(|id| id == &t.id) {
-            t.expect_regions.clear();
-        }
-    }
-    Ok(validated)
-}
+pub use cg_core::targets::validate_for_config as validate_targets_for_config;
 
 impl ConfigStore {
     pub fn new(dir: impl Into<PathBuf>) -> Self {

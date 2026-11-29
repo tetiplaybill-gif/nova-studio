@@ -1520,17 +1520,25 @@ mod win_impl {
             Ok(Self)
         }
 
-        pub fn set_status(&self, _tone: TrayTone, _paused: bool, _tooltip: &str) {}
-
-        pub fn show_balloon(&self, _title: &str, _body: &str, _is_error: bool) {}
-
-        pub fn sync_hotkeys(&self, _enabled: bool, _panic_chord: &str, _hud_chord: &str) {}
-
-        pub fn hotkey_report(&self) -> HotkeyRegistrationReport {
-            HotkeyRegistrationReport::default()
+        pub fn set_status(&self, _tone: TrayTone, _paused: bool, _tooltip: &str) {
+            #[cfg(target_os = "macos")] crate::mac_guard::system::tray_status(_paused,_tooltip);
         }
 
-        pub fn sync_vault_menu(&self, _items: Vec<TrayVaultMenuItem>) {}
+        pub fn show_balloon(&self, _title: &str, _body: &str, _is_error: bool) {
+            #[cfg(target_os = "macos")] crate::mac_guard::system::notice(_title,_body);
+        }
+
+        pub fn sync_hotkeys(&self, _enabled: bool, _panic_chord: &str, _hud_chord: &str) {
+            #[cfg(target_os = "macos")] crate::mac_guard::system::tray_hotkeys(_enabled,_panic_chord,_hud_chord);
+        }
+
+        pub fn hotkey_report(&self) -> HotkeyRegistrationReport {
+            #[cfg(target_os = "macos")] {crate::mac_guard::system::hotkeys()}
+            #[cfg(not(target_os = "macos"))] {HotkeyRegistrationReport::default()}
+        }
+        pub fn sync_vault_menu(&self, _items: Vec<TrayVaultMenuItem>) {
+            #[cfg(target_os = "macos")] crate::mac_guard::system::tray_vaults(_items);
+        }
 
         pub fn shutdown(&mut self) {}
     }

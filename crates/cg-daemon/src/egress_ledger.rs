@@ -611,6 +611,26 @@ fn prune_entries(state: &mut LedgerDiskState, now_secs: u64) {
         .retain(|_, &mut until| until > now_secs);
 }
 
+#[cfg(not(target_os = "macos"))]
+fn protect_key(secret: &[u8; 32]) -> Result<Vec<u8>, String> {
+    crypto_win::protect_bytes(secret, DpapiScope::LocalMachine)
+        .map_err(|e| format!("failed to protect ledger key with DPAPI: {e}"))
+}
+#[cfg(not(target_os = "macos"))]
+fn unprotect_key(cipher: &[u8]) -> Result<Vec<u8>, String> {
+    crypto_win::unprotect_bytes(cipher).map_err(|e| e.to_string())
+}
+/// macOS: the per-user data directory is already 0700 inside the user's home; the key
+/// is kept as a 0600 file there (no Keychain prompts after every ad-hoc re-sign).
+#[cfg(target_os = "macos")]
+fn protect_key(secret: &[u8; 32]) -> Result<Vec<u8>, String> {
+    Ok(secret.to_vec())
+}
+#[cfg(target_os = "macos")]
+fn unprotect_key(cipher: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(cipher.to_vec())
+}
+
 fn load_or_init_dpapi_secret(data_dir: &Path) -> Result<[u8; 32], String> {
     journal::ensure_secure_data_dir(data_dir)?;
     let key_path = data_dir.join(LEDGER_KEY_FILE);
@@ -628,7 +648,7 @@ fn load_or_init_dpapi_secret(data_dir: &Path) -> Result<[u8; 32], String> {
                 key_path.display()
             )
         })?;
-        let plain = crypto_win::unprotect_bytes(&cipher).map_err(|e| {
+        let plain = unprotect_key(&cipher).map_err(|e| {
             format!(
                 "failed to unprotect existing ledger key {} (refusing to overwrite): {e}",
                 key_path.display()
@@ -648,8 +668,7 @@ fn load_or_init_dpapi_secret(data_dir: &Path) -> Result<[u8; 32], String> {
 
     let mut secret = [0u8; 32];
     crypto_win::random_bytes(&mut secret)?;
-    let cipher = crypto_win::protect_bytes(&secret, DpapiScope::LocalMachine)
-        .map_err(|e| format!("failed to protect ledger key with DPAPI: {e}"))?;
+    let cipher = protect_key(&secret)?;
 
     atomic_write_in_dir(data_dir, &key_path, &cipher)?;
     Ok(secret)

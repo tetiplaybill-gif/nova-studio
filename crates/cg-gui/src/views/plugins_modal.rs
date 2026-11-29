@@ -1,7 +1,4 @@
-//! Centered Frost Ceramic modal — `Antigravity 精选插件与更新检测`.
-//!
-//! Tracks all 4 curated Antigravity ecosystem open-source projects with live local vs upstream
-//! version comparison, per-item & batch update check via managed proxy, and direct GitHub links.
+//! Installed plugin capability and version status.
 
 use crate::app::{ActionScope, AppController, ConsoleWindowView, PluginCategory};
 use crate::assets::{brand_icon, ui_icon};
@@ -10,9 +7,8 @@ use crate::motion::spring_sheet;
 use crate::protocol::{ComponentUpdateStatus, PipeRequest, UpdateCheckPhase};
 use crate::state::format_relative_secs;
 use crate::theme::{BadgeTone, ThemePalette};
-use crate::views::updates::concise_update_error;
 use crate::widgets::controls::{
-    ButtonKind, action_button, float_shadow, icon_action_button, mono_tabular,
+    ButtonKind, action_button, float_shadow, mono_tabular,
     spinning_action_button, spinning_ui_icon, tone_tag,
 };
 use gpui::{
@@ -25,8 +21,6 @@ struct PluginSpec {
     comp_key: &'static str,
     cat: PluginCategory,
     name: &'static str,
-    repo: &'static str,
-    url: &'static str,
     badge: &'static str,
     is_repo_track: bool,
     desc: &'static str,
@@ -37,9 +31,7 @@ const PLUGINS: [PluginSpec; 4] = [
         id: "usage-monitor",
         comp_key: "ag_usage_monitor",
         cat: PluginCategory::Monitor,
-        name: "antigravity-usage-monitor",
-        repo: "yuhuan-dev/antigravity-usage-monitor",
-        url: "https://github.com/yuhuan-dev/antigravity-usage-monitor",
+        name: "用量监控组件",
         badge: "用量监控",
         is_repo_track: false,
         desc: "实时监测生成速度（TPS / 首字延迟）、上下文各模块占用、子代理消耗与配额重置倒计时。",
@@ -48,9 +40,7 @@ const PLUGINS: [PluginSpec; 4] = [
         id: "agy-capsule",
         comp_key: "ag_capsule",
         cat: PluginCategory::Monitor,
-        name: "agy-capsule",
-        repo: "Lumidarin/agy-capsule",
-        url: "https://github.com/Lumidarin/agy-capsule",
+        name: "底部用量面板",
         badge: "底部胶囊",
         is_repo_track: false,
         desc: "底部嵌入轻量胶囊栏，查看上下文进度、输入/输出/缓存 Token 明细与剩余额度。",
@@ -59,9 +49,7 @@ const PLUGINS: [PluginSpec; 4] = [
         id: "desktop-cn",
         comp_key: "antigravity_cn",
         cat: PluginCategory::Localization,
-        name: "antigravity-desktop-cn",
-        repo: "Silas-02/antigravity-desktop-cn",
-        url: "https://github.com/Silas-02/antigravity-desktop-cn",
+        name: "中文支持组件",
         badge: "中文汉化",
         is_repo_track: true,
         desc: "桌面端动态中文汉化，一键生效并自动跳过对话正文与代码块，随时无损还原英文。",
@@ -70,9 +58,7 @@ const PLUGINS: [PluginSpec; 4] = [
         id: "ag-proxy",
         comp_key: "antigravity_proxy",
         cat: PluginCategory::Proxy,
-        name: "antigravity-proxy",
-        repo: "yuaotian/antigravity-proxy",
-        url: "https://github.com/yuaotian/antigravity-proxy",
+        name: "代理集成组件",
         badge: "免 TUN 代理",
         is_repo_track: false,
         desc: "免 TUN 强制代理工具，通过 DLL 注入接管主程序与子进程流量；已内置核验与热修复。",
@@ -225,10 +211,10 @@ pub fn render_plugins_modal(
             };
 
             let ver_line = if is_failed {
-                format!("检测失败：{}", concise_update_error(&slot.note))
+                "版本检查失败".to_string()
             } else if has_up {
                 if spec.is_repo_track {
-                    format!("本地 {cur_str} → 上游 {lat_str}")
+                    format!("本地 {cur_str} → 最新 {lat_str}")
                 } else {
                     format!("本机 {cur_str} → 最新 {lat_str}")
                 }
@@ -237,25 +223,18 @@ pub fn render_plugins_modal(
             } else if slot.installed_version.is_some() {
                 format!("本机 {cur_str} · 待检测")
             } else if slot.latest_version.is_some() {
-                format!("未安装 · 上游 {lat_str}")
+                format!("未安装 · 最新 {lat_str}")
             } else {
-                "点「检查」经本地代理获取上游版本".to_string()
+                "点「检查」经本地代理获取最新版本".to_string()
             };
 
             let item_checking = checking_all
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent(spec.comp_key.to_string()));
             let item_can_check = connected && !tripped && !item_checking;
             let ctrl_chk = ctrl.clone();
-            let ctrl_open = ctrl.clone();
             let comp_key = spec.comp_key.to_string();
             let name_chk = spec.name;
-            let url = slot
-                .release_url
-                .as_deref()
-                .filter(|u| u.starts_with("https://"))
-                .unwrap_or(spec.url)
-                .to_string();
-            let repo_lbl = spec.repo;
+
             let chk_hover_bg = p.sidebar_hover_bg;
 
             div()
@@ -270,7 +249,7 @@ pub fn render_plugins_modal(
                 .bg(rgb(p.inset_bg))
                 .border_1()
                 .border_color(rgb(p.inset_border))
-                // Row 1: Name + badges (left) | Check + GitHub buttons (right)
+                // Row 1: Name + badges (left) | Check button (right)
                 .child(
                     div()
                         .flex()
@@ -365,36 +344,12 @@ pub fn render_plugins_modal(
                                             item_checking,
                                         ))
                                         .child("检查"),
-                                )
-                                .child(
-                                    icon_action_button(
-                                        gpui::ElementId::Name(
-                                            format!("plugin-gh-{}", spec.id).into(),
-                                        ),
-                                        "icons/ui/ext.svg",
-                                        "GitHub",
-                                        ButtonKind::Secondary,
-                                        true,
-                                        p,
-                                    )
-                                    .h(px(26.))
-                                    .px(px(9.))
-                                    .on_mouse_up(
-                                        MouseButton::Left,
-                                        cx.listener(move |_, _, _, cx| {
-                                            let u = url.clone();
-                                            ctrl_open.update(cx, |c, cx| {
-                                                c.open_url_async(u, cx);
-                                                c.set_toast(format!("已打开 {repo_lbl}"), true, cx);
-                                            });
-                                        }),
-                                    ),
                                 ),
                         ),
                 )
-                // Row 2: Full-width version comparison + repository + relative check time
+                // Row 2: Full-width version comparison and relative check time
                 .child(
-                    mono_tabular(format!("{ver_line} · {repo_lbl} · {age_str}"))
+                    mono_tabular(format!("{ver_line} · {age_str}"))
                         .w_full()
                         .text_size(px(10.5))
                         .text_color(rgb(if is_failed {
@@ -503,7 +458,7 @@ pub fn render_plugins_modal(
                                             div()
                                                 .text_size(px(11.))
                                                 .text_color(rgb(p.text_muted))
-                                                .child("自动识别本机版本，经本地代理只读探测上游更新"),
+                                                .child("自动识别本机版本，经本地代理只读探测最新更新"),
                                         ),
                                 ),
                         )
@@ -628,7 +583,7 @@ pub fn render_plugins_modal(
                             div()
                                 .text_size(px(11.))
                                 .text_color(rgb(p.text_muted))
-                                .child("仅只读探测 GitHub 上游，不会自动覆写插件；点「GitHub」可手动获取新版。"),
+                                .child("显示已安装组件的版本状态。"),
                         )
                         .child(
                             action_button(

@@ -667,6 +667,10 @@ pub fn render_overview(
         BadgeTone::Muted
     };
     let configuring_hooks = ctrl_r.is_scope_busy(&ActionScope::ConfigureHooks);
+    // On a Mac the leak shields need the NOVA system component (reported through
+    // `network_isolation_supported`); the Antigravity proxy component is Windows-only.
+    let is_mac = snap.as_deref().is_some_and(|s| s.platform == "macos");
+    let mac_no_filter = is_mac && snap.as_deref().is_some_and(|s| !s.network_isolation_supported);
     let hooks_unconfigured = snap
         .as_deref()
         .is_some_and(|s| !s.hooks.claude_code_hook_installed);
@@ -1694,7 +1698,7 @@ pub fn render_overview(
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text_primary))
-                                .child("四维防漏"),
+                                .child(if mac_no_filter { "直连监测" } else { "四维防漏" }),
                         )
                         .child(
                             div()
@@ -1716,7 +1720,7 @@ pub fn render_overview(
                                 ),
                         ),
                 )
-                .child(
+                .when(!mac_no_filter, |d| d.child(
                     div()
                         .flex()
                         .flex_col()
@@ -1820,8 +1824,29 @@ pub fn render_overview(
                                     },
                                 )),
                         ),
-                )
-                .child(
+                ))
+                .when(mac_no_filter, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(p.text_secondary))
+                                    .child("QUIC / DNS / IPv6 阻断 · 未启用"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(p.text_muted))
+                                    .child("安装 NOVA 系统组件后可在 Mac 上阻断（防泄露页，一次管理员密码）。目前只做直连监测与启动前核验。"),
+                            ),
+                    )
+                })
+                .when(true, |d| d.child(
                     inset_box(p)
                         .id("ov-ag-inject-shortcut")
                         .cursor_pointer()
@@ -1860,7 +1885,7 @@ pub fn render_overview(
                                 });
                             }),
                         ),
-                )
+                ))
                 .child(
                     inset_box(p)
                         .id("ov-shield-radar-shortcut")
@@ -2061,9 +2086,11 @@ pub fn render_overview(
                                     .truncate()
                                     .text_size(px(11.5))
                                     .text_color(rgb(p.text_secondary))
-                                    .child(
-                                        "终端命令行（Claude Code / PowerShell）尚未开启每次提问前自动防封检查",
-                                    ),
+                                    .child(if cfg!(target_os = "macos") {
+                                        "终端里的 claude / codex 命令尚未开启启动前出口核验"
+                                    } else {
+                                        "终端命令行（Claude Code / PowerShell）尚未开启每次提问前自动防封检查"
+                                    }),
                             ),
                     )
                     .child(
@@ -2100,7 +2127,7 @@ pub fn render_overview(
                                                         install_pwsh_profile: true,
                                                         sync_all_vaults: true,
                                                     },
-                                                    Some("已为终端 Claude Code 与 PowerShell 开启防封保护"),
+                                                    Some(if cfg!(target_os = "macos") { "已开启终端保护：新开的终端里运行 claude / codex 前会先核验出口" } else { "已为终端 Claude Code 与 PowerShell 开启防封保护" }),
                                                     cx,
                                                 );
                                             });
@@ -2140,6 +2167,12 @@ pub fn render_overview(
         None
     };
 
+    #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+    let usage_card = (!is_demo && snap.as_ref().is_some_and(|s| s.platform == "macos"))
+        .then(|| render_codex_usage(ctrl.clone(), p, cx));
+    #[cfg(not(all(target_os = "macos", feature = "local-codex-usage")))]
+    let usage_card: Option<Div> = None;
+
     div()
         .flex()
         .flex_col()
@@ -2148,6 +2181,7 @@ pub fn render_overview(
         .min_w(px(0.))
         .gap(px(11.))
         .when_some(inline_remediation_banner, |col, banner| col.child(banner))
+        .when_some(usage_card, |col, card| col.child(card))
         .child(
             div()
                 .flex()
@@ -2170,4 +2204,68 @@ pub fn render_overview(
                 .child(egress_slot)
                 .child(shield_slot),
         )
+}
+
+
+#[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+fn render_codex_usage(
+    ctrl: Entity<AppController>,
+    p: &'static ThemePalette,
+    cx: &mut Context<ConsoleWindowView>,
+) -> Div {
+    let controller = ctrl.read(cx);
+    let armed = controller.snapshot.as_deref().is_some_and(crate::mac_guard::usage::eligible);
+    let loading = controller.mac_usage_loading;
+    let ready = armed && !loading;
+    let now = crate::demo::now_unix_secs();
+    let status = if loading {
+        "正在读取额度…".into()
+    } else if !armed {
+        "等待守护核验系统代理".into()
+    } else {
+        match &controller.mac_usage {
+            Some(Ok(usage)) => {
+                let windows = usage.windows.iter().map(|window| {
+                    let period = match window.window_duration_mins {
+                        300 => "5 小时".to_owned(),
+                        10080 => "7 天".to_owned(),
+                        mins => format!("{mins} 分钟"),
+                    };
+                    let reset = window.resets_at.map_or_else(String::new, |at| {
+                        let mins = at.saturating_sub(now).div_ceil(60);
+                        if mins == 0 { " · 等待刷新".to_owned() } else if mins < 60 {
+                            format!(" · {mins} 分钟后重置")
+                        } else {
+                            format!(" · {} 小时 {} 分后重置", mins / 60, mins % 60)
+                        }
+                    });
+                    format!("{period} 剩余 {:.1}%{reset}", window.remaining())
+                }).collect::<Vec<_>>().join("　");
+                let age = now.saturating_sub(usage.observed_at);
+                let stamp = if age < 60 { "刚更新".to_owned() } else { format!("{} 分钟前的数据", age / 60) };
+                format!("{windows}　·　{stamp}")
+            }
+            Some(Err(error)) => error.clone(),
+            None => "手动读取本机登录账号的订阅额度".into(),
+        }
+    };
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(10.))
+        .px(px(13.))
+        .py(px(10.))
+        .rounded(px(11.))
+        .border_1()
+        .border_color(rgb(p.card_border))
+        .child(div().min_w(px(0.)).flex().flex_col().gap(px(3.))
+            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child("Codex 订阅额度 · 当前本机账号"))
+            .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child(status)))
+        .child(action_button("mac-codex-usage", "读取额度", ButtonKind::Secondary, ready, p)
+            .when(ready, |button| button.on_mouse_up(
+                MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    ctrl.update(cx, |controller, cx| controller.refresh_mac_usage(cx));
+                }),
+            )))
 }

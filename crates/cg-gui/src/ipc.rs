@@ -20,13 +20,18 @@ use std::sync::{Arc, Mutex};
 /// Connection mode for [`DaemonClient`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportEndpoint {
+    #[cfg(target_os = "macos")]
+    Mac,
     Pipe(String),
     Demo(DemoScenario),
 }
 
 impl Default for TransportEndpoint {
     fn default() -> Self {
-        Self::Pipe(DEFAULT_PIPE_NAME.to_string())
+        #[cfg(target_os = "macos")]
+        { Self::Mac }
+        #[cfg(not(target_os = "macos"))]
+        { Self::Pipe(DEFAULT_PIPE_NAME.to_string()) }
     }
 }
 
@@ -52,6 +57,8 @@ impl std::fmt::Display for TransportError {
 #[derive(Clone)]
 pub struct DaemonClient {
     endpoint: TransportEndpoint,
+    #[cfg(target_os = "macos")]
+    mac: Arc<crate::mac_guard::transport::MacService>,
     demo_state: Arc<Mutex<Option<GuardSnapshot>>>,
     demo_backups: Arc<Mutex<Vec<CleanRoomBackupMeta>>>,
 }
@@ -63,10 +70,14 @@ impl DaemonClient {
                 Some(build_demo_snapshot(*scenario)),
                 demo_cleanroom_backups(now_unix_secs()),
             ),
+            #[cfg(target_os = "macos")]
+            TransportEndpoint::Mac => (None, Vec::new()),
             TransportEndpoint::Pipe(_) => (None, Vec::new()),
         };
         Self {
             endpoint,
+            #[cfg(target_os = "macos")]
+            mac: Arc::default(),
             demo_state: Arc::new(Mutex::new(initial_demo)),
             demo_backups: Arc::new(Mutex::new(initial_backups)),
         }
@@ -84,6 +95,8 @@ impl DaemonClient {
     pub fn exchange(&self, req: PipeRequest) -> Result<PipeResponse, TransportError> {
         match &self.endpoint {
             TransportEndpoint::Demo(scenario) => Ok(self.exchange_demo(*scenario, req)),
+            #[cfg(target_os = "macos")]
+            TransportEndpoint::Mac => self.mac.exchange(&req),
             TransportEndpoint::Pipe(pipe_name) => exchange_named_pipe(pipe_name, &req),
         }
     }
@@ -94,6 +107,11 @@ impl DaemonClient {
         let now = now_unix_secs();
 
         match req {
+            #[cfg(target_os = "macos")]
+            PipeRequest::SetLocalLaunchHold { .. } => PipeResponse::Error {
+                code: cg_protocol::ErrorCode::Unsupported,
+                message: "演示模式不能更改本机启动锁".into(), receipt: None,
+            },
             PipeRequest::GetSnapshot => PipeResponse::Snapshot {
                 snapshot: Box::new(snap.clone()),
             },
@@ -304,7 +322,7 @@ impl DaemonClient {
                     }
                 };
                 let cg_note = format!(
-                    "当前 v{} 已是最新正式版本（官方签名校验已启用）",
+                    "演示版本 v{}，更新来源为 NOVA 官网",
                     env!("CARGO_PKG_VERSION")
                 );
                 touch(
@@ -353,19 +371,19 @@ impl DaemonClient {
                     &mut snap.updates.antigravity_cn,
                     "antigravity_cn",
                     true,
-                    "已完成 Silas-02/antigravity-desktop-cn 上游版本核验",
+                    "已完成 中文支持组件版本核验",
                 );
                 touch(
                     &mut snap.updates.ag_usage_monitor,
                     "ag_usage_monitor",
                     true,
-                    "已完成 yuhuan-dev/antigravity-usage-monitor 上游版本核验",
+                    "已完成 用量监控组件版本核验",
                 );
                 touch(
                     &mut snap.updates.ag_capsule,
                     "ag_capsule",
                     true,
-                    "已完成 Lumidarin/agy-capsule 上游版本核验",
+                    "已完成 底部用量面板版本核验",
                 );
                 PipeResponse::Ack {
                     receipt: None,
@@ -1810,7 +1828,12 @@ pub fn launch_agent_normal_user(
     Err(format!("未找到 {display} 的安装路径，请确认客户端已安装"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn launch_agent_normal_user(agent_id: &str, paths: &[String], _ctx: &LaunchHygieneContext) -> Result<String,String> {
+    crate::mac_guard::transport::launch_desktop(agent_id, paths)
+}
+
+#[cfg(not(any(windows,target_os="macos")))]
 pub fn launch_agent_normal_user(
     agent_id: &str,
     _install_paths: &[String],
@@ -1854,7 +1877,13 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn open_external_url(url:&str)->Result<(),String>{
+    if !url.starts_with("https://") || url.chars().any(char::is_control) {return Err("仅允许打开安全的 HTTPS 外部链接".into())}
+    let status=std::process::Command::new("/usr/bin/open").arg(url).status().map_err(|e|e.to_string())?;
+    if status.success(){Ok(())}else{Err("无法打开浏览器".into())}
+}
+#[cfg(not(any(windows,target_os="macos")))]
 pub fn open_external_url(url: &str) -> Result<(), String> {
     if !url.trim().starts_with("https://") {
         return Err("仅允许打开安全的 HTTPS 外部链接".into());

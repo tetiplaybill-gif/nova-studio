@@ -64,7 +64,17 @@ pub fn render_environment_page(
     let busy = ctrl_r.busy_action;
     let connected = ctrl_r.connected;
     let tripped = snap.as_ref().is_some_and(|s| s.is_tripped());
+    let native_mac = snap.as_ref().is_some_and(|s| s.platform == "macos");
     let can_act = connected && !busy;
+    #[cfg(target_os = "macos")]
+    let mac_component = crate::mac_guard::system_component::state();
+    #[cfg(target_os = "macos")]
+    let mac_ready = native_mac
+        && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
+    #[cfg(not(target_os = "macos"))]
+    let mac_ready = false;
+    #[cfg(target_os = "macos")]
+    let mac_busy = ctrl_r.mac_system_busy;
 
     let cfg = snap.as_ref().map(|s| s.config.clone()).unwrap_or_default();
     let ag_proxy = snap
@@ -185,7 +195,7 @@ pub fn render_environment_page(
             .child(
                 subtab_item(
                     "env-tab-hooks",
-                    "CLI 门禁 & WSL2",
+                    if native_mac { "终端保护" } else { "CLI 门禁 & WSL2" },
                     tab == EnvSubTab::HooksWsl,
                     hooks_alert.then_some(p.badge_warn.dot),
                     None,
@@ -201,7 +211,7 @@ pub fn render_environment_page(
                     }),
                 ),
             )
-            .child(
+            .when(true, |bar| bar.child(
                 subtab_item(
                     "env-tab-ag",
                     "反重力代理注入",
@@ -219,7 +229,7 @@ pub fn render_environment_page(
                         });
                     }),
                 ),
-            )
+            ))
             .child(
                 subtab_item(
                     "env-tab-tz",
@@ -467,7 +477,7 @@ pub fn render_environment_page(
                                 }),
                         )
                         .child({
-                            let can_sync_shield = connected && !is_syncing_shield;
+                            let can_sync_shield = (!native_mac || mac_ready) && connected && !is_syncing_shield;
                             spinning_action_button(
                                 "env-shield-sync",
                                 "icons/ui/refresh.svg",
@@ -692,7 +702,7 @@ pub fn render_environment_page(
                                     .border_b_1()
                                     .border_color(rgb(p.card_border)),
                                 )
-                                .child(switch_row_gated(
+                                .when(!native_mac, |d| d.child(switch_row_gated(
                                     "env-leak-trip",
                                     "发现直连自动熔断",
                                     "默认仅告警，确认无误报后可开启",
@@ -711,7 +721,7 @@ pub fn render_environment_page(
                                             );
                                         });
                                     }),
-                                )),
+                                ))),
                         )
                         .child(
                             inset_box(p)
@@ -841,7 +851,12 @@ pub fn render_environment_page(
                                 .flex_basis(px(0.))
                                 .min_w(px(0.))
                                 .flex()
-                                .child(left_shield),
+                                .when(!native_mac || mac_ready, |d| d.child(left_shield))
+                                .when(native_mac && !mac_ready, |d| {
+                                    #[cfg(target_os = "macos")]
+                                    let d = d.child(mac_component_card(ctrl.clone(), mac_component, mac_busy, choreo.tile(0, 0), p, cx));
+                                    d
+                                }),
                         )
                         .child(
                             div()
@@ -1014,8 +1029,12 @@ pub fn render_environment_page(
                         .child(
                             switch_row_gated(
                                 "env-tz-sw",
-                                "同步 Windows 系统时区",
-                                "对齐出口时调整系统时区；首次自动备份，撤防或退出无损还原",
+                                if native_mac { "按出口自动同步系统时区" } else { "同步 Windows 系统时区" },
+                                if native_mac {
+                                    "出口变化后自动把 macOS 时区设为出口城市的时区，并关闭「自动设置时区」；首次自动备份，撤防时还原"
+                                } else {
+                                    "对齐出口时调整系统时区；首次自动备份，撤防或退出无损还原"
+                                },
                                 env_align_tz_on,
                                 can_act,
                                 p,
@@ -1035,7 +1054,7 @@ pub fn render_environment_page(
                             .border_b_1()
                             .border_color(rgb(p.card_border)),
                         )
-                        .child(switch_row_gated(
+                        .when(!native_mac, |d| d.child(switch_row_gated(
                             "env-loc-sw",
                             "同步 Windows 默认位置",
                             "对齐出口时同步系统默认坐标，撤防或退出同样无损还原",
@@ -1054,7 +1073,7 @@ pub fn render_environment_page(
                                     );
                                 });
                             }),
-                        )),
+                        ))),
                 )
                 .child(
                     div()
@@ -1096,7 +1115,7 @@ pub fn render_environment_page(
                                 .items_center()
                                 .gap(px(8.))
                                 .child({
-                                    let can_rb =
+                                    let can_rb = (!native_mac || mac_ready) &&
                                         connected && !is_aligning_env && env_applied.is_some();
                                     action_button(
                                         "env-rollback-btn",
@@ -1123,8 +1142,8 @@ pub fn render_environment_page(
                                 })
                                 .child({
                                     let do_tz = env_align_tz_on;
-                                    let do_loc = env_align_loc_on;
-                                    let can_align =
+                                    let do_loc = env_align_loc_on && !native_mac;
+                                    let can_align = (!native_mac || mac_ready) &&
                                         connected && !is_aligning_env && (do_tz || do_loc);
                                     action_button(
                                         "env-apply-align-btn",
@@ -1175,7 +1194,11 @@ pub fn render_environment_page(
                     ),
                     (
                         "3. 自动备份复原",
-                        "首次对齐前自动备份原始值；点「还原原始环境」、撤防或退出均自动恢复。",
+                        if cfg!(target_os = "macos") {
+                            "首次对齐前自动备份原始时区和「自动设置时区」状态；点「还原原始环境」或撤防时恢复。"
+                        } else {
+                            "首次对齐前自动备份原始值；点「还原原始环境」、撤防或退出均自动恢复。"
+                        },
                     ),
                 ],
                 p,
@@ -1187,6 +1210,18 @@ pub fn render_environment_page(
                 .w_full()
                 .gap(px(10.))
                 .child(div().w_full().flex().child(main_tz_card))
+                .when(native_mac && !mac_ready, |d| {
+                    #[cfg(target_os = "macos")]
+                    let d = d.child(div().w_full().flex().child(mac_component_card(
+                        ctrl.clone(),
+                        mac_component,
+                        mac_busy,
+                        choreo.tile(0, 1),
+                        p,
+                        cx,
+                    )));
+                    d
+                })
                 .child(choreo.tile(1, 0).apply(guide))
         }
 
@@ -2144,10 +2179,12 @@ pub fn render_environment_page(
                                         .text_size(px(12.5))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(p.text_primary))
-                                        .child("终端命令行防封保护（Claude Code / PowerShell）"),
+                                        .child(if native_mac { "终端保护（claude / codex 命令）" } else { "终端命令行防封保护（Claude Code / PowerShell）" }),
                                 )
                                 .child(tone_tag(
-                                    if hooks.claude_code_hook_installed {
+                                    if hooks.claude_code_hook_installed && native_mac {
+                                        "已开启".to_string()
+                                    } else if hooks.claude_code_hook_installed {
                                         format!("已接入 · 延迟 {lat_display}")
                                     } else {
                                         "未接入".into()
@@ -2166,13 +2203,17 @@ pub fn render_environment_page(
                                 .flex_row()
                                 .gap(px(7.))
                                 .child(ag_diag_tile(
-                                    "Claude Code Hook",
+                                    if native_mac { "zsh 命令保护" } else { "Claude Code Hook" },
                                     if hooks.claude_code_hook_installed {
                                         "已注入".into()
                                     } else {
                                         "未安装".into()
                                     },
-                                    format!("已同步 {} 个主权仓", hooks.vault_hooks_synced_count),
+                                    if native_mac {
+                                        "新开的终端窗口生效".to_string()
+                                    } else {
+                                        format!("已同步 {} 个主权仓", hooks.vault_hooks_synced_count)
+                                    },
                                     if hooks.claude_code_hook_installed {
                                         p.badge_pass.text
                                     } else {
@@ -2182,8 +2223,10 @@ pub fn render_environment_page(
                                     p,
                                 ))
                                 .child(ag_diag_tile(
-                                    "PowerShell 包装 & 统计",
-                                    if hooks.pwsh_profile_wrapped {
+                                    if native_mac { "覆盖命令" } else { "PowerShell 包装 & 统计" },
+                                    if native_mac {
+                                        "claude · codex".into()
+                                    } else if hooks.pwsh_profile_wrapped {
                                         "已包裹".into()
                                     } else {
                                         "未包裹".into()
@@ -2234,7 +2277,7 @@ pub fn render_environment_page(
                                 "卸载钩子",
                                 ButtonKind::Ghost,
                                 can_act
-                                    && !is_configuring_hooks
+                                    && !native_mac && !is_configuring_hooks
                                     && (hooks.claude_code_hook_installed
                                         || hooks.pwsh_profile_wrapped),
                                 p,
@@ -2242,7 +2285,7 @@ pub fn render_environment_page(
                             .h(px(28.))
                             .when(
                                 can_act
-                                    && !is_configuring_hooks
+                                    && !native_mac && !is_configuring_hooks
                                     && (hooks.claude_code_hook_installed
                                         || hooks.pwsh_profile_wrapped),
                                 |b| {
@@ -2258,7 +2301,7 @@ pub fn render_environment_page(
                                                         install_pwsh_profile: false,
                                                         sync_all_vaults: true,
                                                     },
-                                                    Some("已卸载 CLI 门禁钩子并清理全部账号空间配置"),
+                                                    Some(if cfg!(target_os = "macos") { "已移除终端保护，claude / codex 恢复直接运行" } else { "已卸载 CLI 门禁钩子并清理全部账号空间配置" }),
                                                     cx,
                                                 );
                                             });
@@ -2277,12 +2320,12 @@ pub fn render_environment_page(
                                     "一键保护终端 & 同步全部账号空间"
                                 },
                                 ButtonKind::Primary,
-                                can_act && !is_configuring_hooks,
+                                can_act && !native_mac && !is_configuring_hooks,
                                 is_configuring_hooks,
                                 p,
                             )
                             .h(px(28.))
-                            .when(can_act && !is_configuring_hooks, |b| {
+                            .when(can_act && !native_mac && !is_configuring_hooks, |b| {
                                 b.on_mouse_up(
                                     MouseButton::Left,
                                     cx.listener(move |_, _, _, cx| {
@@ -2294,7 +2337,7 @@ pub fn render_environment_page(
                                                     install_pwsh_profile: true,
                                                     sync_all_vaults: true,
                                                 },
-                                                Some("已完成 Claude Code & PowerShell 门禁一键接入"),
+                                                Some(if cfg!(target_os = "macos") { "已开启终端保护：新开的终端里运行 claude / codex 前会先核验出口" } else { "已完成 Claude Code & PowerShell 门禁一键接入" }),
                                                 cx,
                                             );
                                         });
@@ -2303,6 +2346,69 @@ pub fn render_environment_page(
                             }),
                         ),
                 );
+
+            #[cfg(target_os = "macos")]
+            let hooks_card = if native_mac {
+                use crate::mac_guard::terminal::Client;
+                let mut card = bento_card_bloom(p, 16., 14., choreo.tile(0, 0))
+                    .flex_1().gap(px(10.)).child(div().font_weight(FontWeight::SEMIBOLD).child("受管终端"))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary))
+                        .child("开启「终端保护」后，在任何终端输入 claude 或 codex 都会先核验出口和启动锁，不符合规则时拒绝启动。临时跳过可用 command claude。"));
+                let hooked = hooks.claude_code_hook_installed;
+                let toggle_hook = ctrl.clone();
+                let hook_ready = can_act && !is_configuring_hooks;
+                card = card.child(div().flex().items_center().gap(px(8.))
+                    .child(div().flex_1().child("终端保护（zsh）"))
+                    .child(tone_tag(if hooked { "已开启" } else { "未开启" },
+                                    if hooked { BadgeTone::Pass } else { BadgeTone::Warn }, p))
+                    .child(action_button("mac-terminal-hook",
+                        if is_configuring_hooks { "处理中…" } else if hooked { "移除保护" } else { "开启终端保护" },
+                        if hooked { ButtonKind::Secondary } else { ButtonKind::Primary }, hook_ready, p)
+                        .when(hook_ready, |el| el.on_mouse_up(MouseButton::Left, cx.listener(move |_,_,_,cx| {
+                            toggle_hook.update(cx, |c, cx| {
+                                c.dismissed_overview_banner_key = hooked.then(|| "hooks-unconfigured".into());
+                                c.send_request(
+                                    PipeRequest::ConfigureCliHooks {
+                                        install_claude_code: !hooked,
+                                        install_pwsh_profile: !hooked,
+                                        sync_all_vaults: false,
+                                    },
+                                    Some(if hooked {
+                                        "已移除终端保护，新开的终端里 claude / codex 恢复直接运行"
+                                    } else {
+                                        "已开启终端保护：新开的终端里运行 claude / codex 前会先核验出口"
+                                    }),
+                                    cx,
+                                );
+                            });
+                        })))));
+                card = card.child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).pt(px(4.))
+                    .child("也可以从下面的入口直接打开受管终端，或复制命令到已在项目目录中的终端。"));
+                for client in [Client::Claude, Client::Codex] {
+                    let installed = snap.as_ref().is_some_and(|s| client.installed(s));
+                    let ready = can_act && installed;
+                    let launch = ctrl.clone();
+                    let copy = ctrl.clone();
+                    card = card.child(div().flex().items_center().gap(px(8.))
+                        .child(div().flex_1().child(client.name()))
+                        .child(tone_tag(if installed { "已检测到" } else { "未检测到" },
+                                        if installed { BadgeTone::Pass } else { BadgeTone::Muted }, p))
+                        .child(action_button(gpui::ElementId::Name(format!("mac-open-{}", client.id()).into()),
+                            "打开终端", ButtonKind::Secondary, ready, p)
+                            .when(ready, |el| el.on_mouse_up(MouseButton::Left, cx.listener(move |_,_,_,cx| {
+                                launch.update(cx, |c,cx| c.open_managed_terminal(client,cx));
+                            }))))
+                        .child(action_button(gpui::ElementId::Name(format!("mac-copy-{}", client.id()).into()),
+                            "复制命令", ButtonKind::Secondary, ready, p)
+                            .when(ready, |el| el.on_mouse_up(MouseButton::Left,cx.listener(move |_,_,_,cx| {
+                                copy.update(cx, |c,cx| match client.terminal_command() {
+                                    Ok(cmd) => c.copy_to_clipboard(cmd,"终端命令",cx),
+                                    Err(error) => c.set_toast(error,false,cx),
+                                });
+                            })))));
+                }
+                card
+            } else { hooks_card };
 
             let wsl_card = bento_card_bloom(p, 16.0, 14.0, choreo.tile(0, 1))
                 .flex_1()
@@ -2435,13 +2541,13 @@ pub fn render_environment_page(
                                     "同步 WSL2 桥接"
                                 },
                                 ButtonKind::Secondary,
-                                can_act && wsl_enabled_on && !is_syncing_wsl,
+                                can_act && !native_mac && wsl_enabled_on && !is_syncing_wsl,
                                 is_syncing_wsl,
                                 p,
                             )
                             .h(px(28.))
                             .when(
-                                can_act && wsl_enabled_on && !is_syncing_wsl,
+                                can_act && !native_mac && wsl_enabled_on && !is_syncing_wsl,
                                 |b| {
                                     b.on_mouse_up(
                                         MouseButton::Left,
@@ -2562,11 +2668,7 @@ pub fn render_environment_page(
                                         .items_center()
                                         .gap(px(6.))
                                         .child(tone_tag(
-                                            format!(
-                                                "紧急锁死 {} {}",
-                                                cfg.hotkey_panic_lockdown,
-                                                if panic_ok { "✓" } else { "!" }
-                                            ),
+                                            format!("紧急锁死 {} {}", cfg.hotkey_panic_lockdown, if panic_ok { "✓" } else { "!" }),
                                             if panic_ok {
                                                 BadgeTone::Pass
                                             } else {
@@ -2662,14 +2764,16 @@ pub fn render_environment_page(
                                 .flex()
                                 .child(hooks_card),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex_basis(px(0.))
-                                .min_w(px(0.))
-                                .flex()
-                                .child(wsl_card),
-                        ),
+                        .when(!native_mac, |row| {
+                            row.child(
+                                div()
+                                    .flex_1()
+                                    .flex_basis(px(0.))
+                                    .min_w(px(0.))
+                                    .flex()
+                                    .child(wsl_card),
+                            )
+                        }),
                 )
                 .child(div().w_full().flex().child(burst_and_hotkey_card))
         }
@@ -2722,6 +2826,7 @@ fn render_antigravity_proxy_card(
         is_repairing,
         ag_running,
     } = ctx;
+    let native_mac = ctrl.read(cx).snapshot.as_ref().is_some_and(|s| s.platform == "macos");
     let can_repair = connected && !tripped && ag.installed && !is_repairing;
     let repair_confirm_armed = ctrl.read(cx).is_confirm_armed("env-ag-repair-running");
     let ctrl_kill_ag = ctrl.clone();
@@ -2790,19 +2895,19 @@ fn render_antigravity_proxy_card(
 
     let guide_box = page_guide_card(
         "代理注入原理",
-        "组件：yuaotian/antigravity-proxy",
+        "本机代理组件",
         &[
             (
                 "1. 强制接管流量",
-                "Antigravity 部分后台组件不走系统代理，注入后强制全部经本地代理转发。",
+                if cfg!(target_os = "macos") { "Antigravity 的语言服务不一定跟随系统代理；Mac 版写入编辑器的 http.proxy 并设为强制覆盖，全部经本地代理转发。" } else { "Antigravity 部分后台组件不走系统代理，注入后强制全部经本地代理转发。" },
             ),
             (
                 "2. 更新覆盖风险",
-                "客户端自动更新可能覆盖 version.dll 导致注入失效，系统会及时告警。",
+                if cfg!(target_os = "macos") { "设置保存在你的用户目录，客户端更新不会覆盖；端口变化时会提示不一致。" } else { "客户端自动更新可能覆盖 version.dll 导致注入失效，系统会及时告警。" },
             ),
             (
                 "3. 自动与手动修复",
-                "默认自更新后后台静默补回注入模块与配置，也可点「下载并热修复」；改用 TUN 可关闭。",
+                if cfg!(target_os = "macos") { "开启自动修复后，设置缺失或端口漂移时自动写回；也可手动点修复。改用 TUN 可关闭。" } else { "默认自更新后后台静默补回注入模块与配置，也可点「下载并热修复」；改用 TUN 可关闭。" },
             ),
         ],
         p,
@@ -2845,7 +2950,7 @@ fn render_antigravity_proxy_card(
                                 )
                                 .child(
                                     mono_tabular(format!(
-                                        "antigravity-proxy · {}",
+                                        "代理组件 · {}",
                                         vm.checked_age_label
                                             .as_deref()
                                             .map(|a| format!("核验于 {a}"))
@@ -2907,7 +3012,7 @@ fn render_antigravity_proxy_card(
                     p,
                 )))
                 .child(choreo.inner_bloom(1, 1).apply(ag_diag_tile(
-                    "注入模块 (version.dll)",
+                    if native_mac { "代理方式" } else { "注入模块 (version.dll)" },
                     vm.dll_primary,
                     vm.dll_sub,
                     dll_color,
@@ -2921,7 +3026,7 @@ fn render_antigravity_proxy_card(
                 .flex_row()
                 .gap(px(9.))
                 .child(choreo.inner_bloom(1, 2).apply(ag_diag_tile(
-                    "代理配置 (config.json)",
+                    if native_mac { "代理设置 (settings.json)" } else { "代理配置 (config.json)" },
                     vm.config_primary,
                     vm.config_sub,
                     cfg_color,
@@ -2929,7 +3034,7 @@ fn render_antigravity_proxy_card(
                     p,
                 )))
                 .child(choreo.inner_bloom(1, 3).apply(ag_diag_tile(
-                    "运行态注入 (language_server)",
+                    if native_mac { "代理覆盖 (proxySupport)" } else { "运行态注入 (language_server)" },
                     vm.runtime_primary,
                     vm.runtime_sub,
                     rt_color,
@@ -2989,7 +3094,7 @@ fn render_antigravity_proxy_card(
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(p.badge_warn.text))
-                            .child("检测到 Antigravity 正在运行，可能锁住 version.dll；建议先关闭后再执行热修复"),
+                            .child(if native_mac { "检测到 Antigravity 正在运行，写入的代理设置会在重启 Antigravity 后生效" } else { "检测到 Antigravity 正在运行，可能锁住 version.dll；建议先关闭后再执行热修复" }),
                     )
                     .child(
                         action_button(
@@ -3077,7 +3182,7 @@ fn render_antigravity_proxy_card(
                             switch_row_gated(
                                 "env-ag-auto-repair",
                                 "自更新后自动补注入",
-                                "检测到覆盖或端口漂移时静默修复 version.dll 与配置",
+                                if native_mac { "设置缺失或端口漂移时自动写回代理设置" } else { "检测到覆盖或端口漂移时静默修复 version.dll 与配置" },
                                 auto_repair_ag_proxy,
                                 can_act,
                                 p,
@@ -3186,6 +3291,8 @@ fn render_antigravity_proxy_card(
                                     "修复中…"
                                 } else if ag_running && repair_confirm_armed {
                                     "确认仍在运行下修复"
+                                } else if native_mac {
+                                    "写入代理设置"
                                 } else {
                                     "下载并热修复"
                                 },
@@ -3220,7 +3327,7 @@ fn render_antigravity_proxy_card(
                                             }
                                             c.send_request(
                                                 PipeRequest::RepairAntigravityProxy,
-                                                Some("antigravity-proxy 已完成热修复并同步端口"),
+                                                Some("代理组件已修复并同步端口"),
                                                 cx,
                                             );
                                         });
@@ -3252,4 +3359,85 @@ mod tests {
             r"C:\Program Files\NovaGuard"
         );
     }
+}
+
+/// Status and install / update / remove control for the macOS system component, which
+/// provides the pf rules and the time-zone sync. Shown wherever a feature needs it.
+#[cfg(target_os = "macos")]
+pub(crate) fn mac_component_card(
+    ctrl: Entity<AppController>,
+    state: crate::mac_guard::system_component::ComponentState,
+    busy: bool,
+    pose: crate::motion::SlotPose,
+    p: &'static ThemePalette,
+    cx: &mut Context<ConsoleWindowView>,
+) -> impl IntoElement {
+    use crate::mac_guard::system_component::ComponentState;
+    let (tag, tone, body, action) = match state {
+        ComponentState::Missing => (
+            "未安装",
+            BadgeTone::Warn,
+            "时区自动同步、断网保护（熔断时全局断网）、开机断网和 QUIC / DNS / IPv6 防漏都由它执行。安装时 macOS 会请你输入一次管理员密码，不需要 Apple 开发者账号。",
+            "安装系统组件",
+        ),
+        ComponentState::Outdated => (
+            "需要更新",
+            BadgeTone::Warn,
+            "已安装的系统组件来自旧版本。更新后才能使用本版的规则和时区同步，需要再输入一次管理员密码。",
+            "更新系统组件",
+        ),
+        ComponentState::Ready => (
+            "已就绪",
+            BadgeTone::Pass,
+            "系统组件正在运行：它只加载 NOVA 自己的 pf 规则（锚点 com.apple/250.NovaGuard）并按出口设置系统时区。移除后这些规则会一并清除。",
+            "移除系统组件",
+        ),
+    };
+    let install = state != ComponentState::Ready;
+    let ready = !busy;
+    bento_card_bloom(p, 16., 14., pose)
+        .flex_1()
+        .gap(px(9.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text_primary))
+                        .child("NOVA 系统组件"),
+                )
+                .child(tone_tag(tag, tone, p)),
+        )
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(rgb(p.text_secondary))
+                .child(body),
+        )
+        .child(
+            div().flex().justify_end().child(
+                spinning_action_button(
+                    "mac-system-component",
+                    "icons/ui/shield.svg",
+                    if busy { "等待管理员确认…" } else { action },
+                    if install { ButtonKind::Primary } else { ButtonKind::Ghost },
+                    ready,
+                    busy,
+                    p,
+                )
+                .h(px(28.))
+                .when(ready, |b| {
+                    b.on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            ctrl.update(cx, |c, cx| c.mac_system_component(install, cx));
+                        }),
+                    )
+                }),
+            ),
+        )
 }

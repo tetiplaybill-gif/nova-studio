@@ -25,6 +25,14 @@ pub mod feishu;
 pub mod hook_installer;
 pub mod ipc_pipe;
 pub mod journal;
+#[cfg(target_os = "macos")]
+pub mod mac_service;
+#[cfg(target_os = "macos")]
+mod mac_terminal_hook;
+#[cfg(target_os = "macos")]
+pub mod mac_system;
+#[cfg(target_os = "macos")]
+mod mac_vault;
 pub mod protocol;
 pub mod service_win;
 pub mod wsl_bridge;

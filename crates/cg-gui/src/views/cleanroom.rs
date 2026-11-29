@@ -66,7 +66,9 @@ pub fn render_cleanroom_page(
     let executing = ctrl_r.is_scope_busy(&ActionScope::CleanRoomExecute);
     let purge_armed = ctrl_r.is_confirm_armed("cr-execute-purge");
     let can_kill_procs = ctrl_r.can_kill_processes();
+    let native_mac = snap.as_ref().is_some_and(|s| s.platform == "macos");
     let can_act = connected && !busy;
+    let can_manage_windows_data = can_act;
     let now = now_unix_secs();
     let running_scoped_clients: Vec<String> = snap
         .as_ref()
@@ -97,7 +99,7 @@ pub fn render_cleanroom_page(
     let scope_items = [
         ScopeOption {
             key: "claude",
-            label: "Claude 全家桶 (Desktop + MSIX + Code)",
+            label: if cfg!(target_os = "macos") { "Claude 全家桶 (Desktop + Code)" } else { "Claude 全家桶 (Desktop + MSIX + Code)" },
             on: scope.claude,
             toggle: |s| s.claude = !s.claude,
         },
@@ -215,11 +217,11 @@ pub fn render_cleanroom_page(
                             "纯只读深度扫描"
                         },
                         ButtonKind::Primary,
-                        can_act && any_scope_selected && !scanning,
+                        can_manage_windows_data && any_scope_selected && !scanning,
                         scanning,
                         p,
                     )
-                    .when(can_act && any_scope_selected && !scanning, |b| {
+                    .when(can_manage_windows_data && any_scope_selected && !scanning, |b| {
                         b.on_mouse_up(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
@@ -278,7 +280,7 @@ pub fn render_cleanroom_page(
         ),
         (
             CleanRoomVector::DesktopChromiumAndCrashpad,
-            "V2 桌面/MSIX",
+            if cfg!(target_os = "macos") { "V2 桌面会话" } else { "V2 桌面/MSIX" },
             findings
                 .iter()
                 .filter(|f| f.vector == CleanRoomVector::DesktopChromiumAndCrashpad)
@@ -286,7 +288,7 @@ pub fn render_cleanroom_page(
         ),
         (
             CleanRoomVector::WindowsCredentialManager,
-            "V3 系统凭据",
+            if cfg!(target_os = "macos") { "V3 钥匙串" } else { "V3 系统凭据" },
             findings
                 .iter()
                 .filter(|f| f.vector == CleanRoomVector::WindowsCredentialManager)
@@ -678,7 +680,7 @@ pub fn render_cleanroom_page(
     });
 
     let ctrl_purge = ctrl.clone();
-    let can_purge = can_act && selected_count > 0 && !executing;
+    let can_purge = can_manage_windows_data && selected_count > 0 && !executing;
     let purge_btn_label: String = if executing {
         "正在自动备份并清理…".into()
     } else if purge_armed {
@@ -913,14 +915,14 @@ pub fn render_cleanroom_page(
                         } else {
                             ButtonKind::Secondary
                         },
-                        can_act && !row_restoring,
+                        can_manage_windows_data && !row_restoring,
                         row_restoring,
                         p,
                     )
                     .h(px(26.))
                     .px(px(10.))
                     .text_size(px(11.))
-                    .when(can_act && !row_restoring, |b| {
+                    .when(can_manage_windows_data && !row_restoring, |b| {
                         b.on_mouse_up(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
@@ -1038,11 +1040,11 @@ pub fn render_cleanroom_page(
         &[
             (
                 "1. 捕获隐蔽关联源",
-                "覆盖 MSIX Packages\\Claude_*\\LocalCache 暗门、Crashpad 崩溃信封与未上传 telemetry 队列。",
+                if cfg!(target_os = "macos") { "覆盖 ~/Library/Application Support 下的会话 Cookie、Local Storage、Crashpad 崩溃信封、钥匙串登录项与未上传 telemetry 队列。" } else { "覆盖 MSIX Packages\\Claude_*\\LocalCache 暗门、Crashpad 崩溃信封与未上传 telemetry 队列。" },
             ),
             (
                 "2. CGBAK005 双层加密",
-                "采用随机 DEK AES-256-GCM 加密载荷 + Windows DPAPI 保护 KEK，本机当前用户专属可解。",
+                if cfg!(target_os = "macos") { "采用随机 DEK AES-256-GCM 加密载荷，DEK 由登录钥匙串中的 NOVA 密钥保护，本机当前用户专属可解。" } else { "采用随机 DEK AES-256-GCM 加密载荷 + Windows DPAPI 保护 KEK，本机当前用户专属可解。" },
             ),
             (
                 "3. 字段级手术剥离",

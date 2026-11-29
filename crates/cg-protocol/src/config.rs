@@ -144,6 +144,11 @@ pub struct Config {
     pub kill_on_fail: bool,
     #[serde(default = "default_true")]
     pub kill_cli_on_fail: bool,
+    /// Explicit opt-in on macOS. Existing Windows process settings do not enable this action.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mac_exit_gui_on_mismatch: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mac_exit_cli_on_mismatch: bool,
     #[serde(default = "default_true")]
     pub quarantine_on_fail: bool,
     /// Suppress automatic trip/isolation when proxy access is intact and the observed egress IP
@@ -286,6 +291,8 @@ impl Default for Config {
             enforce_access_path: true,
             kill_on_fail: true,
             kill_cli_on_fail: true,
+            mac_exit_gui_on_mismatch: false,
+            mac_exit_cli_on_mismatch: false,
             quarantine_on_fail: true,
             suppress_trip_when_ip_unchanged: true,
             monitor_only: false,

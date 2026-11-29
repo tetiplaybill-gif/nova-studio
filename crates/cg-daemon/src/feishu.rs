@@ -1,7 +1,7 @@
 //! Native durable Feishu / Lark webhook notifier for `cg-daemon`.
 //!
 //! Security & reliability properties:
-//! - Webhook URL and optional signing secret are encrypted at rest with Windows DPAPI
+//! - Webhook URL and optional signing secret are encrypted with the macOS login Keychain or Windows DPAPI
 //!   (`DpapiScope::LocalMachine`, so Session-0 `LocalSystem` service and admin CLI share access).
 //! - Public [`FeishuStatus`] snapshots NEVER contain plaintext credentials — only presence flags
 //!   and a masked webhook suffix.
@@ -10,9 +10,9 @@
 //! - Transient network/rate-limit failures are retained in a durable on-disk retry queue with
 //!   exponential backoff (`15s -> 30s -> 60s -> 300s -> 900s`, up to 12 attempts).
 
-use cg_platform::crypto_win::{
-    feishu_webhook_sign, protect_str_base64, unprotect_str_base64, DpapiScope,
-};
+use cg_platform::crypto_win::feishu_webhook_sign;
+#[cfg(not(target_os = "macos"))]
+use cg_platform::crypto_win::{protect_str_base64, unprotect_str_base64, DpapiScope};
 use cg_platform::probe_http::{post_json_notify, NetworkPolicy};
 use cg_protocol::FeishuStatus;
 use serde::{Deserialize, Serialize};
@@ -224,21 +224,32 @@ fn build_feishu_payload(
     Ok(payload)
 }
 
-fn encrypt_opt(plain: &str) -> Result<String, String> {
-    let trimmed = plain.trim();
-    if trimmed.is_empty() {
-        return Ok(String::new());
-    }
-    protect_str_base64(trimmed, DpapiScope::LocalMachine)
-        .map_err(|e| format!("加密保存飞书凭据失败：{e}"))
+#[cfg(target_os = "macos")]
+fn notification_key() -> &'static cg_platform::macos::NotificationKey {
+    use cg_platform::macos::NotificationKey;
+    static KEY: std::sync::OnceLock<NotificationKey> = std::sync::OnceLock::new();
+    #[cfg(test)]
+    return KEY.get_or_init(|| NotificationKey::ephemeral().expect("test session key"));
+    #[cfg(not(test))]
+    KEY.get_or_init(NotificationKey::login)
 }
 
-fn decrypt_opt(enc: &str) -> String {
-    let trimmed = enc.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    unprotect_str_base64(trimmed).unwrap_or_default()
+fn encrypt_opt(plain: &str) -> Result<String, String> {
+    if plain.is_empty() { return Ok(String::new()); }
+    #[cfg(target_os = "macos")]
+    let result = notification_key().seal(plain);
+    #[cfg(not(target_os = "macos"))]
+    let result = protect_str_base64(plain, DpapiScope::LocalMachine);
+    result.map_err(|e| format!("加密保存飞书凭据失败：{e}"))
+}
+
+fn decrypt_opt(enc: &str) -> Result<String, String> {
+    if enc.is_empty() { return Ok(String::new()); }
+    #[cfg(target_os = "macos")]
+    let result = notification_key().open(enc);
+    #[cfg(not(target_os = "macos"))]
+    let result = unprotect_str_base64(enc);
+    result.map_err(|e| format!("无法读取已保存的飞书凭据：{e}"))
 }
 
 /// Thread-safe, crash-resilient Feishu notifier owned by `EngineCoordinator`.
@@ -255,7 +266,10 @@ impl FeishuNotifier {
             .ok()
             .and_then(|raw| serde_json::from_str::<StoredFeishu>(&raw).ok())
             .unwrap_or_default();
-        stored.webhook_masked_cache = mask_webhook_url(&decrypt_opt(&stored.webhook_enc));
+        match decrypt_opt(&stored.webhook_enc) {
+            Ok(url) => stored.webhook_masked_cache = mask_webhook_url(&url),
+            Err(error) => stored.last_error = error,
+        }
         Self {
             path,
             state: Mutex::new(stored),
@@ -315,7 +329,8 @@ impl FeishuNotifier {
         secret: Option<String>,
         clear_secret: bool,
     ) -> Result<FeishuStatus, String> {
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = current.clone();
 
         if let Some(raw_url) = webhook {
             let trimmed = raw_url.trim();
@@ -349,6 +364,8 @@ impl FeishuNotifier {
         st.enabled = enabled;
         st.last_error.clear();
         self.persist_locked(&st)?;
+        *current = st;
+        let st = &*current;
 
         Ok(FeishuStatus {
             enabled: st.enabled,
@@ -411,7 +428,7 @@ impl FeishuNotifier {
 
         for _ in 0..8 {
             let (ev, webhook, secret) = {
-                let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if !st.enabled || st.webhook_enc.is_empty() {
                     break;
                 }
@@ -423,12 +440,17 @@ impl FeishuNotifier {
                 else {
                     break;
                 };
-                let url = decrypt_opt(&st.webhook_enc);
-                if url.is_empty() {
-                    break;
+                let creds = decrypt_opt(&st.webhook_enc)
+                    .and_then(|url| decrypt_opt(&st.secret_enc).map(|signer| (url, signer)));
+                match creds {
+                    Ok((url, signer)) if !url.is_empty() => (due.clone(), url, signer),
+                    Ok(_) => break,
+                    Err(error) => {
+                        st.last_error = error;
+                        let _ = self.persist_locked(&st);
+                        break;
+                    }
                 }
-                let sec = decrypt_opt(&st.secret_enc);
-                (due.clone(), url, sec)
             };
 
             tried_ids.push(ev.id);
@@ -485,7 +507,7 @@ impl FeishuNotifier {
                     u.to_string()
                 }
                 None => {
-                    let saved = decrypt_opt(&st.webhook_enc);
+                    let saved = decrypt_opt(&st.webhook_enc)?;
                     if saved.is_empty() {
                         return Err("尚未保存飞书 Webhook 地址，请先填写或保存配置".into());
                     }
@@ -494,7 +516,7 @@ impl FeishuNotifier {
             };
             let sec = match secret_override.map(str::trim).filter(|s| !s.is_empty()) {
                 Some(s) => s.to_string(),
-                None => decrypt_opt(&st.secret_enc),
+                None => decrypt_opt(&st.secret_enc)?,
             };
             let now = now_secs();
             st.next_id = st.next_id.max(now.saturating_mul(1000)) + 1;
@@ -556,6 +578,27 @@ fn deliver_one(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn damaged_signing_secret_keeps_event_and_failed_save_preserves_active_settings() {
+        let dir = tempdir().unwrap();
+        let notifier = FeishuNotifier::load(dir.path());
+        let webhook = "https://open.larkoffice.com/open-apis/bot/v2/hook/test-fixture";
+        notifier.save_config(true, Some(webhook.into()), Some("fixture-signer".into()), false).unwrap();
+        assert!(notifier.enqueue("warning", "fixture", "fixture"));
+        notifier.state.lock().unwrap().secret_enc = "invalid-envelope".into();
+        assert_eq!(notifier.flush_due_with(|_,_,_| panic!("must not send without a readable signer")),0);
+        assert_eq!(notifier.status().queued,1);
+        assert!(!notifier.status().last_error.is_empty());
+
+        // Simulate an unwritable destination using only a temporary test directory.
+        let other = tempdir().unwrap();
+        std::fs::create_dir(other.path().join("feishu.json")).unwrap();
+        let failed = FeishuNotifier::load(other.path());
+        assert!(failed.save_config(true,Some(webhook.into()),None,false).is_err());
+        assert!(!failed.status().enabled && !failed.status().has_webhook);
+    }
 
     #[test]
     fn validates_and_masks_feishu_and_lark_urls() {

@@ -134,7 +134,11 @@ pub fn evaluate(cfg: &Config, info: EnvInfo, statuses: &[TargetStatus]) -> EnvCh
         }
         out.expect_city = Some(place.city.to_string());
         out.expect_tz = Some(place.tz.to_string());
-        out.tz_match = Some(out.info.tz_key.eq_ignore_ascii_case(place.tz));
+        // Windows reports zone keys, macOS reports IANA names.
+        out.tz_match = Some(
+            out.info.tz_key.eq_ignore_ascii_case(place.tz)
+                || out.info.tz_key.eq_ignore_ascii_case(geo::iana_tz(place)),
+        );
         let eff_country = country.as_deref().unwrap_or(place.country);
         if !out.info.region.is_empty() && !eff_country.is_empty() {
             out.locale_match = Some(out.info.region.eq_ignore_ascii_case(eff_country));

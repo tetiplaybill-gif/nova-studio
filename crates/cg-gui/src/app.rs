@@ -247,6 +247,9 @@ impl Default for LaunchArgs {
             initial_subtab: None,
             initial_plugins_modal: false,
             initial_theme: None,
+            #[cfg(target_os="macos")]
+            endpoint:TransportEndpoint::Mac,
+            #[cfg(not(target_os="macos"))]
             endpoint: TransportEndpoint::Pipe(DEFAULT_PIPE_NAME.to_string()),
         }
     }
@@ -377,8 +380,6 @@ pub struct InputHandles {
 
 /// Central controller entity managing daemon IPC, drafts, theme, tray, and dual windows.
 pub struct AppController {
-    #[cfg(target_os = "macos")]
-    pub mac_network: Option<crate::mac_network::NetworkState>,
     pub client: DaemonClient,
     pub snapshot: Option<Arc<GuardSnapshot>>,
     pub snapshot_seq: u64,
@@ -428,9 +429,16 @@ pub struct AppController {
     pub hud_pending_vault_close: Option<String>,
     audit_search_debounce_seq: u64,
     pub toast: Option<(String, bool)>,
+    #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+    pub(crate) mac_usage: Option<Result<crate::mac_guard::usage::Usage, String>>,
+    #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+    pub(crate) mac_usage_loading: bool,
     pub toast_action: Option<ToastAction>,
     pub toast_seq: u64,
     pub busy_action: bool,
+    /// A system-component install / removal is waiting on the administrator dialog.
+    #[cfg(target_os = "macos")]
+    pub(crate) mac_system_busy: bool,
     pub in_flight: HashSet<ActionScope>,
     pub in_flight_config: Option<(u64, Config)>,
     config_patch_seq: u64,
@@ -502,7 +510,7 @@ impl AppController {
         let search_input = cx.new(|cx| {
             let weak_cb = weak.clone();
             DraftTextInput::new(cx)
-                .with_placeholder("Ctrl+K 实时检索审计日志")
+                .with_placeholder(if cfg!(target_os = "macos") { "⌘K 实时检索审计日志" } else { "Ctrl+K 实时检索审计日志" })
                 .with_compact(true)
                 .with_masked(false)
                 .with_monospace(false)
@@ -842,8 +850,6 @@ impl AppController {
         };
 
         let mut ctrl = Self {
-            #[cfg(target_os = "macos")]
-            mac_network: args.local_network.then(Default::default),
             client,
             snapshot: None,
             snapshot_seq: 0,
@@ -893,9 +899,15 @@ impl AppController {
             hud_pending_vault_close: None,
             audit_search_debounce_seq: 0,
             toast: None,
+            #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+            mac_usage: None,
+            #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+            mac_usage_loading: false,
             toast_action: None,
             toast_seq: 0,
             busy_action: false,
+            #[cfg(target_os = "macos")]
+            mac_system_busy: false,
             in_flight: HashSet::new(),
             in_flight_config: None,
             config_patch_seq: 0,
@@ -936,11 +948,6 @@ impl AppController {
         }
 
         // Start non-blocking background polling loop.
-        #[cfg(target_os = "macos")]
-        if ctrl.mac_network.is_some() {
-            crate::mac_network::start_monitoring(&mut ctrl, cx);
-            return ctrl;
-        }
         ctrl.start_polling_loop(cx);
         ctrl
     }
@@ -1254,11 +1261,107 @@ impl AppController {
         .detach();
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn create_workspace_shortcut(&mut self, id: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { crate::mac_guard::create_workspace_shortcut(&id) }).await;
+            let _ = this.update(cx, |c,cx| match result {
+                Ok(()) => c.set_toast("桌面工作区替身已就绪",true,cx),
+                Err(message) => c.set_toast(message,false,cx),
+            });
+        }).detach();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn test_mac_launch_gate(&mut self, id: &'static str, name: &'static str, cx: &mut Context<Self>) {
+        let scope = ActionScope::LaunchGate(id.into());
+        if self.is_scope_busy(&scope) { return; }
+        self.in_flight.insert(scope.clone());
+        self.refresh_busy_action();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move {
+                crate::mac_guard::transport::current_gate(id)
+            }).await;
+            let _ = this.update(cx, |c, cx| {
+                c.in_flight.remove(&scope);
+                c.refresh_busy_action();
+                match result {
+                    Ok(()) => c.set_toast(format!("{name}：当前允许受管启动"), true, cx),
+                    Err(reason) => c.set_toast(format!("{name}：{reason}"), false, cx),
+                }
+            });
+        }).detach();
+    }
+
+    #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]
+    pub(crate) fn refresh_mac_usage(&mut self, cx: &mut Context<Self>) {
+        if self.mac_usage_loading || self.client.is_demo() {
+            return;
+        }
+        self.mac_usage_loading = true;
+        self.mac_usage = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { crate::mac_guard::usage::refresh() })
+                .await;
+            let _ = this.update(cx, |controller, cx| {
+                controller.mac_usage_loading = false;
+                controller.mac_usage = Some(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn mac_system_component(&mut self, install: bool, cx: &mut Context<Self>) {
+        use crate::mac_guard::system_component as sc;
+        if self.mac_system_busy {
+            return;
+        }
+        self.mac_system_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { if install { sc::install() } else { sc::uninstall() } })
+                .await;
+            let _ = this.update(cx, |c, cx| {
+                c.mac_system_busy = false;
+                match result {
+                    Ok(message) => c.set_toast(message, true, cx),
+                    Err(message) => c.set_toast(message, false, cx),
+                }
+                c.send_request(PipeRequest::GetSnapshot, None, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn open_managed_terminal(&mut self, client: crate::mac_guard::terminal::Client, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { client.open() }).await;
+            let _ = this.update(cx, |c,cx| match result {
+                Ok(()) => c.set_toast("已打开终端，启动核验结果见终端窗口",true,cx),
+                Err(message) => c.set_toast(message,false,cx),
+            });
+        }).detach();
+    }
+
     pub fn open_path_in_explorer_async(&mut self, path: String, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let res: Result<(), String> = cx
                 .background_executor()
                 .spawn(async move {
+                    #[cfg(target_os = "macos")]
+                    { crate::mac_guard::show_in_finder(&path) }
+                    #[cfg(windows)]
+                    {
                     let expanded = expand_windows_env_vars(path.trim().trim_matches('"'));
                     let clean_path = expanded.replace('/', "\\");
                     if clean_path.is_empty()
@@ -1266,8 +1369,6 @@ impl AppController {
                     {
                         return Err("路径无效，无法在资源管理器中定位".to_string());
                     }
-                    #[cfg(windows)]
-                    {
                         use std::os::windows::process::CommandExt;
                         let target_path = std::path::Path::new(&clean_path);
                         let mut cmd = std::process::Command::new("explorer.exe");
@@ -1295,9 +1396,9 @@ impl AppController {
                             .map(|_| ())
                             .map_err(|e| format!("无法打开资源管理器：{e}"))
                     }
-                    #[cfg(not(windows))]
+                    #[cfg(not(any(windows, target_os = "macos")))]
                     {
-                        let _ = clean_path;
+                        let _ = path;
                         Err("仅 Windows 支持在资源管理器中定位文件".to_string())
                     }
                 })
@@ -1755,7 +1856,14 @@ impl AppController {
         let proj = self.hud_projection();
         let paused = self.snapshot.as_ref().is_some_and(|s| s.is_paused_at(now));
         let tone = TrayTone::from(proj.hero.tone);
-        let tip = if proj.safety_evaluated {
+        let native_mac = self.snapshot.as_ref().is_some_and(|s| s.platform == "macos");
+        let tip = if native_mac {
+            #[cfg(target_os = "macos")]
+            let locked = self.snapshot.as_ref().is_some_and(|s| s.local_launch_hold);
+            #[cfg(not(target_os = "macos"))]
+            let locked = false;
+            format!("NOVA Guard v5 · {}\n{}", if locked { "受管启动已锁定" } else { "启动前核验" }, proj.hero.title)
+        } else if proj.safety_evaluated {
             let vault_seg = proj
                 .active_vault_name
                 .as_deref()
@@ -1786,7 +1894,7 @@ impl AppController {
                 TrayVaultMenuItem {
                     vault_id: v.vault_id.clone(),
                     label: format!("{st_icon}{} ({}) · 启动 Claude", v.name, v.region_tag),
-                    enabled: self.connected && v.can_launch,
+                    enabled: self.connected && self.snapshot.as_ref().is_some_and(|s| s.platform != "macos") && v.can_launch,
                 }
             })
             .collect();
@@ -1878,6 +1986,8 @@ impl AppController {
             PipeRequest::RecoverSafeFlowA
             | PipeRequest::DisarmAndRestoreFlowB { .. }
             | PipeRequest::Rearm => Some(ActionScope::Flow),
+            #[cfg(target_os = "macos")]
+            PipeRequest::SetLocalLaunchHold { .. } => Some(ActionScope::Lockdown),
             PipeRequest::SetManualLockdown { .. } | PipeRequest::TriggerPanicLockdown => {
                 Some(ActionScope::Lockdown)
             }
@@ -2099,9 +2209,13 @@ impl AppController {
                             ctrl.set_toast(msg, true, cx);
                         }
                     }
+                    #[allow(unused_mut)]
                     Ok(PipeResponse::HealthCard { mut card }) => {
                         let md = card.markdown_snippet.clone();
                         cx.write_to_clipboard(ClipboardItem::new_string(md));
+                        #[cfg(target_os = "macos")]
+                        let saved = card.saved_png_path.clone();
+                        #[cfg(not(target_os = "macos"))]
                         let saved = card.saved_png_path.clone().or_else(|| {
                             let is_dark = ctrl.palette().is_dark;
                             crate::health_card::export_health_card_png(
@@ -2272,6 +2386,33 @@ impl AppController {
             },
             cx,
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn authorize_notifications(
+        &mut self,
+        on_allowed: impl FnOnce(&mut Self, &'static str, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let access = cx.background_executor().spawn(async { crate::mac_guard::system::notification_access(true) }).await;
+            let _ = this.update(cx, |ctrl, cx| match access {
+                Ok(status) => on_allowed(ctrl, status, cx),
+                Err(message) => ctrl.set_toast(message, false, cx),
+            });
+        }).detach();
+    }
+
+    pub fn save_notification_preset(
+        &mut self, change: impl FnOnce(&mut Config) + Send + 'static,
+        message: &'static str, cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        if matches!(self.client.endpoint(), TransportEndpoint::Mac) {
+            self.authorize_notifications(move |ctrl, _, cx| ctrl.save_config_patch(change, message, cx), cx);
+            return;
+        }
+        self.save_config_patch(change, message, cx);
     }
 
     pub fn save_toggle_patch(
@@ -2586,9 +2727,17 @@ impl AppController {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
+            #[cfg(target_os="macos")]
+            let start_client=client.clone();
             let start_res = cx
                 .background_executor()
-                .spawn(async move { start_daemon_service_elevated() })
+                .spawn(async move {
+                    #[cfg(target_os="macos")]
+                    if matches!(start_client.endpoint(),TransportEndpoint::Mac){
+                        return start_client.exchange(PipeRequest::GetSnapshot).map(|_|()).map_err(|e|e.to_string())
+                    }
+                    start_daemon_service_elevated()
+                })
                 .await;
 
             if let Err(err) = start_res {
@@ -3410,6 +3559,12 @@ impl AppController {
     }
 
     pub fn open_cleanroom_backup_dir(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        let candidate = match crate::mac_guard::backup_directory() {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(e) => { self.set_toast(e, false, cx); return; }
+        };
+        #[cfg(not(target_os = "macos"))]
         let candidate = self
             .cleanroom_backups
             .first()
@@ -4175,11 +4330,6 @@ impl ConsoleWindowView {
             return;
         }
         self.ctrl.update(cx, |c, cx| {
-            #[cfg(target_os = "macos")]
-            if c.mac_network.is_some() {
-                crate::mac_network::refresh(c, cx);
-                return;
-            }
             if !c.connected {
                 c.send_request(PipeRequest::GetSnapshot, Some("已重新连接守护服务"), cx);
                 return;
@@ -4431,10 +4581,6 @@ impl Render for ConsoleWindowView {
         let notify_subtab_dx = self.notify_subtab.page_rail_dx(34.0);
 
         let page_content = match nav {
-            #[cfg(target_os = "macos")]
-            section if ctrl_entity.read(cx).mac_network.is_some() => {
-                crate::mac_network::render_page(ctrl_entity.clone(), section, p, cx)
-            }
             NavSection::Overview => {
                 views::overview::render_overview(ctrl_entity.clone(), &proj, page_choreo, p, cx)
             }
@@ -4837,10 +4983,6 @@ fn render_ceramic_header(
     cx: &mut Context<ConsoleHeaderView>,
 ) -> gpui::Div {
     let ctrl_r = ctrl.read(cx);
-    #[cfg(target_os = "macos")]
-    if ctrl_r.mac_network.is_some() {
-        return crate::mac_network::header(p);
-    }
     let current_preset = ctrl_r
         .snapshot
         .as_ref()
@@ -6091,10 +6233,13 @@ pub fn run(args: LaunchArgs) {
         }
     };
 
-    application()
-        .with_assets(EmbeddedAssets)
-        .with_quit_mode(gpui::QuitMode::Explicit)
-        .run(move |cx: &mut App| {
+    let application=application().with_assets(EmbeddedAssets).with_quit_mode(gpui::QuitMode::Explicit);
+    #[cfg(target_os="macos")]
+    if args.local_network {
+        let reopen=tray_channel.clone();
+        application.on_reopen(move |_|reopen.send(TrayEvent::OpenConsole));
+    }
+    application.run(move |cx: &mut App| {
             sync_windows_reduce_motion(cx);
             text_input::bind_keys(cx);
             cx.bind_keys([
@@ -6117,6 +6262,27 @@ pub fn run(args: LaunchArgs) {
                 KeyBinding::new("escape", DismissHudWindow, Some("HudWindow")),
             ]);
 
+            #[cfg(target_os="macos")]
+            {
+                // ⌘ equivalents of the console shortcuts, plus the standard Mac menu bar.
+                cx.bind_keys([
+                    KeyBinding::new("cmd-k", FocusGlobalSearch, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-f", FocusGlobalSearch, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-s", SaveCurrentView, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-r", RefreshCurrentView, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-1", NavTab1, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-2", NavTab2, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-3", NavTab3, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-4", NavTab4, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-5", NavTab5, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-6", NavTab6, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-7", NavTab7, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-8", NavTab8, Some("ConsoleWindow")),
+                    KeyBinding::new("cmd-9", NavTab9, Some("ConsoleWindow")),
+                ]);
+                crate::mac_guard::menu::install(cx, tray_channel.clone());
+                if args.local_network { crate::mac_guard::install_menu(tray_channel.clone()); }
+            }
             let ctrl = cx.new(|cx| AppController::new(&args, tray_handle, cx));
 
             // Bridge Win32 tray events into GPUI main thread with zero polling.
@@ -6139,6 +6305,7 @@ pub fn run(args: LaunchArgs) {
         });
 }
 
+#[cfg(any(windows, test))]
 fn expand_windows_env_vars(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -6256,6 +6423,7 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
         }
         TrayEvent::PanicLockdown => {
             ctrl.update(cx, |c, cx| {
+                #[cfg(not(target_os = "macos"))]
                 if let Some(tray) = c.tray.as_ref() {
                     tray.show_balloon(
                         "NOVA Guard 紧急防封锁死",
@@ -6271,6 +6439,12 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
             });
         }
         TrayEvent::QuitGuiOnly => {
+            #[cfg(target_os="macos")]
+            if matches!(ctrl.read(cx).client.endpoint(),TransportEndpoint::Mac)
+                && let Err(e)=crate::mac_guard::transport::session_mode(true) {
+                ctrl.update(cx,|c,cx|c.set_toast(e,false,cx));
+                return;
+            }
             ctrl.update(cx, |c, _| {
                 if let Some(mut tray) = c.tray.take() {
                     tray.shutdown();
@@ -6340,6 +6514,8 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
                                     tray.shutdown();
                                 }
                             });
+                            #[cfg(target_os="macos")]
+                            if matches!(ctrl.read(cx).client.endpoint(),TransportEndpoint::Mac){let _=crate::mac_guard::transport::session_mode(false);}
                             cx.quit();
                         }
                         Err(err_detail) => {

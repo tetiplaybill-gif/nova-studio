@@ -51,6 +51,7 @@ pub fn render_hud(
     let is_demo = ctrl_r.client.is_demo();
     let start_svc_busy = ctrl_r.is_scope_busy(&crate::app::ActionScope::StartService);
     let snap = ctrl_r.snapshot.clone();
+    let supports_vault_launch = snap.as_ref().is_some_and(|s| s.platform != "macos");
     let lifecycle = snap
         .as_deref()
         .map(|s| s.lifecycle)
@@ -446,7 +447,7 @@ pub fn render_hud(
                 let vault_launching = ctrl
                     .read(cx)
                     .is_scope_busy(&crate::app::ActionScope::VaultOp(v.vault_id.clone()));
-                let clickable = connected && v.can_launch && !vault_launching;
+                let clickable = connected && supports_vault_launch && v.can_launch && !vault_launching;
                 let dot_c = if is_running {
                     p.badge_pass.dot
                 } else if is_mismatch {

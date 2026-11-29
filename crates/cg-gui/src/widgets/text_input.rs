@@ -61,6 +61,13 @@ pub struct ActivePaletteGlobal(pub &'static ThemePalette);
 impl Global for ActivePaletteGlobal {}
 
 pub fn bind_keys(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("cmd-a", DraftSelectAll, Some("DraftTextInput")),
+        KeyBinding::new("cmd-c", DraftCopy, Some("DraftTextInput")),
+        KeyBinding::new("cmd-x", DraftCut, Some("DraftTextInput")),
+        KeyBinding::new("cmd-v", DraftPaste, Some("DraftTextInput")),
+    ]);
     cx.bind_keys([
         KeyBinding::new("backspace", DraftBackspace, Some("DraftTextInput")),
         KeyBinding::new("delete", DraftDelete, Some("DraftTextInput")),

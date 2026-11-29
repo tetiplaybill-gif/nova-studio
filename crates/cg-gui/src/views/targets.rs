@@ -1043,7 +1043,7 @@ pub fn render_targets_page(
 
     let guide = page_guide_card(
         "策略与校验说明",
-        "点「保存配置」或 Ctrl+S 生效",
+        if cfg!(target_os = "macos") { "点「保存配置」或 ⌘S 生效" } else { "点「保存配置」或 Ctrl+S 生效" },
         &[
             (
                 "1. 三档策略",

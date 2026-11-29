@@ -27,6 +27,8 @@ pub fn render_notify_page(
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
 ) -> Div {
+    #[cfg(target_os = "macos")]
+    let permission_ctrl = ctrl.clone();
     let ctrl_r = ctrl.read(cx);
     let snap = ctrl_r.snapshot.clone();
     let tab = ctrl_r.notify_tab;
@@ -201,14 +203,24 @@ pub fn render_notify_page(
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text_primary))
-                                .child("Windows 系统通知"),
+                                .child(if cfg!(target_os = "macos") { "macOS 系统通知" } else { "Windows 系统通知" }),
                         )
                         .child(
                             div()
                                 .text_size(px(10.5))
                                 .line_height(px(15.))
                                 .text_color(rgb(p.text_muted))
-                                .child("关键事件推送至系统通知中心"),
+                                 .child(if cfg!(target_os = "macos") { "检查系统通知权限 ›" } else { "关键事件推送至系统通知中心" })
+                                .map(|row| {
+                                    #[cfg(target_os = "macos")]
+                                    { row.id("nt-mac-permission").cursor_pointer().on_mouse_up(MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| {
+                                            permission_ctrl.update(cx, |c, cx| c.authorize_notifications(
+                                                |c, status, cx| c.set_toast(status, true, cx), cx));
+                                        })).into_any_element() }
+                                    #[cfg(not(target_os = "macos"))]
+                                    { row.into_any_element() }
+                                }),
                         ),
                 )
                 .child(
@@ -218,6 +230,12 @@ pub fn render_notify_page(
                             cx.listener(move |_, _, _, cx| {
                                 let next = !master_on;
                                 ctrl_en.update(cx, |c, cx| {
+                                    #[cfg(target_os = "macos")]
+                                    if next {
+                                        c.authorize_notifications(|c, _, cx| c.save_toggle_patch("nt-enabled", true,
+                                            |cfg| cfg.notify.enabled = true, "系统通知已开启", cx), cx);
+                                        return;
+                                    }
                                     c.save_toggle_patch(
                                         "nt-enabled",
                                         next,
@@ -360,7 +378,7 @@ pub fn render_notify_page(
                                             MouseButton::Left,
                                             cx.listener(move |_, _, _, cx| {
                                                 ctrl_crit.update(cx, |c, cx| {
-                                                    c.save_config_patch(
+                                                    c.save_notification_preset(
                                                         |x| {
                                                             x.notify.enabled = true;
                                                             x.notify.trip = true;
@@ -394,7 +412,7 @@ pub fn render_notify_page(
                                             MouseButton::Left,
                                             cx.listener(move |_, _, _, cx| {
                                                 ctrl_all.update(cx, |c, cx| {
-                                                    c.save_config_patch(
+                                                    c.save_notification_preset(
                                                         |x| {
                                                             x.notify.enabled = true;
                                                             x.notify.trip = true;
@@ -490,7 +508,7 @@ pub fn render_notify_page(
                                 .child(make_ev_cell(
                                     "nt-self-upd",
                                     "守护端版本更新",
-                                    "ClaudeGuard 上游发布正式新版本时通知",
+                                    "NOVA Guard 发布正式新版本时通知",
                                     self_upd_on,
                                     false,
                                     ctrl.clone(),

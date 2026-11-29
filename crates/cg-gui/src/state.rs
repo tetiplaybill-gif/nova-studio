@@ -1921,6 +1921,12 @@ pub fn project_antigravity_proxy_card(
             "无需注入模块".into(),
             BadgeTone::Muted,
         )
+    } else if cfg!(target_os = "macos") && ag.dll_present && ag.dll_valid {
+        (
+            "✓ 编辑器代理设置".into(),
+            "通过 settings.json 的 http.proxy 接管，无需注入模块".into(),
+            BadgeTone::Pass,
+        )
     } else if ag.dll_present && ag.dll_valid {
         let sub = if ag.dll_size > 0 {
             format!("模块完整性校验通过 · {} KB", ag.dll_size / 1024)
@@ -1980,12 +1986,18 @@ pub fn project_antigravity_proxy_card(
             Some(port) => format!("{scheme}://{host}:{port}"),
             None => format!("{scheme}://{host}:--"),
         };
-        let child_s = match ag.child_injection {
-            Some(true) => "子进程注入开启",
-            Some(false) => "! 子进程注入关闭",
-            None => "子进程注入未声明",
+        let child_s = match (cfg!(target_os = "macos"), ag.child_injection) {
+            (true, Some(true)) => "强制覆盖",
+            (true, _) => "! 未强制覆盖",
+            (false, Some(true)) => "子进程注入开启",
+            (false, Some(false)) => "! 子进程注入关闭",
+            (false, None) => "子进程注入未声明",
         };
-        let primary = format!("{ver_s} · {endpoint} · {child_s}");
+        let primary = if cfg!(target_os = "macos") {
+            format!("{endpoint} · {child_s}")
+        } else {
+            format!("{ver_s} · {endpoint} · {child_s}")
+        };
         let (sub, tone) = if ag.child_injection == Some(false) || ag.proxy_port.is_none() {
             (
                 "! 需开启 child_injection 并配置有效本地代理端口".into(),
@@ -2007,6 +2019,20 @@ pub fn project_antigravity_proxy_card(
 
     let (runtime_primary, runtime_sub, runtime_tone) = if !ag.installed {
         ("未安装".into(), "无运行态进程".into(), BadgeTone::Muted)
+    } else if cfg!(target_os = "macos") {
+        if ag.child_injection == Some(true) {
+            (
+                "✓ 强制使用代理".into(),
+                "http.proxySupport = override；重启 Antigravity 后对新会话生效".into(),
+                BadgeTone::Pass,
+            )
+        } else {
+            (
+                "! 未强制覆盖".into(),
+                "点「写入代理设置」把 http.proxySupport 设为 override".into(),
+                BadgeTone::Warn,
+            )
+        }
     } else if !ag.runtime_running {
         if ag.dll_present
             && ag.dll_valid
@@ -2475,12 +2501,19 @@ mod tests {
         let pass_card = project_antigravity_proxy_card(&pass_ag, 7890, true, now_unix_secs());
         assert_eq!(pass_card.pill_tone, BadgeTone::Pass);
         assert_eq!(pass_card.version_primary, "v44.9.1");
-        assert!(pass_card.dll_primary.contains("已就绪 · 签名有效"));
-        assert_eq!(
-            pass_card.config_primary,
-            "v2.6.3 · socks5://127.0.0.1:7890 · 子进程注入开启"
-        );
-        assert!(pass_card.runtime_primary.contains("内存已挂载 VERSION.dll"));
+        if cfg!(target_os = "macos") {
+            // The Mac card describes the editor proxy setting instead of a DLL.
+            assert!(pass_card.dll_primary.contains("编辑器代理设置"));
+            assert_eq!(pass_card.config_primary, "socks5://127.0.0.1:7890 · 强制覆盖");
+            assert!(pass_card.runtime_primary.contains("强制使用代理"));
+        } else {
+            assert!(pass_card.dll_primary.contains("已就绪 · 签名有效"));
+            assert_eq!(
+                pass_card.config_primary,
+                "v2.6.3 · socks5://127.0.0.1:7890 · 子进程注入开启"
+            );
+            assert!(pass_card.runtime_primary.contains("内存已挂载 VERSION.dll"));
+        }
         assert!(!pass_card.is_degraded);
 
         let trip_ag = build_demo_snapshot(DemoScenario::Trip).antigravity_proxy;

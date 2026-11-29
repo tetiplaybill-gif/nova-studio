@@ -1067,3 +1067,123 @@ mod tests {
         assert_eq!(coord(34.0522), "34.0522");
     }
 }
+
+/// IANA zone (as used by macOS `/var/db/timezone/zoneinfo`) for a resolved exit place.
+/// Windows zone keys cover several cities, so the colo picks the exact zone first.
+pub fn iana_tz(place: &Place) -> &'static str {
+    let by_colo = match place.colo {
+        "ADL" => "Australia/Adelaide",
+        "AKL" => "Pacific/Auckland",
+        "AMS" => "Europe/Amsterdam",
+        "ARN" => "Europe/Stockholm",
+        "ATH" => "Europe/Athens",
+        "ATL" | "BOS" | "CLT" | "EWR" | "IAD" | "JFK" | "MCO" | "MIA" | "PHL" | "RDU" | "TPA" => {
+            "America/New_York"
+        }
+        "DTW" => "America/Detroit",
+        "AUS" | "BNA" | "DFW" | "IAH" | "MCI" | "MSP" | "ORD" => "America/Chicago",
+        "BCN" | "MAD" => "Europe/Madrid",
+        "BER" | "FRA" | "MUC" => "Europe/Berlin",
+        "BKK" => "Asia/Bangkok",
+        "BNE" => "Australia/Brisbane",
+        "BOM" | "DEL" => "Asia/Kolkata",
+        "BRU" => "Europe/Brussels",
+        "BUD" => "Europe/Budapest",
+        "CDG" => "Europe/Paris",
+        "CGK" => "Asia/Jakarta",
+        "CPH" => "Europe/Copenhagen",
+        "DEN" | "SLC" => "America/Denver",
+        "DUB" => "Europe/Dublin",
+        "DXB" => "Asia/Dubai",
+        "GRU" => "America/Sao_Paulo",
+        "HEL" => "Europe/Helsinki",
+        "HKG" => "Asia/Hong_Kong",
+        "HND" | "KIX" | "NRT" => "Asia/Tokyo",
+        "ICN" => "Asia/Seoul",
+        "IST" => "Europe/Istanbul",
+        "JNB" => "Africa/Johannesburg",
+        "KUL" => "Asia/Kuala_Lumpur",
+        "LAS" | "LAX" | "PDX" | "SAN" | "SEA" | "SFO" | "SJC" | "SMF" => "America/Los_Angeles",
+        "LHR" | "MAN" => "Europe/London",
+        "LIS" => "Europe/Lisbon",
+        "MEL" => "Australia/Melbourne",
+        "SYD" => "Australia/Sydney",
+        "MEX" => "America/Mexico_City",
+        "MOW" => "Europe/Moscow",
+        "MXP" => "Europe/Rome",
+        "OSL" => "Europe/Oslo",
+        "PER" => "Australia/Perth",
+        "PHX" => "America/Phoenix",
+        "PRG" => "Europe/Prague",
+        "SIN" => "Asia/Singapore",
+        "TLV" => "Asia/Jerusalem",
+        "TPE" => "Asia/Taipei",
+        "VIE" => "Europe/Vienna",
+        "WAW" => "Europe/Warsaw",
+        "YEG" | "YYC" => "America/Edmonton",
+        "YOW" | "YUL" | "YYZ" => "America/Toronto",
+        "YVR" => "America/Vancouver",
+        "ZRH" => "Europe/Zurich",
+        _ => "",
+    };
+    if !by_colo.is_empty() {
+        return by_colo;
+    }
+    match (place.country, place.tz) {
+        ("SG", _) => "Asia/Singapore",
+        ("HK", _) => "Asia/Hong_Kong",
+        ("JP", _) => "Asia/Tokyo",
+        ("KR", _) => "Asia/Seoul",
+        ("TW", _) => "Asia/Taipei",
+        ("TH", _) => "Asia/Bangkok",
+        ("IN", _) => "Asia/Kolkata",
+        ("AE", _) => "Asia/Dubai",
+        ("GB", _) => "Europe/London",
+        ("FR", _) => "Europe/Paris",
+        ("DE", _) => "Europe/Berlin",
+        ("NL", _) => "Europe/Amsterdam",
+        ("CH", _) => "Europe/Zurich",
+        ("SE", _) => "Europe/Stockholm",
+        ("PL", _) => "Europe/Warsaw",
+        ("CZ", _) => "Europe/Prague",
+        ("FI", _) => "Europe/Helsinki",
+        ("GR", _) => "Europe/Athens",
+        ("TR", _) => "Europe/Istanbul",
+        ("IL", _) => "Asia/Jerusalem",
+        ("ZA", _) => "Africa/Johannesburg",
+        ("NZ", _) => "Pacific/Auckland",
+        (_, "Eastern Standard Time") => "America/New_York",
+        (_, "Central Standard Time") => "America/Chicago",
+        (_, "Mountain Standard Time") => "America/Denver",
+        (_, "US Mountain Standard Time") => "America/Phoenix",
+        (_, "Pacific Standard Time") => "America/Los_Angeles",
+        (_, "GMT Standard Time") => "Europe/London",
+        (_, "W. Europe Standard Time") => "Europe/Berlin",
+        (_, "Romance Standard Time") => "Europe/Paris",
+        (_, "Central Europe Standard Time") => "Europe/Prague",
+        (_, "Central European Standard Time") => "Europe/Warsaw",
+        (_, "China Standard Time") => "Asia/Shanghai",
+        (_, "Tokyo Standard Time") => "Asia/Tokyo",
+        (_, "Singapore Standard Time") => "Asia/Singapore",
+        (_, "AUS Eastern Standard Time") => "Australia/Sydney",
+        _ => "",
+    }
+}
+
+#[cfg(test)]
+mod iana_tests {
+    use super::*;
+    #[test]
+    fn every_place_maps_to_an_iana_zone() {
+        for colo in ["LAX", "SJC", "PHX", "YVR", "DTW", "NRT", "SIN", "FRA", "LHR", "GRU"] {
+            let place = by_colo(colo).unwrap();
+            let z = iana_tz(place);
+            assert!(z.contains('/'), "{colo} -> {z:?}");
+        }
+        for place in PLACES.iter().chain(COUNTRY_FALLBACK) {
+            assert!(iana_tz(place).contains('/'), "{} {} has no IANA zone", place.colo, place.city);
+        }
+        assert_eq!(iana_tz(by_colo("LAX").unwrap()), "America/Los_Angeles");
+        assert_eq!(iana_tz(by_colo("PHX").unwrap()), "America/Phoenix");
+    }
+}

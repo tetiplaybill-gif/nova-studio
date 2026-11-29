@@ -141,7 +141,41 @@ pub fn unprotect_bytes(ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: sealed with the per-user key NOVA keeps in the login Keychain.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn protect_bytes(plaintext: &[u8], _scope: DpapiScope) -> PlatformResult<Vec<u8>> {
+    crate::macos_seal::protect(plaintext)
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn unprotect_bytes(ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
+    crate::macos_seal::unprotect(ciphertext)
+}
+
+/// Unit tests never touch the user's login Keychain.
+#[cfg(all(target_os = "macos", test))]
+fn test_seal_key() -> &'static crate::macos_seal::NotificationKey {
+    static KEY: std::sync::OnceLock<crate::macos_seal::NotificationKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| crate::macos_seal::NotificationKey::ephemeral().expect("ephemeral key"))
+}
+#[cfg(all(target_os = "macos", test))]
+pub fn protect_bytes(plaintext: &[u8], _scope: DpapiScope) -> PlatformResult<Vec<u8>> {
+    let hex: String = plaintext.iter().map(|b| format!("{b:02x}")).collect();
+    test_seal_key().seal(&hex).map(String::into_bytes)
+}
+#[cfg(all(target_os = "macos", test))]
+pub fn unprotect_bytes(ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
+    let text = std::str::from_utf8(ciphertext)
+        .map_err(|_| PlatformError::InvalidInput("sealed data is not UTF-8".into()))?;
+    let hex = test_seal_key().open(text)?;
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+        .collect::<Result<Vec<u8>, _>>()
+        .map_err(|_| PlatformError::InvalidInput("sealed data corrupt".into()))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn protect_bytes(_plaintext: &[u8], _scope: DpapiScope) -> PlatformResult<Vec<u8>> {
     Err(PlatformError::unsupported(
         "dpapi_secrets",
@@ -149,7 +183,7 @@ pub fn protect_bytes(_plaintext: &[u8], _scope: DpapiScope) -> PlatformResult<Ve
     ))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn unprotect_bytes(_ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
     Err(PlatformError::unsupported(
         "dpapi_secrets",
@@ -495,7 +529,26 @@ pub fn aes256_gcm_encrypt(
     cng_gcm::encrypt(key_32, nonce_12, aad, plaintext)
 }
 
-#[cfg(not(windows))]
+/// macOS: the same AES-256-GCM construction through `ring` (BoringSSL-derived).
+#[cfg(target_os = "macos")]
+pub fn aes256_gcm_encrypt(
+    key_32: &[u8; 32],
+    nonce_12: &[u8; 12],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Result<(Vec<u8>, [u8; 16]), String> {
+    use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?);
+    let mut buf = plaintext.to_vec();
+    let tag = key
+        .seal_in_place_separate_tag(Nonce::assume_unique_for_key(*nonce_12), Aad::from(aad), &mut buf)
+        .map_err(|_| "AES-256-GCM encryption failed".to_string())?;
+    let mut t = [0u8; 16];
+    t.copy_from_slice(tag.as_ref());
+    Ok((buf, t))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn aes256_gcm_encrypt(
     _key_32: &[u8; 32],
     _nonce_12: &[u8; 12],
@@ -517,7 +570,26 @@ pub fn aes256_gcm_decrypt(
     cng_gcm::decrypt(key_32, nonce_12, aad, ciphertext, tag_16)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn aes256_gcm_decrypt(
+    key_32: &[u8; 32],
+    nonce_12: &[u8; 12],
+    aad: &[u8],
+    ciphertext: &[u8],
+    tag_16: &[u8; 16],
+) -> Result<Vec<u8>, String> {
+    use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key_32).map_err(|_| "AES key rejected".to_string())?);
+    let mut buf = Vec::with_capacity(ciphertext.len() + 16);
+    buf.extend_from_slice(ciphertext);
+    buf.extend_from_slice(tag_16);
+    let plain = key
+        .open_in_place(Nonce::assume_unique_for_key(*nonce_12), Aad::from(aad), &mut buf)
+        .map_err(|_| "AES-256-GCM 校验失败：备份已损坏或被篡改".to_string())?;
+    Ok(plain.to_vec())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn aes256_gcm_decrypt(
     _key_32: &[u8; 32],
     _nonce_12: &[u8; 12],

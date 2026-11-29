@@ -244,6 +244,8 @@ impl EngineState {
             version: self.version.clone(),
             platform: self.platform.clone(),
             network_isolation_supported: self.network_isolation_supported,
+            #[cfg(target_os = "macos")]
+            local_launch_hold: false,
             lifecycle: self.lifecycle,
             protection: self.protection,
             cfg_rev: self.cfg_rev,
@@ -2225,6 +2227,13 @@ fn begin_isolation(
     now_secs: u64,
     cmds: &mut Vec<EffectCommand>,
 ) {
+    if state.platform == "macos" && !state.network_isolation_supported {
+        // The native session service can stop an explicitly selected process, but
+        // it cannot transition the OS firewall to Quarantined on this build.
+        state.protection = ProtectionState::Monitoring;
+        state.launch_error = reason;
+        return;
+    }
     clear_compliant_ip_baseline(state);
     state.runtime_epoch = state.runtime_epoch.saturating_add(1);
     let epoch = state.runtime_epoch;
@@ -2996,7 +3005,7 @@ fn handle_save_config(
         return;
     }
     next.migrate();
-    match targets::validate_with_options(next.targets, !next.first_run) {
+    match targets::validate_for_config(next.targets, next.first_run) {
         Ok(validated) => next.targets = validated,
         Err(err) => {
             cmds.push(EffectCommand::RequestRejected {
@@ -4365,7 +4374,8 @@ mod tests {
         )));
 
         // Non-Windows (network_isolation_supported = false) -> rejects lockdown & clamps quarantine/cut
-        let state_mac = EngineState::new(cfg, false, false, 100);
+        let mut state_mac = EngineState::new(cfg, false, false, 100);
+        state_mac.platform = "macos".into();
         let (_, lock_cmds) = GuardEngine::step(
             state_mac.clone(),
             EngineEvent::SetManualLockdown { on: true },
@@ -4378,17 +4388,20 @@ mod tests {
                 ..
             }]
         ));
-        let (_, cmds2) = GuardEngine::step(
-            state_mac,
-            EngineEvent::RoundCompleted {
-                cfg_rev: 0,
-                runtime_epoch: 1,
-                purpose: CheckPurpose::Monitor,
-                access: covered_access(),
-                probes: fail_probes(),
-            },
-            102,
-        );
+        let round = EngineEvent::RoundCompleted {
+            cfg_rev: 0,
+            runtime_epoch: 1,
+            purpose: CheckPurpose::Monitor,
+            access: covered_access(),
+            probes: fail_probes(),
+        };
+        let mut other_platform = state_mac.clone();
+        other_platform.platform = "other".into();
+        let (mac_after, mac_commands) = GuardEngine::step(state_mac, round.clone(), 102);
+        assert_eq!(mac_after.protection, ProtectionState::Monitoring);
+        assert!(!GuardEngine::evaluate_launch_gate(&mac_after, 102).allowed);
+        assert!(!mac_commands.iter().any(|c| matches!(c, EffectCommand::ExecuteIsolation { .. })));
+        let (_, cmds2) = GuardEngine::step(other_platform, round, 102);
         assert!(cmds2.iter().any(|c| matches!(
             c,
             EffectCommand::ExecuteIsolation {

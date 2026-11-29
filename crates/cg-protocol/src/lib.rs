@@ -1,5 +1,10 @@
 //! Shared contract types, config v5 migration, snapshots, and Named Pipe framing for NovaGuard v5.
 
+/// Native Mac session transport and availability of platform-specific operations.
+#[cfg(target_os = "macos")]
+pub mod local_socket;
+#[cfg(target_os = "macos")]
+pub mod mac_system;
 pub mod brand;
 pub mod config;
 pub mod model;
@@ -42,3 +47,6 @@ pub use v5::{
     VaultAppTarget, VaultRuntimeState, VaultRuntimeStatus, WfpBlockedEvent, WfpStatus,
     WslBridgeStatus, is_valid_vault_id,
 };
+
+/// The public NOVA download page used by the desktop update UI.
+pub const NOVA_GUARD_DOWNLOAD_URL: &str = "https://cdkai.cc/download";
