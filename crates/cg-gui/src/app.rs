@@ -314,6 +314,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<LaunchArgs, 
                     .ok_or_else(|| format!("{arg} 缺少页面名\n{USAGE}"))?;
                 out.initial_nav = match val.to_ascii_lowercase().as_str() {
                     "overview" => NavSection::Overview,
+                    "usage" | "ai-usage" => NavSection::Usage,
                     "vaults" | "vault" => NavSection::Vaults,
                     "cleanroom" | "clean-room" => NavSection::CleanRoom,
                     "targets" => NavSection::Targets,
@@ -1146,6 +1147,9 @@ impl AppController {
             self.console_scroll.set_offset(point(px(0.), px(0.)));
             self.selected_log_id = None;
             self.invalidate_console_cache();
+        }
+        if section == NavSection::Usage {
+            self.usage_ensure_started(cx);
         }
         if section == NavSection::CleanRoom && self.connected && self.cleanroom_backups.is_empty() {
             self.refresh_cleanroom_backups(cx);
@@ -4449,6 +4453,7 @@ impl ConsoleWindowView {
                 return;
             }
             match c.nav_section {
+                NavSection::Usage => c.usage_refresh(cx),
                 NavSection::Audit => c.refresh_audit_logs(cx),
                 NavSection::CleanRoom => {
                     if !c.is_scope_busy(&ActionScope::CleanRoomScan) {
@@ -4491,28 +4496,28 @@ impl ConsoleWindowView {
         self.jump_nav(NavSection::Overview, cx);
     }
     fn on_nav_2(&mut self, _: &NavTab2, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Vaults, cx);
+        self.jump_nav(NavSection::Usage, cx);
     }
     fn on_nav_3(&mut self, _: &NavTab3, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::CleanRoom, cx);
+        self.jump_nav(NavSection::Vaults, cx);
     }
     fn on_nav_4(&mut self, _: &NavTab4, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Targets, cx);
+        self.jump_nav(NavSection::CleanRoom, cx);
     }
     fn on_nav_5(&mut self, _: &NavTab5, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Breaker, cx);
+        self.jump_nav(NavSection::Targets, cx);
     }
     fn on_nav_6(&mut self, _: &NavTab6, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Environment, cx);
+        self.jump_nav(NavSection::Breaker, cx);
     }
     fn on_nav_7(&mut self, _: &NavTab7, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Audit, cx);
+        self.jump_nav(NavSection::Environment, cx);
     }
     fn on_nav_8(&mut self, _: &NavTab8, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Updates, cx);
+        self.jump_nav(NavSection::Audit, cx);
     }
     fn on_nav_9(&mut self, _: &NavTab9, _: &mut Window, cx: &mut Context<Self>) {
-        self.jump_nav(NavSection::Notify, cx);
+        self.jump_nav(NavSection::Updates, cx);
     }
 }
 
@@ -4698,6 +4703,7 @@ impl Render for ConsoleWindowView {
             NavSection::Overview => {
                 views::overview::render_overview(ctrl_entity.clone(), &proj, page_choreo, p, cx)
             }
+            NavSection::Usage => crate::usage_ui::render_usage_page(ctrl_entity.clone(), p, cx),
             NavSection::Vaults => {
                 views::vaults::render_vaults_page(ctrl_entity.clone(), page_choreo, p, cx)
             }
@@ -6121,10 +6127,11 @@ fn render_ceramic_dock(
         None
     };
 
-    // Streamlined 7-item daily-driver protection Dock (low-frequency `更新` & `通知` live in the top utility bar,
+    // Streamlined 8-item daily-driver protection Dock (low-frequency `更新` & `通知` live in the top utility bar,
     // while `Ctrl+1..9` and all `NavSection` deep-links remain 100% preserved).
-    let items: [(NavSection, &'static str, &'static str, Option<u32>); 7] = [
+    let items: [(NavSection, &'static str, &'static str, Option<u32>); 8] = [
         (NavSection::Overview, "总览", "icons/ui/home.svg", None),
+        (NavSection::Usage, "AI 用量", "icons/ui/eye.svg", None),
         (NavSection::Vaults, "账号仓", "icons/ui/lock.svg", vault_dot),
         (
             NavSection::CleanRoom,
@@ -6259,7 +6266,7 @@ fn render_ceramic_dock(
         .children(dock_btns);
 
     let mut inner_track = div().relative().flex().items_center();
-    if active_nav_idx < 7
+    if active_nav_idx < 8
         && let Some((pill_x, pill_w)) = pill_geom
     {
         inner_track = inner_track.child(liquid_glass_pill(pill_x, pill_w, 10.5, p));

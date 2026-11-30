@@ -20,6 +20,7 @@ use crate::theme::{BadgeTone, HeroTone};
 pub enum NavSection {
     #[default]
     Overview,
+    Usage,
     Vaults,
     CleanRoom,
     Targets,
@@ -31,8 +32,9 @@ pub enum NavSection {
 }
 
 impl NavSection {
-    pub const ALL: [NavSection; 9] = [
+    pub const ALL: [NavSection; 10] = [
         NavSection::Overview,
+        NavSection::Usage,
         NavSection::Vaults,
         NavSection::CleanRoom,
         NavSection::Targets,
@@ -46,6 +48,7 @@ impl NavSection {
     pub fn label(self) -> &'static str {
         match self {
             Self::Overview => "守护总览磁贴",
+            Self::Usage => "AI 用量",
             Self::Vaults => "多账号仓",
             Self::CleanRoom => "防连坐净室",
             Self::Targets => "目标与白名单",
@@ -60,6 +63,7 @@ impl NavSection {
     pub fn short_tag(self) -> &'static str {
         match self {
             Self::Overview => "总览",
+            Self::Usage => "AI 用量",
             Self::Vaults => "多账号仓",
             Self::CleanRoom => "防连坐",
             Self::Targets => "白名单",

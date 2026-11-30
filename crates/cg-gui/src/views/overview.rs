@@ -2170,8 +2170,8 @@ pub fn render_overview(
         None
     };
 
-    // Claude + Codex usage cards, identical on macOS and Windows.
-    let usage_card = (!is_demo).then(|| crate::usage_ui::render_usage_section(ctrl.clone(), p, cx));
+    // Compact 1-row AI usage summary strip; full CodexBar-style view lives in the dedicated "AI 用量" tab.
+    let usage_strip = crate::usage_ui::render_overview_usage_strip(ctrl.clone(), p, cx);
 
     div()
         .flex()
@@ -2203,7 +2203,7 @@ pub fn render_overview(
                 .child(egress_slot)
                 .child(shield_slot),
         )
-        .when_some(usage_card, |col, card| col.child(card))
+        .child(usage_strip)
 }
 
 #[cfg(all(target_os = "macos", feature = "local-codex-usage"))]

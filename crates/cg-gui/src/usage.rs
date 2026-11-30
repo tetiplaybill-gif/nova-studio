@@ -775,7 +775,15 @@ fn claude_code_keychain_item_exists(service: &str) -> bool {
 }
 
 pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials, String> {
-    load_claude_credentials_in(&claude_dirs(), "Claude Code-credentials", allow_keychain)
+    let dirs = claude_dirs();
+    let mut services = vec!["Claude Code-credentials".to_string()];
+    for dir in &dirs {
+        let svc = claude_keychain_service(dir);
+        if !services.contains(&svc) {
+            services.push(svc);
+        }
+    }
+    load_claude_credentials_in_services(&dirs, &services, allow_keychain)
 }
 
 /// Matches the per-CLAUDE_CONFIG_DIR service used by Claude Code. The exact absolute
@@ -791,6 +799,14 @@ fn load_claude_credentials_in(
     service: &str,
     allow_keychain: bool,
 ) -> Result<ClaudeCredentials, String> {
+    load_claude_credentials_in_services(dirs, &[service.to_string()], allow_keychain)
+}
+
+fn load_claude_credentials_in_services(
+    dirs: &[PathBuf],
+    services: &[String],
+    allow_keychain: bool,
+) -> Result<ClaudeCredentials, String> {
     for dir in dirs {
         if let Ok(text) = std::fs::read_to_string(dir.join(".credentials.json"))
             && let Some(c) = parse_claude_credentials(&text)
@@ -799,23 +815,45 @@ fn load_claude_credentials_in(
         }
     }
     #[cfg(target_os = "macos")]
-    if claude_code_keychain_item_exists(service) {
-        if !allow_keychain {
-            return Err("KEYCHAIN_CONSENT".into());
-        }
-        let out = Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", service, "-w"])
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| format!("无法读取钥匙串：{e}"))?;
-        if out.status.success()
-            && let Some(c) = parse_claude_credentials(&String::from_utf8_lossy(&out.stdout))
-        {
-            return Ok(c);
+    for service in services {
+        if claude_code_keychain_item_exists(service) {
+            if !allow_keychain {
+                return Err("KEYCHAIN_CONSENT".into());
+            }
+            let out = Command::new("/usr/bin/security")
+                .args(["find-generic-password", "-s", service, "-w"])
+                .stderr(Stdio::null())
+                .output()
+                .map_err(|e| format!("无法读取钥匙串：{e}"))?;
+            if out.status.success()
+                && let Some(c) = parse_claude_credentials(&String::from_utf8_lossy(&out.stdout))
+            {
+                return Ok(c);
+            }
         }
     }
-    let _ = (service, allow_keychain);
+    let _ = (services, allow_keychain);
     Err(NO_CLAUDE_CODE.into())
+}
+
+/// Checks whether `~/.claude/settings.json` points Claude Code at a custom third-party
+/// `ANTHROPIC_BASE_URL` (which uses an API relay token rather than Claude.ai OAuth).
+pub fn claude_has_custom_base_url() -> bool {
+    for dir in claude_dirs() {
+        let Ok(text) = std::fs::read_to_string(dir.join("settings.json")) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if let Some(url) = v.pointer("/env/ANTHROPIC_BASE_URL").and_then(Value::as_str) {
+            let trimmed = url.trim();
+            if !trimmed.is_empty() && !trimmed.contains("api.anthropic.com") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Where Claude usage comes from, in CodexBar's order: Claude Code's login, then the
@@ -1047,9 +1085,17 @@ pub(crate) fn claude_web_error(status: u16, body: &str) -> String {
     let html = body.trim_start().starts_with('<');
     match status {
         401 | 403 if !html => "Claude 桌面端登录已失效，请打开 Claude 桌面端重新登录".into(),
-        403 | 503 if html => format!(
-            "Claude 网页用量接口触发安全验证（HTTP {status}），自动读取暂不可用。可打开官方用量页查看；也可登录 Claude Code 后刷新。"
-        ),
+        403 | 503 if html => {
+            let mut msg = format!(
+                "Claude 网页用量接口触发安全验证（HTTP {status}），自动读取暂不可用。可打开官方用量页查看，或使用官方 Claude Code OAuth 登录后刷新。"
+            );
+            if claude_has_custom_base_url() {
+                msg.push_str(
+                    "（当前本机 Claude Code 配置了自定义中转地址，未包含官方 OAuth 订阅凭据）",
+                );
+            }
+            msg
+        }
         429 => "请求过于频繁，稍后自动重试".into(),
         _ => format!("Claude 用量暂不可用（HTTP {status}）"),
     }
@@ -1063,6 +1109,9 @@ pub(crate) fn fetch_claude_desktop_with_key(
     let headers = vec![
         ("Cookie", format!("sessionKey={key}")),
         ("Accept", "application/json".into()),
+        ("Content-Type", "application/json".into()),
+        ("Origin", "https://claude.ai".into()),
+        ("Referer", "https://claude.ai/settings/usage".into()),
         (
             "User-Agent",
             format!("NOVA Guard/{}", env!("CARGO_PKG_VERSION")),

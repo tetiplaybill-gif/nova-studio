@@ -1,8 +1,10 @@
-//! Overview "AI 用量" cards (Claude + Codex), same layout and behaviour on macOS and Windows.
-//! Data and formatting live in `usage.rs`.
+//! Dedicated CodexBar-style "AI 用量" view + compact Overview summary strip, same layout and
+//! behaviour on macOS and Windows. Data and formatting live in `usage.rs`.
 use crate::app::{AppController, ConsoleWindowView};
+use crate::assets::{brand_icon, ui_icon};
+use crate::state::NavSection;
 use crate::theme::{BadgeTone, ThemePalette};
-use crate::usage::{self, CostTotals, Provider, Snapshot};
+use crate::usage::{self, CostTotals, ExtraUsage, Provider, Snapshot, Window};
 use crate::widgets::controls::{
     ButtonKind, action_button, bento_card, spinning_ui_icon, status_pill,
 };
@@ -10,6 +12,14 @@ use cg_protocol::{AccessLevel, GuardSnapshot, Lifecycle, ProtectionState};
 use gpui::{Context, Div, Entity, FontWeight, MouseButton, div, prelude::*, px, relative, rgb};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UsageTab {
+    #[default]
+    Claude,
+    Codex,
+    Antigravity,
+}
 
 /// CodexBar's fixed 5-minute cadence.
 const REFRESH_SECS: u64 = 300;
@@ -92,6 +102,11 @@ pub struct UsageCards {
     pub antigravity_loading: bool,
     pub antigravity_error: Option<String>,
     pub show_used: bool,
+    pub selected_tab: UsageTab,
+    /// `None` = system Codex login; `Some(id)` = a signed-in 账号仓.
+    pub selected_codex_id: Option<String>,
+    /// Index into `antigravity` cards for the CodexBar-style single-panel view.
+    pub selected_ag_id: Option<String>,
     pub claude_account: Option<ClaudeAccount>,
     pub claude_switching: bool,
     claude_keychain_ok: bool,
@@ -122,6 +137,9 @@ impl UsageCards {
             antigravity_loading: false,
             antigravity_error: None,
             show_used: prefs.show_used,
+            selected_tab: UsageTab::Claude,
+            selected_codex_id: None,
+            selected_ag_id: None,
             claude_account: prefs.claude_account,
             claude_switching: false,
             claude_keychain_ok: prefs.claude_keychain_ok,
@@ -277,7 +295,11 @@ impl AppController {
     /// Start periodic refresh once unlocked, and re-refresh when the first snapshot arrives,
     /// the vault list changes, or the guard route becomes ready.
     pub fn usage_ensure_started(&mut self, cx: &mut Context<Self>) {
-        if self.client.is_demo() || !self.account.phase.unlocks_console() {
+        if self.client.is_demo() {
+            self.usage_seed_demo_if_needed();
+            return;
+        }
+        if !self.account.phase.unlocks_console() {
             return;
         }
         let cur_vaults = self.snapshot.as_deref().map(VaultSignature::from_snapshot);
@@ -293,6 +315,142 @@ impl AppController {
         self.usage.last_vaults = cur_vaults;
         self.usage.route_ready = cur_route_ready;
         self.usage_refresh(cx);
+    }
+
+    pub fn usage_select_tab(&mut self, tab: UsageTab, cx: &mut Context<Self>) {
+        self.usage.selected_tab = tab;
+        cx.notify();
+    }
+
+    pub fn usage_select_codex(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.usage.selected_codex_id = id;
+        cx.notify();
+    }
+
+    pub fn usage_select_ag(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.usage.selected_ag_id = id;
+        cx.notify();
+    }
+
+    fn usage_seed_demo_if_needed(&mut self) {
+        if self.usage.started {
+            return;
+        }
+        self.usage.started = true;
+        let now = usage::now();
+        self.usage.claude = CardState {
+            snap: Some(Snapshot {
+                via_desktop: false,
+                email: Some("demo@example.com".into()),
+                plan: Some("Max".into()),
+                windows: vec![
+                    Window {
+                        title: "会话".into(),
+                        used: 12.0,
+                        resets_at: Some(now + 3 * 3600 + 53 * 60),
+                        window_mins: Some(300),
+                        session: true,
+                    },
+                    Window {
+                        title: "每周".into(),
+                        used: 18.0,
+                        resets_at: Some(now + 3 * 86400 + 20 * 3600),
+                        window_mins: Some(10080),
+                        session: false,
+                    },
+                    Window {
+                        title: "Sonnet".into(),
+                        used: 6.0,
+                        resets_at: Some(now + 3 * 86400 + 20 * 3600),
+                        window_mins: Some(10080),
+                        session: false,
+                    },
+                ],
+                credits: None,
+                credits_unlimited: false,
+                extra: Some(ExtraUsage {
+                    used: 0.0,
+                    limit: 2000.0,
+                    currency: "USD".into(),
+                }),
+                fetched_at: now,
+            }),
+            cost: Some(CostTotals {
+                today_usd: 1.42,
+                today_tokens: 480_000,
+                month_usd: 86.50,
+                month_tokens: 42_500_000,
+                has_logs: true,
+            }),
+            ..CardState::default()
+        };
+        self.usage.codex = CardState {
+            snap: Some(Snapshot {
+                via_desktop: false,
+                email: Some("demo@example.com".into()),
+                plan: Some("Pro".into()),
+                windows: vec![
+                    Window {
+                        title: "会话".into(),
+                        used: 24.0,
+                        resets_at: Some(now + 4 * 3600 + 12 * 60),
+                        window_mins: Some(300),
+                        session: true,
+                    },
+                    Window {
+                        title: "每周".into(),
+                        used: 41.0,
+                        resets_at: Some(now + 2 * 86400 + 13 * 3600),
+                        window_mins: Some(10080),
+                        session: false,
+                    },
+                ],
+                credits: None,
+                credits_unlimited: false,
+                extra: None,
+                fetched_at: now,
+            }),
+            cost: Some(CostTotals {
+                today_usd: 0.38,
+                today_tokens: 1_900_000,
+                month_usd: 64.20,
+                month_tokens: 185_000_000,
+                has_logs: true,
+            }),
+            ..CardState::default()
+        };
+        self.usage.antigravity = vec![AntigravityCard {
+            id: None,
+            name: "本机".into(),
+            state: CardState {
+                snap: Some(Snapshot {
+                    via_desktop: false,
+                    email: Some("demo@example.com".into()),
+                    plan: Some("Google AI Pro".into()),
+                    windows: vec![
+                        Window {
+                            title: "Gemini 3 Pro".into(),
+                            used: 10.0,
+                            resets_at: Some(now + 6 * 86400 + 19 * 3600),
+                            window_mins: Some(10080),
+                            session: false,
+                        },
+                        Window {
+                            title: "Gemini 3 Flash".into(),
+                            used: 4.0,
+                            resets_at: Some(now + 6 * 86400 + 19 * 3600),
+                            window_mins: Some(10080),
+                            session: false,
+                        },
+                    ],
+                    credits: None,
+                    credits_unlimited: false,
+                    extra: None,
+                    fetched_at: now,
+                }),
+                ..CardState::default()
+            },
+        }];
     }
 
     pub fn usage_refresh(&mut self, cx: &mut Context<Self>) {
@@ -862,7 +1020,9 @@ fn render_card(
                         .child(
                             div()
                                 .flex()
-                                .items_center()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .items_start()
                                 .gap(px(6.))
                                 .when(state.loading, |d| {
                                     d.child(spinning_ui_icon(
@@ -875,7 +1035,10 @@ fn render_card(
                                 })
                                 .child(
                                     div()
+                                        .flex_1()
+                                        .min_w(px(0.))
                                         .text_size(px(11.5))
+                                        .line_height(px(16.5))
                                         .text_color(rgb(if tone_err {
                                             p.badge_fail.text
                                         } else {
@@ -1124,363 +1287,723 @@ fn default_footer(
     )
 }
 
-/// The full "AI 用量" section for Overview.
-pub fn render_usage_section(
+fn primary_fill_pct(state: &CardState, show_used: bool) -> Option<f64> {
+    let w = state.snap.as_ref()?.windows.first()?;
+    Some(usage::fill_percent(w.used, show_used))
+}
+
+fn short_metric_badge(state: &CardState, show_used: bool) -> String {
+    if state.loading && state.snap.is_none() {
+        return "读取中…".into();
+    }
+    if let Some(w) = state.snap.as_ref().and_then(|s| s.windows.first()) {
+        return usage::percent_label(w.used, show_used);
+    }
+    if state.error.is_some() {
+        return "需查看".into();
+    }
+    "未读取".into()
+}
+
+/// Compact 1-row AI usage summary strip shown at the bottom of Overview.
+/// Clicking any provider pill jumps straight to the dedicated CodexBar-style "AI 用量" page.
+pub fn render_overview_usage_strip(
     ctrl: Entity<AppController>,
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
 ) -> Div {
-    let (ag_cards, ag_closed, ag_error, ag_loading) = {
+    let (claude, codex, ag_first, show_used) = {
         let r = ctrl.read(cx);
         (
-            r.usage.antigravity.clone(),
-            r.usage.antigravity_closed.clone(),
-            r.usage.antigravity_error.clone(),
-            r.usage.antigravity_loading,
+            r.usage.claude.clone(),
+            r.usage.codex.clone(),
+            r.usage.antigravity.first().map(|a| a.state.clone()),
+            r.usage.show_used,
         )
     };
-    let (claude, codex, accounts, unsigned, default_id, show_used, busy) = {
+    let is_dark = p.is_dark;
+    let ag_state = ag_first.unwrap_or_default();
+    let pills = [
+        (
+            UsageTab::Claude,
+            "claude",
+            "Claude",
+            Provider::Claude.accent(),
+            &claude,
+        ),
+        (
+            UsageTab::Codex,
+            "codex",
+            "Codex",
+            Provider::Codex.accent(),
+            &codex,
+        ),
+        (
+            UsageTab::Antigravity,
+            "antigravity",
+            "Antigravity",
+            Provider::Antigravity.accent(),
+            &ag_state,
+        ),
+    ]
+    .into_iter()
+    .map(|(tab, icon_key, label, accent, st)| {
+        let ctl = ctrl.clone();
+        let badge = short_metric_badge(st, show_used);
+        let fill = primary_fill_pct(st, show_used).unwrap_or(0.0);
+        div()
+            .id(gpui::ElementId::Name(format!("ov-usage-{icon_key}").into()))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(10.))
+            .bg(rgb(p.inset_bg))
+            .border_1()
+            .border_color(rgb(p.inset_border))
+            .cursor_pointer()
+            .hover(|s| s.border_color(rgb(p.primary_btn_bg)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| {
+                    ctl.update(cx, |c, cx| {
+                        c.usage_select_tab(tab, cx);
+                        c.set_nav(NavSection::Usage, cx);
+                    });
+                }),
+            )
+            .child(brand_icon(icon_key, 18.0, 5.0, is_dark))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.text_primary))
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(p.text_secondary))
+                                    .child(badge),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(76.))
+                            .h(px(3.))
+                            .rounded(px(2.))
+                            .bg(rgb(p.card_border))
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative((fill / 100.0) as f32))
+                                    .rounded(px(2.))
+                                    .bg(rgb(accent)),
+                            ),
+                    ),
+            )
+    });
+
+    let ctrl_open = ctrl.clone();
+    bento_card(p)
+        .p(px(12.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text_primary))
+                        .pr(px(4.))
+                        .child("AI 用量"),
+                )
+                .children(pills),
+        )
+        .child(
+            action_button("ov-open-usage", "查看详情 →", ButtonKind::Ghost, true, p).on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| {
+                    ctrl_open.update(cx, |c, cx| c.set_nav(NavSection::Usage, cx));
+                }),
+            ),
+        )
+}
+
+/// Dedicated CodexBar-style "AI 用量" page: top provider tab bar with brand icons + mini live
+/// usage bars, optional account switcher pills, and one focused detail panel below.
+pub fn render_usage_page(
+    ctrl: Entity<AppController>,
+    p: &'static ThemePalette,
+    cx: &mut Context<ConsoleWindowView>,
+) -> Div {
+    let (
+        selected_tab,
+        selected_codex_id,
+        selected_ag_id,
+        claude,
+        codex,
+        accounts,
+        unsigned,
+        ag_cards,
+        ag_closed,
+        ag_error,
+        ag_loading,
+        default_id,
+        show_used,
+        busy,
+        selected_claude,
+    ) = {
         let r = ctrl.read(cx);
         let default_id = r.snapshot.as_deref().and_then(|s| {
             cg_protocol::accounts::default_codex_vault(&s.config).map(|v| v.id.clone())
         });
         (
+            r.usage.selected_tab,
+            r.usage.selected_codex_id.clone(),
+            r.usage.selected_ag_id.clone(),
             r.usage.claude.clone(),
             r.usage.codex.clone(),
             r.usage.accounts.clone(),
             r.usage.unsigned.clone(),
+            r.usage.antigravity.clone(),
+            r.usage.antigravity_closed.clone(),
+            r.usage.antigravity_error.clone(),
+            r.usage.antigravity_loading,
             default_id,
             r.usage.show_used,
             r.usage.claude.loading
                 || r.usage.codex.loading
                 || r.usage.antigravity_loading
                 || r.usage.accounts.iter().any(|a| a.state.loading),
+            r.usage.claude_account.clone(),
         )
     };
-    let multi = !accounts.is_empty() || !unsigned.is_empty();
-    let ctrl_refresh = ctrl.clone();
-    let ctrl_toggle = ctrl.clone();
-    let selected_claude = ctrl.read(cx).usage.claude_account.clone();
-    let selected_claude_title = selected_claude.as_ref().map(|selected| {
-        let name = ctrl
-            .read(cx)
-            .snapshot
-            .as_deref()
-            .and_then(|s| s.config.vaults.iter().find(|v| v.id == selected.vault_id))
-            .map(|v| v.name.clone())
-            .unwrap_or_else(|| "账号仓已移除".into());
-        format!(
-            "Claude · {name} · {}",
-            if selected.app.is_cli() {
-                "Code"
+    let is_dark = p.is_dark;
+
+    // Resolve active Codex & Antigravity cards for mini-bars and main panel.
+    let active_codex_account = selected_codex_id
+        .as_deref()
+        .and_then(|id| accounts.iter().find(|a| a.id == id));
+    let active_codex_state = active_codex_account.map(|a| &a.state).unwrap_or(&codex);
+    let active_ag_card = selected_ag_id
+        .as_deref()
+        .and_then(|id| ag_cards.iter().find(|a| a.id.as_deref() == Some(id)))
+        .or_else(|| ag_cards.first());
+    let empty_ag = CardState::default();
+    let active_ag_state = active_ag_card.map(|a| &a.state).unwrap_or(&empty_ag);
+
+    // CodexBar-style top provider switcher bar (icon + name + mini usage bar).
+    let tab_specs = [
+        (
+            UsageTab::Claude,
+            "claude",
+            "Claude",
+            Provider::Claude.accent(),
+            &claude,
+        ),
+        (
+            UsageTab::Codex,
+            "codex",
+            "Codex",
+            Provider::Codex.accent(),
+            active_codex_state,
+        ),
+        (
+            UsageTab::Antigravity,
+            "antigravity",
+            "Antigravity",
+            Provider::Antigravity.accent(),
+            active_ag_state,
+        ),
+    ];
+
+    let provider_tabs = tab_specs
+        .into_iter()
+        .map(|(tab, icon_key, label, accent, st)| {
+            let active = selected_tab == tab;
+            let ctl = ctrl.clone();
+            let fill = primary_fill_pct(st, show_used).unwrap_or(0.0);
+            let tile_bg = if active { p.primary_btn_bg } else { p.inset_bg };
+            let tile_border = if active {
+                p.primary_btn_bg
             } else {
-                "桌面"
-            }
-        )
-    });
-    let claude_footer = selected_claude.map(|_| {
-        let ctl = ctrl.clone();
-        div().child(
-            action_button(
-                "claude-default-usage",
-                "查看本机默认登录额度",
-                ButtonKind::Ghost,
-                !ctrl.read(cx).usage.claude_switching,
-                p,
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |_, _, _, cx| {
-                    ctl.update(cx, |c, cx| {
-                        if !c.usage.claude_switching {
-                            c.select_claude_account(None, cx);
-                        }
-                    });
-                }),
-            ),
-        )
-    });
-    let claude_card = render_card(
-        Provider::Claude,
-        if let Some(title) = selected_claude_title {
-            title
-        } else if claude.snap.as_ref().is_some_and(|s| s.via_desktop) {
-            "Claude · 桌面端".into()
-        } else if claude.snap.is_some() {
-            "Claude · Code 登录".into()
-        } else {
-            Provider::Claude.name().into()
-        },
-        "claude",
-        &claude,
-        show_used,
-        claude_footer,
-        &ctrl,
-        p,
-        cx,
-    );
-    let system_footer =
-        multi.then(|| default_footer(None, default_id.is_none(), "system", &ctrl, p, cx));
-    let codex_card = render_card(
-        Provider::Codex,
-        if multi {
-            "Codex · 本机登录".into()
-        } else {
-            Provider::Codex.name().into()
-        },
-        "codex",
-        &codex,
-        show_used,
-        system_footer,
-        &ctrl,
-        p,
-        cx,
-    );
-    let mut account_cards: Vec<Div> = Vec::new();
-    for a in &accounts {
-        let key = format!("vault-{}", a.id);
-        let footer = default_footer(
-            Some(a.id.clone()),
-            default_id.as_deref() == Some(a.id.as_str()),
-            &key,
-            &ctrl,
-            p,
-            cx,
-        );
-        account_cards.push(render_card(
-            Provider::Codex,
-            format!("Codex · {}", a.name),
-            &key,
-            &a.state,
-            show_used,
-            Some(footer),
-            &ctrl,
-            p,
-            cx,
-        ));
-    }
-    let rows = pair_rows(account_cards);
-    let sign_in_row = (!unsigned.is_empty()).then(|| {
-        let mut row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .child(muted("这些账号仓还没有登录 Codex：", p));
-        for (id, name) in unsigned {
-            let ctrl = ctrl.clone();
+                p.inset_border
+            };
+            let text_col = if active {
+                p.primary_btn_text
+            } else {
+                p.text_primary
+            };
+            let bar_track = if active { 0x4E73E8 } else { p.card_border };
+            let bar_fill = if active { p.primary_btn_text } else { accent };
+            div()
+                .id(gpui::ElementId::Name(
+                    format!("usage-tab-{icon_key}").into(),
+                ))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .flex_1()
+                .min_w(px(100.))
+                .py(px(10.))
+                .px(px(12.))
+                .gap(px(5.))
+                .rounded(px(12.))
+                .bg(rgb(tile_bg))
+                .border_1()
+                .border_color(rgb(tile_border))
+                .cursor_pointer()
+                .when(!active, |d| {
+                    d.hover(|s| s.border_color(rgb(p.primary_btn_bg)))
+                })
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        ctl.update(cx, |c, cx| c.usage_select_tab(tab, cx));
+                    }),
+                )
+                .child(brand_icon(icon_key, 24.0, 6.0, is_dark || active))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(if active {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(rgb(text_col))
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .w(px(48.))
+                        .h(px(3.))
+                        .rounded(px(2.))
+                        .bg(rgb(bar_track))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative((fill / 100.0) as f32))
+                                .rounded(px(2.))
+                                .bg(rgb(bar_fill)),
+                        ),
+                )
+        })
+        .collect::<Vec<_>>();
+
+    // Optional account sub-switcher strip for the active provider.
+    let account_strip: Option<Div> = match selected_tab {
+        UsageTab::Codex if !accounts.is_empty() || !unsigned.is_empty() => {
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
+            let sys_active = active_codex_account.is_none();
+            let ctl_sys = ctrl.clone();
             row = row.child(
                 action_button(
-                    gpui::ElementId::Name(format!("usage-signin-{id}").into()),
-                    format!("{name} · 登录 Codex"),
-                    ButtonKind::Ghost,
+                    "usage-codex-sys",
+                    "本机登录",
+                    if sys_active {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Ghost
+                    },
                     true,
                     p,
                 )
                 .on_mouse_up(
                     MouseButton::Left,
                     cx.listener(move |_, _, _, cx| {
-                        let id = id.clone();
-                        ctrl.update(cx, |c, cx| c.usage_sign_in_codex(id, cx));
+                        ctl_sys.update(cx, |c, cx| c.usage_select_codex(None, cx));
                     }),
                 ),
             );
+            for a in &accounts {
+                let is_cur = active_codex_account.is_some_and(|c| c.id == a.id);
+                let ctl = ctrl.clone();
+                let id = a.id.clone();
+                row = row.child(
+                    action_button(
+                        gpui::ElementId::Name(format!("usage-codex-v-{}", a.id).into()),
+                        a.name.clone(),
+                        if is_cur {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        true,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id = id.clone();
+                            ctl.update(cx, |c, cx| c.usage_select_codex(Some(id), cx));
+                        }),
+                    ),
+                );
+            }
+            for (id, name) in &unsigned {
+                let ctl = ctrl.clone();
+                let id = id.clone();
+                row = row.child(
+                    action_button(
+                        gpui::ElementId::Name(format!("usage-signin-{id}").into()),
+                        format!("+ {name} · 登录"),
+                        ButtonKind::Ghost,
+                        true,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id = id.clone();
+                            ctl.update(cx, |c, cx| c.usage_sign_in_codex(id, cx));
+                        }),
+                    ),
+                );
+            }
+            Some(row)
         }
-        row
-    });
-    let ag_section = render_antigravity(
-        &ag_cards, &ag_closed, ag_error, ag_loading, show_used, &ctrl, p, cx,
-    );
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .w_full()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(p.text_primary))
-                                .child("AI 用量"),
-                        )
-                        .child(muted("每 5 分钟刷新 · 经已核验的代理读取", p)),
+        UsageTab::Antigravity if ag_cards.len() > 1 || !ag_closed.is_empty() => {
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
+            for a in &ag_cards {
+                let is_cur = active_ag_card.is_some_and(|c| c.id == a.id);
+                let ctl = ctrl.clone();
+                let id = a.id.clone();
+                let btn_id = match &a.id {
+                    Some(v) => format!("usage-ag-tab-{v}"),
+                    None => "usage-ag-tab-sys".into(),
+                };
+                row = row.child(
+                    action_button(
+                        gpui::ElementId::Name(btn_id.into()),
+                        a.name.clone(),
+                        if is_cur {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        true,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id = id.clone();
+                            ctl.update(cx, |c, cx| c.usage_select_ag(id, cx));
+                        }),
+                    ),
+                );
+            }
+            for (id, name) in &ag_closed {
+                let ctl = ctrl.clone();
+                let id = id.clone();
+                row = row.child(
+                    action_button(
+                        gpui::ElementId::Name(format!("usage-ag-open-{id}").into()),
+                        format!("{name} · 打开"),
+                        ButtonKind::Ghost,
+                        true,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id = id.clone();
+                            ctl.update(cx, |c, cx| c.usage_open_antigravity(id, cx));
+                        }),
+                    ),
+                );
+            }
+            Some(row)
+        }
+        _ => None,
+    };
+
+    // Main focused CodexBar detail panel for the active provider.
+    let detail_card = match selected_tab {
+        UsageTab::Claude => {
+            let selected_claude_title = selected_claude.as_ref().map(|selected| {
+                let name = ctrl
+                    .read(cx)
+                    .snapshot
+                    .as_deref()
+                    .and_then(|s| s.config.vaults.iter().find(|v| v.id == selected.vault_id))
+                    .map(|v| v.name.clone())
+                    .unwrap_or_else(|| "账号仓已移除".into());
+                format!(
+                    "Claude · {name} · {}",
+                    if selected.app.is_cli() {
+                        "Code"
+                    } else {
+                        "桌面"
+                    }
                 )
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            action_button(
-                                "usage-toggle",
-                                if show_used {
-                                    "显示剩余"
-                                } else {
-                                    "显示已使用"
-                                },
-                                ButtonKind::Ghost,
-                                true,
-                                p,
-                            )
-                            .on_mouse_up(
-                                MouseButton::Left,
-                                cx.listener(move |_, _, _, cx| {
-                                    ctrl_toggle.update(cx, |c, cx| c.usage_toggle_used(cx));
-                                }),
-                            ),
-                        )
-                        .child(
-                            action_button(
-                                "usage-refresh",
-                                if busy { "正在刷新" } else { "刷新" },
-                                ButtonKind::Secondary,
-                                !busy,
-                                p,
-                            )
-                            .on_mouse_up(
-                                MouseButton::Left,
-                                cx.listener(move |_, _, _, cx| {
-                                    ctrl_refresh.update(cx, |c, cx| c.usage_refresh(cx));
-                                }),
-                            ),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(11.))
-                .w_full()
-                .child(claude_card)
-                .child(codex_card),
-        )
-        .children(rows)
-        .children(sign_in_row)
-        .child(ag_section)
-}
-
-/// Two cards per row; an odd last card keeps half width.
-fn pair_rows(cards: Vec<Div>) -> Vec<Div> {
-    let mut rows = Vec::new();
-    let mut it = cards.into_iter();
-    while let Some(first) = it.next() {
-        let second = it.next().unwrap_or_else(|| div().flex_1().min_w(px(0.)));
-        rows.push(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(11.))
-                .w_full()
-                .child(first)
-                .child(second),
-        );
-    }
-    rows
-}
-
-/// "Antigravity（含 Gemini）": one card per open Antigravity, plus open buttons for 账号仓
-/// whose Antigravity is closed.
-#[allow(clippy::too_many_arguments)]
-fn render_antigravity(
-    cards: &[AntigravityCard],
-    closed: &[(String, String)],
-    error: Option<String>,
-    loading: bool,
-    show_used: bool,
-    ctrl: &Entity<AppController>,
-    p: &'static ThemePalette,
-    cx: &mut Context<ConsoleWindowView>,
-) -> Div {
-    let rendered: Vec<Div> = cards
-        .iter()
-        .map(|a| {
-            let key = match &a.id {
-                Some(id) => format!("ag-{id}"),
-                None => "ag-system".into(),
-            };
+            });
+            let claude_footer = selected_claude.map(|_| {
+                let ctl = ctrl.clone();
+                div().child(
+                    action_button(
+                        "claude-default-usage",
+                        "查看本机默认登录额度",
+                        ButtonKind::Ghost,
+                        !ctrl.read(cx).usage.claude_switching,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            ctl.update(cx, |c, cx| {
+                                if !c.usage.claude_switching {
+                                    c.select_claude_account(None, cx);
+                                }
+                            });
+                        }),
+                    ),
+                )
+            });
             render_card(
-                Provider::Antigravity,
-                format!("Antigravity · {}", a.name),
-                &key,
-                &a.state,
+                Provider::Claude,
+                if let Some(title) = selected_claude_title {
+                    title
+                } else if claude.snap.as_ref().is_some_and(|s| s.via_desktop) {
+                    "Claude · 桌面端".into()
+                } else if claude.snap.is_some() {
+                    "Claude · Code 登录".into()
+                } else {
+                    Provider::Claude.name().into()
+                },
+                "claude",
+                &claude,
                 show_used,
-                None,
-                ctrl,
+                claude_footer,
+                &ctrl,
                 p,
                 cx,
             )
-        })
-        .collect();
-    let note = if let Some(e) = error {
-        e
-    } else if cards.is_empty() && loading {
-        "正在查找已打开的 Antigravity…".into()
-    } else if cards.is_empty() {
-        "打开 Antigravity 后显示额度（含 Gemini）".into()
-    } else {
-        "读取已打开的 Antigravity，不经网络".into()
+        }
+        UsageTab::Codex => {
+            let multi = !accounts.is_empty() || !unsigned.is_empty();
+            if let Some(a) = active_codex_account {
+                let key = format!("vault-{}", a.id);
+                let footer = default_footer(
+                    Some(a.id.clone()),
+                    default_id.as_deref() == Some(a.id.as_str()),
+                    &key,
+                    &ctrl,
+                    p,
+                    cx,
+                );
+                render_card(
+                    Provider::Codex,
+                    format!("Codex · {}", a.name),
+                    &key,
+                    &a.state,
+                    show_used,
+                    Some(footer),
+                    &ctrl,
+                    p,
+                    cx,
+                )
+            } else {
+                let system_footer = multi
+                    .then(|| default_footer(None, default_id.is_none(), "system", &ctrl, p, cx));
+                render_card(
+                    Provider::Codex,
+                    if multi {
+                        "Codex · 本机登录".into()
+                    } else {
+                        Provider::Codex.name().into()
+                    },
+                    "codex",
+                    &codex,
+                    show_used,
+                    system_footer,
+                    &ctrl,
+                    p,
+                    cx,
+                )
+            }
+        }
+        UsageTab::Antigravity => {
+            if let Some(a) = active_ag_card {
+                let key = match &a.id {
+                    Some(id) => format!("ag-{id}"),
+                    None => "ag-system".into(),
+                };
+                render_card(
+                    Provider::Antigravity,
+                    format!("Antigravity · {}", a.name),
+                    &key,
+                    &a.state,
+                    show_used,
+                    Some(muted("本地直读已打开的 Antigravity，不经网络", p)),
+                    &ctrl,
+                    p,
+                    cx,
+                )
+            } else {
+                let note = if let Some(e) = ag_error {
+                    e
+                } else if ag_loading {
+                    "正在查找已打开的 Antigravity…".into()
+                } else {
+                    "打开 Antigravity 后即可在此查看 Gemini 模型额度（本地读取，不经网络）".into()
+                };
+                bento_card(p)
+                    .p(px(18.))
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .text_size(px(14.5))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(p.text_primary))
+                            .child("Antigravity（含 Gemini）"),
+                    )
+                    .child(muted(note, p))
+            }
+        }
     };
-    let mut section = div()
+
+    // CodexBar-style bottom utility action rows.
+    let ctrl_toggle = ctrl.clone();
+    let ctrl_refresh = ctrl.clone();
+    let ctrl_vaults = ctrl.clone();
+    let official_url = match selected_tab {
+        UsageTab::Claude => Some(("打开 Claude 官方用量页", "https://claude.ai/settings/usage")),
+        UsageTab::Codex => Some((
+            "打开 OpenAI 用量页",
+            "https://chatgpt.com/codex/settings/usage",
+        )),
+        UsageTab::Antigravity => None,
+    };
+
+    let mut actions_card = bento_card(p)
+        .p(px(6.))
+        .gap(px(2.))
+        .child(codexbar_action_row(
+            "usage-act-toggle",
+            "icons/ui/eye.svg",
+            if show_used {
+                "切换为显示剩余百分比"
+            } else {
+                "切换为显示已使用百分比"
+            },
+            p,
+            cx.listener(move |_, _, _, cx| {
+                ctrl_toggle.update(cx, |c, cx| c.usage_toggle_used(cx));
+            }),
+        ))
+        .child(codexbar_action_row(
+            "usage-act-refresh",
+            "icons/ui/refresh.svg",
+            if busy {
+                "正在刷新全部额度…"
+            } else {
+                "立即刷新全部额度（每 5 分钟自动更新）"
+            },
+            p,
+            cx.listener(move |_, _, _, cx| {
+                ctrl_refresh.update(cx, |c, cx| c.usage_refresh(cx));
+            }),
+        ));
+
+    if let Some((label, url)) = official_url {
+        actions_card = actions_card.child(codexbar_action_row(
+            "usage-act-dashboard",
+            "icons/ui/ext.svg",
+            label,
+            p,
+            cx.listener(move |_, _, _, cx| {
+                cx.open_url(url);
+            }),
+        ));
+    }
+
+    actions_card = actions_card.child(codexbar_action_row(
+        "usage-act-vaults",
+        "icons/ui/lock.svg",
+        "管理多账号仓与登录切换…",
+        p,
+        cx.listener(move |_, _, _, cx| {
+            ctrl_vaults.update(cx, |c, cx| c.set_nav(NavSection::Vaults, cx));
+        }),
+    ));
+
+    div()
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .items_center()
         .w_full()
+        .py(px(4.))
         .child(
             div()
                 .flex()
-                .items_baseline()
-                .gap(px(8.))
+                .flex_col()
+                .w_full()
+                .max_w(px(560.))
+                .gap(px(10.))
                 .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(p.text_primary))
-                        .child("Antigravity（含 Gemini）"),
+                    bento_card(p)
+                        .p(px(8.))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .children(provider_tabs),
                 )
-                .child(muted(note, p)),
+                .when_some(account_strip, |col, strip| col.child(strip))
+                .child(detail_card)
+                .child(actions_card),
         )
-        .children(pair_rows(rendered));
-    if !closed.is_empty() {
-        let mut row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .child(muted("这些账号仓的 Antigravity 未打开：", p));
-        for (id, name) in closed {
-            let ctrl = ctrl.clone();
-            let id = id.clone();
-            row = row.child(
-                action_button(
-                    gpui::ElementId::Name(format!("usage-ag-open-{id}").into()),
-                    format!("{name} · 打开"),
-                    ButtonKind::Ghost,
-                    true,
-                    p,
-                )
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(move |_, _, _, cx| {
-                        let id = id.clone();
-                        ctrl.update(cx, |c, cx| c.usage_open_antigravity(id, cx));
-                    }),
-                ),
-            );
-        }
-        section = section.child(row);
-    }
-    section
+}
+
+fn codexbar_action_row(
+    id: &'static str,
+    icon_path: &'static str,
+    label: &'static str,
+    p: &'static ThemePalette,
+    on_click: impl Fn(&gpui::MouseUpEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<Div> {
+    let hover_bg = p.sidebar_hover_bg;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .on_mouse_up(MouseButton::Left, on_click)
+        .child(ui_icon(icon_path, 14.0, p.text_secondary))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .text_color(rgb(p.text_primary))
+                .child(label),
+        )
 }
 
 #[cfg(test)]
