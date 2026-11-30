@@ -364,10 +364,7 @@ fn body(text: impl Into<gpui::SharedString>, p: &ThemePalette) -> Div {
 }
 
 fn button(
-    id: &'static str,
-    label: &'static str,
-    kind: ButtonKind,
-    enabled: bool,
+    (id, label, kind, enabled): (&'static str, &'static str, ButtonKind, bool),
     ctrl: &Entity<AppController>,
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
@@ -381,7 +378,7 @@ fn button(
     b.on_mouse_up(
         MouseButton::Left,
         cx.listener(move |_, _, _, cx| {
-            ctrl.update(cx, |c, cx| action(c, cx));
+            ctrl.update(cx, action);
         }),
     )
 }
@@ -471,24 +468,23 @@ pub fn render_account_gate(
                         .gap(px(10.))
                         .pt(px(4.))
                         .child(button(
-                            "acct-login",
-                            if busy {
-                                "正在打开浏览器…"
-                            } else {
-                                "在浏览器中登录"
-                            },
-                            ButtonKind::Primary,
-                            !busy,
+                            (
+                                "acct-login",
+                                if busy {
+                                    "正在打开浏览器…"
+                                } else {
+                                    "在浏览器中登录"
+                                },
+                                ButtonKind::Primary,
+                                !busy,
+                            ),
                             &ctrl,
                             p,
                             cx,
                             AppController::account_sign_in,
                         ))
                         .child(button(
-                            "acct-buy",
-                            "购买住宅 IP",
-                            ButtonKind::Secondary,
-                            true,
+                            ("acct-buy", "购买住宅 IP", ButtonKind::Secondary, true),
                             &ctrl,
                             p,
                             cx,
@@ -507,8 +503,8 @@ pub fn render_account_gate(
                 .child(spinner("acct-pair-spin", "等待网站确认…"))
                 .child(
                     div().flex().flex_wrap().gap(px(10.))
-                        .child(button("acct-reopen", "重新打开授权页面", ButtonKind::Secondary, true, &ctrl, p, cx, AppController::account_reopen_browser))
-                        .child(button("acct-cancel", "取消", ButtonKind::Ghost, true, &ctrl, p, cx, AppController::account_cancel_pairing)),
+                        .child(button(("acct-reopen", "重新打开授权页面", ButtonKind::Secondary, true), &ctrl, p, cx, AppController::account_reopen_browser))
+                        .child(button(("acct-cancel", "取消", ButtonKind::Ghost, true), &ctrl, p, cx, AppController::account_cancel_pairing)),
                 );
         }
         Phase::NeedsPurchase => {
@@ -517,9 +513,9 @@ pub fn render_account_gate(
                 .child(body("你的账户还没有有效的住宅 IP，或已到期。购买或续费后 NOVA Guard 会自动解锁，并把该 IP 加入白名单。", p))
                 .child(
                     div().flex().flex_wrap().gap(px(10.)).pt(px(4.))
-                        .child(button("acct-buy2", "购买住宅 IP", ButtonKind::Primary, true, &ctrl, p, cx, AppController::account_open_purchase))
-                        .child(button("acct-refresh", if busy { "正在刷新…" } else { "我已购买，刷新" }, ButtonKind::Secondary, !busy, &ctrl, p, cx, AppController::account_check))
-                        .child(button("acct-out", "退出登录", ButtonKind::Ghost, true, &ctrl, p, cx, AppController::account_sign_out)),
+                        .child(button(("acct-buy2", "购买住宅 IP", ButtonKind::Primary, true), &ctrl, p, cx, AppController::account_open_purchase))
+                        .child(button(("acct-refresh", if busy { "正在刷新…" } else { "我已购买，刷新" }, ButtonKind::Secondary, !busy), &ctrl, p, cx, AppController::account_check))
+                        .child(button(("acct-out", "退出登录", ButtonKind::Ghost, true), &ctrl, p, cx, AppController::account_sign_out)),
                 );
         }
         Phase::Offline(err) => {
@@ -533,20 +529,19 @@ pub fn render_account_gate(
                         .gap(px(10.))
                         .pt(px(4.))
                         .child(button(
-                            "acct-retry",
-                            if busy { "正在重试…" } else { "重试" },
-                            ButtonKind::Primary,
-                            !busy,
+                            (
+                                "acct-retry",
+                                if busy { "正在重试…" } else { "重试" },
+                                ButtonKind::Primary,
+                                !busy,
+                            ),
                             &ctrl,
                             p,
                             cx,
                             AppController::account_check,
                         ))
                         .child(button(
-                            "acct-out2",
-                            "退出登录",
-                            ButtonKind::Ghost,
-                            true,
+                            ("acct-out2", "退出登录", ButtonKind::Ghost, true),
                             &ctrl,
                             p,
                             cx,
@@ -664,30 +659,26 @@ pub fn render_account_card(
                 .flex_wrap()
                 .gap(px(10.))
                 .child(button(
-                    "acct-card-buy",
-                    "购买或续费住宅 IP",
-                    ButtonKind::Secondary,
-                    true,
+                    (
+                        "acct-card-buy",
+                        "购买或续费住宅 IP",
+                        ButtonKind::Secondary,
+                        true,
+                    ),
                     &ctrl,
                     p,
                     cx,
                     AppController::account_open_purchase,
                 ))
                 .child(button(
-                    "acct-card-refresh",
-                    "刷新",
-                    ButtonKind::Ghost,
-                    true,
+                    ("acct-card-refresh", "刷新", ButtonKind::Ghost, true),
                     &ctrl,
                     p,
                     cx,
                     AppController::account_check,
                 ))
                 .child(button(
-                    "acct-card-out",
-                    "退出登录",
-                    ButtonKind::Ghost,
-                    true,
+                    ("acct-card-out", "退出登录", ButtonKind::Ghost, true),
                     &ctrl,
                     p,
                     cx,

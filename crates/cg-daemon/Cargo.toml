@@ -1,6 +1,6 @@
 [package]
 name = "cg-daemon"
-version = "5.0.1"
+version = "5.0.2"
 edition = "2021"
 license = "MIT"
 description = "NovaGuard v4 Windows service daemon, WAL crash recovery journal, Named Pipe IPC, and emergency CLI"

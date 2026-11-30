@@ -56,10 +56,10 @@ extern "C" fn vault_action(id: *const std::ffi::c_char) {
     if id.is_null() {
         return;
     }
-    if let (Some(c), Ok(s)) = (MENU.get(), unsafe { std::ffi::CStr::from_ptr(id) }.to_str()) {
-        if cg_protocol::is_valid_vault_id(s) {
-            c.send(TrayEvent::LaunchVault(s.into()))
-        }
+    if let (Some(c), Ok(s)) = (MENU.get(), unsafe { std::ffi::CStr::from_ptr(id) }.to_str())
+        && cg_protocol::is_valid_vault_id(s)
+    {
+        c.send(TrayEvent::LaunchVault(s.into()))
     }
 }
 pub(crate) fn tray_status(paused: bool, tip: &str) {

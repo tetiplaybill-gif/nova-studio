@@ -182,10 +182,10 @@ impl Tracker {
         self.seen.contains(t)
     }
     fn latch_if_below(&mut self, t: &Totals) {
-        if let Some(w) = self.watermark {
-            if t.input < w.input || t.cached < w.cached || t.output < w.output {
-                self.interleaved = true;
-            }
+        if let Some(w) = self.watermark
+            && (t.input < w.input || t.cached < w.cached || t.output < w.output)
+        {
+            self.interleaved = true;
         }
     }
     fn commit(&mut self, t: &Totals) {
@@ -258,10 +258,10 @@ impl Accounting {
             if self.tracker.is_seen(&at) {
                 return None;
             }
-            if let Some(prev) = self.tracker.watermark.or(self.raw_baseline) {
-                if looks_stale(&at, &prev, &last.unwrap_or_default()) {
-                    return None;
-                }
+            if let Some(prev) = self.tracker.watermark.or(self.raw_baseline)
+                && looks_stale(&at, &prev, &last.unwrap_or_default())
+            {
+                return None;
             }
             self.tracker.latch_if_below(&at);
         }
@@ -304,12 +304,11 @@ impl Accounting {
                 self.tracker.raise(&next);
                 d
             }
-        } else if let Some(cur) = adjusted_total {
+        } else {
+            let cur = adjusted_total?;
             let d = self.totals_derived(water.as_ref(), &cur);
             self.remaining_inherited = None;
             self.commit_delta(d, cur)
-        } else {
-            return None;
         };
         if let Some(at) = adjusted_total {
             self.tracker.commit(&at);
@@ -330,20 +329,20 @@ struct SnapshotAccumulator {
 
 impl SnapshotAccumulator {
     fn apply(&mut self, last: Option<Totals>, total: Option<Totals>) {
-        if self.counted.is_none() {
-            if let (Some(t), Some(l)) = (total, last) {
-                self.counted = Some(total_delta(Some(&l), &t));
-            }
+        if self.counted.is_none()
+            && let (Some(t), Some(l)) = (total, last)
+        {
+            self.counted = Some(total_delta(Some(&l), &t));
         }
         let base = self.counted.unwrap_or_default();
         if let Some(t) = total {
             if self.tracker.is_seen(&t) {
                 return;
             }
-            if let Some(prev) = self.tracker.watermark.or(self.raw_baseline) {
-                if looks_stale(&t, &prev, &last.unwrap_or_default()) {
-                    return;
-                }
+            if let Some(prev) = self.tracker.watermark.or(self.raw_baseline)
+                && looks_stale(&t, &prev, &last.unwrap_or_default())
+            {
+                return;
             }
             self.tracker.latch_if_below(&t);
         }
@@ -513,10 +512,11 @@ fn walk(root: &Path, out: &mut Vec<(PathBuf, u64, SystemTime)>, depth: u32) {
         let p = e.path();
         if ft.is_dir() {
             walk(&p, out, depth + 1);
-        } else if ft.is_file() && p.extension().is_some_and(|x| x == "jsonl") {
-            if let Ok(m) = e.metadata() {
-                out.push((p, m.len(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
-            }
+        } else if ft.is_file()
+            && p.extension().is_some_and(|x| x == "jsonl")
+            && let Ok(m) = e.metadata()
+        {
+            out.push((p, m.len(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
         }
     }
 }
@@ -536,14 +536,13 @@ impl Index {
         let meta = leaf_meta(&events);
         // A parent that is itself a fork starts from its own parent's counter.
         let mut acc = SnapshotAccumulator::default();
-        if let Some(gp) = meta.forked_from.as_deref() {
-            if let Some(base) =
+        if let Some(gp) = meta.forked_from.as_deref()
+            && let Some(base) =
                 self.parent_baseline(gp, meta.fork_ts.as_deref().unwrap_or(""), depth + 1)
-            {
-                acc.counted = Some(base);
-                acc.raw_baseline = Some(base);
-                acc.tracker.raise(&base);
-            }
+        {
+            acc.counted = Some(base);
+            acc.raw_baseline = Some(base);
+            acc.tracker.raise(&base);
         }
         for e in &events {
             if let Event::Tokens {
@@ -597,10 +596,10 @@ pub fn scan(roots: &[PathBuf], since: SystemTime) -> (Vec<Row>, bool) {
     for (path, _, _) in files {
         let events = read_events(&path);
         let meta = leaf_meta(&events);
-        if let Some(id) = meta.id.clone().or_else(|| id_from_name(&path)) {
-            if !seen_ids.insert(id) {
-                continue;
-            }
+        if let Some(id) = meta.id.clone().or_else(|| id_from_name(&path))
+            && !seen_ids.insert(id)
+        {
+            continue;
         }
         let mut acc = Accounting::default();
         let mut resolved = true;
@@ -633,39 +632,39 @@ pub fn scan(roots: &[PathBuf], since: SystemTime) -> (Vec<Row>, bool) {
                     if first_tokens {
                         first_tokens = false;
                         // A forked subagent with its own (smaller) counter is independent.
-                        if let (Some(t), Some(inh)) = (total, acc.inherited) {
-                            if !t.at_least(&inh) {
-                                acc.forked = false;
-                                acc.inherited = None;
-                                acc.remaining_inherited = None;
-                            }
+                        if let (Some(t), Some(inh)) = (total, acc.inherited)
+                            && !t.at_least(&inh)
+                        {
+                            acc.forked = false;
+                            acc.inherited = None;
+                            acc.remaining_inherited = None;
                         }
                         // Paginated rollouts continue the counter in a new file: raise the
                         // inherited baseline to the local `total - last` proof.
                         if let (Some(t), Some(l), Some(inh), Some(hb)) =
                             (total, last, acc.inherited, meta.history_base.as_deref())
+                            && Some(hb) != meta.forked_from.as_deref()
+                            && t.at_least(l)
                         {
-                            if Some(hb) != meta.forked_from.as_deref() && t.at_least(l) {
-                                let local = t.sub_sat(l);
-                                if !local.is_zero() && local.at_least(&inh) && local != inh {
-                                    acc.inherited = Some(local);
-                                    acc.remaining_inherited = Some(local);
-                                }
+                            let local = t.sub_sat(l);
+                            if !local.is_zero() && local.at_least(&inh) && local != inh {
+                                acc.inherited = Some(local);
+                                acc.remaining_inherited = Some(local);
                             }
                         }
                     }
-                    if let Some(d) = acc.apply(*total, *last) {
-                        if !d.is_zero() {
-                            rows.push(Row {
-                                timestamp: ts.clone(),
-                                model: model
-                                    .clone()
-                                    .or_else(|| m.clone())
-                                    .unwrap_or_else(|| "gpt-5".into()),
-                                delta: d,
-                                session: meta.id.clone(),
-                            });
-                        }
+                    if let Some(d) = acc.apply(*total, *last)
+                        && !d.is_zero()
+                    {
+                        rows.push(Row {
+                            timestamp: ts.clone(),
+                            model: model
+                                .clone()
+                                .or_else(|| m.clone())
+                                .unwrap_or_else(|| "gpt-5".into()),
+                            delta: d,
+                            session: meta.id.clone(),
+                        });
                     }
                 }
             }

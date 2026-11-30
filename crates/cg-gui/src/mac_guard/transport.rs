@@ -124,35 +124,56 @@ pub(crate) fn session_mode(keep: bool) -> Result<(), String> {
 pub(crate) fn current_gate(id: &str) -> Result<(), String> {
     approved_snapshot(id).map(|_| ())
 }
-pub(crate) fn approved_snapshot(id: &str) -> Result<Box<cg_protocol::GuardSnapshot>, String> {
-    let (_, socket) = control_path().map_err(|e| e.to_string())?;
-    let s = UnixStream::connect(socket).map_err(|_| "本机守护服务尚未就绪".to_string())?;
+pub(crate) fn check_launch_gate_on(
+    stream: UnixStream,
+    id: &str,
+) -> Result<(bool, String, Option<Box<cg_protocol::GuardSnapshot>>), String> {
     let req = PipeRequest::CheckLaunchGate {
         agent_id: Some(id.into()),
     };
-    match local_socket::call(s, &req, Duration::from_secs(100)).map_err(|e| e.to_string())? {
+    match local_socket::call(stream, &req, Duration::from_secs(100)).map_err(|e| e.to_string())? {
         PipeResponse::LaunchGate {
-            allowed: true,
-            snapshot: Some(snapshot),
-            ..
-        } => Ok(snapshot),
-        PipeResponse::LaunchGate { reason, .. }
-        | PipeResponse::Error {
+            allowed,
+            reason,
+            snapshot,
+        } => Ok((allowed, reason, snapshot)),
+        PipeResponse::Error {
             message: reason, ..
         } => Err(reason),
         _ => Err("守护服务没有返回启动许可".into()),
     }
 }
+pub(crate) fn approved_snapshot(id: &str) -> Result<Box<cg_protocol::GuardSnapshot>, String> {
+    let (_, socket) = control_path().map_err(|e| e.to_string())?;
+    let s = UnixStream::connect(socket).map_err(|_| "本机守护服务尚未就绪".to_string())?;
+    match check_launch_gate_on(s, id)? {
+        (true, _, Some(snapshot)) => Ok(snapshot),
+        (_, reason, _) => Err(reason),
+    }
+}
 /// Checks `id`'s egress contract (pinned IP / region / ASN) for `agent` (`codex` or
-/// `claude-code`), then the normal launch gate for `gate` (`codex` or `claude`).
+/// `claude-code`). Dedicated-port vaults don't depend on the system proxy, so `CheckLaunchGate`
+/// is only required when the vault shares the global proxy.
 pub(crate) fn vault_gate(
     id: &str,
     agent: &str,
     gate: &str,
 ) -> Result<cg_protocol::GuardSnapshot, String> {
+    vault_gate_with(None, id, agent, gate)
+}
+pub(crate) fn vault_gate_with(
+    first_stream: Option<UnixStream>,
+    id: &str,
+    agent: &str,
+    gate: &str,
+) -> Result<cg_protocol::GuardSnapshot, String> {
     let (_, socket) = control_path().map_err(|e| e.to_string())?;
-    let ask = |req| {
-        let s = UnixStream::connect(&socket).map_err(|_| "本机守护服务尚未就绪".to_string())?;
+    let mut first = first_stream;
+    let mut ask = |req| {
+        let s = match first.take() {
+            Some(s) => s,
+            None => UnixStream::connect(&socket).map_err(|_| "本机守护服务尚未就绪".to_string())?,
+        };
         local_socket::call(s, &req, Duration::from_secs(100)).map_err(|e| e.to_string())
     };
     let verdict = ask(PipeRequest::FastHookGate {
@@ -167,6 +188,22 @@ pub(crate) fn vault_gate(
             message: reason, ..
         } => return Err(reason),
         _ => return Err("守护服务未返回账号仓许可".into()),
+    }
+    let snapshot = match ask(PipeRequest::GetSnapshot)? {
+        PipeResponse::Snapshot { snapshot } => *snapshot,
+        PipeResponse::Error {
+            message: reason, ..
+        } => return Err(reason),
+        _ => return Err("守护服务未返回账户设置".into()),
+    };
+    if snapshot
+        .config
+        .vaults
+        .iter()
+        .find(|v| v.id == id)
+        .is_some_and(|v| v.dedicated_proxy_port.is_some())
+    {
+        return Ok(snapshot);
     }
     match ask(PipeRequest::CheckLaunchGate {
         agent_id: Some(gate.into()),

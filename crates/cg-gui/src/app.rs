@@ -11,11 +11,13 @@ use crate::motion::{
     DirectionalTransition, PresenceSpring, SlidingIndicatorState, rgba_with_alpha_scale,
     spring_sheet, spring_snappy, sync_windows_reduce_motion,
 };
+#[cfg(not(target_os = "macos"))]
+use crate::protocol::DEFAULT_PIPE_NAME;
 use crate::protocol::{
     ANCHOR_KINDS, AnchorKind, CleanRoomBackupMeta, CleanRoomReport, CleanRoomScope, Config,
-    DEFAULT_PIPE_NAME, GuardSnapshot, Lifecycle, LogEntry, LogLevel, OnboardingProbeResult,
-    OperationStatus, POLICY_PRESETS, PipeRequest, PipeResponse, PolicyPreset, SanitizedHealthCard,
-    Target, UpdateCheckPhase, VaultAppTarget, VaultRuntimeState, normalize_ip_or_cidr,
+    GuardSnapshot, Lifecycle, LogEntry, LogLevel, OnboardingProbeResult, OperationStatus,
+    POLICY_PRESETS, PipeRequest, PipeResponse, PolicyPreset, SanitizedHealthCard, Target,
+    UpdateCheckPhase, VaultAppTarget, VaultRuntimeState, normalize_ip_or_cidr,
 };
 use crate::state::{
     ConsoleProjection, ConsoleProjectionInput, DraftStore, HudProjection, NavSection, TargetDraft,

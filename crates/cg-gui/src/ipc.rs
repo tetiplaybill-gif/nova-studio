@@ -19,23 +19,19 @@ use std::sync::{Arc, Mutex};
 
 /// Connection mode for [`DaemonClient`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "macos", derive(Default))]
 pub enum TransportEndpoint {
     #[cfg(target_os = "macos")]
+    #[cfg_attr(target_os = "macos", default)]
     Mac,
     Pipe(String),
     Demo(DemoScenario),
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Default for TransportEndpoint {
     fn default() -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            Self::Mac
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Self::Pipe(DEFAULT_PIPE_NAME.to_string())
-        }
+        Self::Pipe(DEFAULT_PIPE_NAME.to_string())
     }
 }
 

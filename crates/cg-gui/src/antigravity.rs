@@ -55,10 +55,10 @@ pub fn flag(cmd: &str, name: &str) -> Option<String> {
                 .filter(|v| !v.is_empty() && !v.starts_with("--"))
                 .map(str::to_string);
         }
-        if let Some(v) = p.strip_prefix(name).and_then(|r| r.strip_prefix('=')) {
-            if !v.is_empty() {
-                return Some(v.to_string());
-            }
+        if let Some(v) = p.strip_prefix(name).and_then(|r| r.strip_prefix('='))
+            && !v.is_empty()
+        {
+            return Some(v.to_string());
         }
     }
     None
@@ -108,22 +108,40 @@ pub fn server(p: &Proc) -> Option<Server> {
     })
 }
 
-/// Whether `cmd` carries exactly `--user-data-dir=<dir>`.
+/// Whether `cmd` carries exactly `--user-data-dir=<dir>` (with optional quotes around value or flag).
 fn has_user_data_dir(cmd: &str, dir: &str, fold_case: bool) -> bool {
-    let (cmd, needle) = if fold_case {
-        (
-            cmd.to_lowercase(),
-            format!("--user-data-dir={}", dir.to_lowercase()),
-        )
+    let (cmd, dir) = if fold_case {
+        (cmd.to_lowercase(), dir.to_lowercase())
     } else {
-        (cmd.to_string(), format!("--user-data-dir={dir}"))
+        (cmd.to_string(), dir.to_string())
     };
-    cmd.match_indices(&needle).any(|(i, _)| {
-        matches!(
-            cmd[i + needle.len()..].chars().next(),
-            None | Some(' ' | '"' | '\t')
-        )
-    })
+    for quoted in [false, true] {
+        let needle = if quoted {
+            format!("--user-data-dir=\"{dir}\"")
+        } else {
+            format!("--user-data-dir={dir}")
+        };
+        let hit = cmd.match_indices(&needle).any(|(i, _)| {
+            let before_ok =
+                i == 0 || matches!(cmd[..i].chars().next_back(), Some(' ' | '"' | '\t'));
+            let after_ok = if quoted {
+                matches!(
+                    cmd[i + needle.len()..].chars().next(),
+                    None | Some(' ' | '\t')
+                )
+            } else {
+                matches!(
+                    cmd[i + needle.len()..].chars().next(),
+                    None | Some(' ' | '"' | '\t')
+                )
+            };
+            before_ok && after_ok
+        });
+        if hit {
+            return true;
+        }
+    }
+    false
 }
 
 /// Walks the server's ancestry (Electron children carry the main window's flags) and matches
@@ -362,9 +380,11 @@ pub fn parse_tabbed(text: &str) -> Vec<Proc> {
 fn processes() -> Result<Vec<Proc>, String> {
     #[cfg(windows)]
     {
+        // Keep intermediate parent processes so `owner()` ancestry walk still resolves if a
+        // wrapper/shell process sits between Antigravity.exe and language_server.
         let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'antigravity|language_server' } | \
-            ForEach-Object { '{0}`t{1}`t{2}' -f $_.ProcessId,$_.ParentProcessId,$_.CommandLine }";
+            Get-CimInstance Win32_Process | \
+            ForEach-Object { '{0}`t{1}`t{2}' -f $_.ProcessId,$_.ParentProcessId,($_.CommandLine -replace '[\\r\\n]+',' ') }";
         output(Command::new("powershell.exe").args([
             "-NoProfile",
             "-NonInteractive",
@@ -515,12 +535,11 @@ fn read_server(s: &Server, now: i64) -> Result<Snapshot, String> {
     Err(last)
 }
 
+pub type Readings = Vec<(Owner, Result<Snapshot, String>)>;
+
 /// Quota for every running Antigravity, by owner. `dirs` maps each 账号仓 id to its
 /// Antigravity folder. Accounts whose Antigravity is closed are simply absent.
-pub fn read_all(
-    dirs: &[(String, PathBuf)],
-    now: i64,
-) -> Result<Vec<(Owner, Result<Snapshot, String>)>, String> {
+pub fn read_all(dirs: &[(String, PathBuf)], now: i64) -> Result<Readings, String> {
     let procs = processes()?;
     let dirs: Vec<(String, String)> = dirs
         .iter()
@@ -657,12 +676,16 @@ mod tests {
         let win = vec![
             Proc { pid: 10, ppid: 4, cmd: r#""C:\P\Antigravity.exe" "--user-data-dir=C:\Users\W\AppData\Local\NovaGuard\Vaults\home\antigravity_ide""#.into() },
             Proc { pid: 11, ppid: 10, cmd: LS_MAC.into() },
+            Proc { pid: 20, ppid: 4, cmd: r#""C:\P\Antigravity.exe" --user-data-dir="C:\Users\W\AppData\Local\NovaGuard\Vaults\home\antigravity_ide""#.into() },
+            Proc { pid: 21, ppid: 20, cmd: r#"C:\Windows\System32\cmd.exe /c language_server"#.into() },
+            Proc { pid: 22, ppid: 21, cmd: LS_MAC.into() },
         ];
         let wdirs = vec![(
             "home".to_string(),
             r"c:\users\w\appdata\local\novaguard\vaults\home\antigravity_ide".to_string(),
         )];
         assert_eq!(owner(&win, 11, &wdirs, true), Owner::Vault("home".into()));
+        assert_eq!(owner(&win, 22, &wdirs, true), Owner::Vault("home".into()));
     }
 
     #[test]

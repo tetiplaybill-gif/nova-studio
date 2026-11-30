@@ -49,21 +49,21 @@ pub fn profile_dirs() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
         // MSIX builds redirect %APPDATA% into the package's LocalCache.
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            if let Ok(rd) = std::fs::read_dir(PathBuf::from(local).join("Packages")) {
-                let mut pkgs: Vec<_> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.file_name()
-                            .and_then(|n| n.to_str())
-                            .is_some_and(|n| n.starts_with("Claude_"))
-                    })
-                    .map(|p| p.join(r"LocalCache\Roaming\Claude"))
-                    .collect();
-                pkgs.sort();
-                out.extend(pkgs);
-            }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA")
+            && let Ok(rd) = std::fs::read_dir(PathBuf::from(local).join("Packages"))
+        {
+            let mut pkgs: Vec<_> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("Claude_"))
+                })
+                .map(|p| p.join(r"LocalCache\Roaming\Claude"))
+                .collect();
+            pkgs.sort();
+            out.extend(pkgs);
         }
         if let Some(roaming) = std::env::var_os("APPDATA") {
             out.push(PathBuf::from(roaming).join("Claude"));
@@ -151,7 +151,7 @@ fn chromium_now() -> i64 {
 
 pub fn parse_hex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len())
@@ -232,18 +232,25 @@ fn first_key(
 }
 
 /// Private throwaway copy of the database (+ WAL) so the running app's file is never touched.
+fn private_dir_builder() -> std::fs::DirBuilder {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut b = std::fs::DirBuilder::new();
+        b.mode(0o700);
+        b
+    }
+    #[cfg(not(unix))]
+    std::fs::DirBuilder::new()
+}
+
 fn private_copy(db: &Path) -> Result<PathBuf, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let dir = std::env::temp_dir().join(format!("nova-cd-{}-{stamp}", std::process::id()));
-    let mut b = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
+    let b = private_dir_builder();
     b.create(&dir)
         .map_err(|e| format!("无法创建临时目录：{e}"))?;
     let name = db.file_name().unwrap_or_default();

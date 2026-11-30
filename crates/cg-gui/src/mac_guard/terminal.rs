@@ -99,10 +99,10 @@ impl Client {
 /// The guard host lives with the menu-bar app. When a protected terminal command runs
 /// while NOVA Guard is closed, start the app in the menu bar and wait for its host
 /// instead of failing with a connection error.
-fn ensure_service() -> Result<()> {
+fn connect_service() -> Result<std::os::unix::net::UnixStream> {
     let (_, socket) = transport::control_path().map_err(|e| e.to_string())?;
-    if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-        return Ok(());
+    if let Ok(stream) = std::os::unix::net::UnixStream::connect(&socket) {
+        return Ok(stream);
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let bundle = exe
@@ -122,22 +122,80 @@ fn ensure_service() -> Result<()> {
     }
     let end = std::time::Instant::now() + std::time::Duration::from_secs(90);
     while std::time::Instant::now() < end {
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-            return Ok(());
+        if let Ok(stream) = std::os::unix::net::UnixStream::connect(&socket) {
+            return Ok(stream);
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     Err("NOVA Guard 守护服务 90 秒内未就绪，已拒绝启动。".into())
 }
 
+enum VaultEnv {
+    Unset,
+    Disabled,
+    Selected(String),
+}
+
+fn read_vault_env() -> Result<VaultEnv> {
+    let Ok(raw) = std::env::var("CG_VAULT_ID") else {
+        return Ok(VaultEnv::Unset);
+    };
+    let id = raw.trim().to_ascii_lowercase();
+    if id.is_empty() {
+        return Ok(VaultEnv::Disabled);
+    }
+    if !cg_protocol::is_valid_vault_id(&id) {
+        return Err("CG_VAULT_ID 不是有效的账号仓编号，已拒绝启动。".into());
+    }
+    Ok(VaultEnv::Selected(id))
+}
+
 pub fn run(args: &[OsString]) -> Result<String> {
     let client = Client::parse(args.first().map(OsString::as_os_str))?;
-    ensure_service()?;
-    let mut snapshot = transport::approved_snapshot(client.gate())?;
+    let env_vault = read_vault_env()?;
+    let stream = connect_service()?;
+    let (snapshot, account_id) = match env_vault {
+        VaultEnv::Selected(id) => (
+            Box::new(transport::vault_gate_with(
+                Some(stream),
+                &id,
+                client.id(),
+                client.gate(),
+            )?),
+            Some(id),
+        ),
+        VaultEnv::Disabled => (
+            match transport::check_launch_gate_on(stream, client.gate())? {
+                (true, _, Some(s)) => s,
+                (_, reason, _) => return Err(reason),
+            },
+            None,
+        ),
+        VaultEnv::Unset => match transport::check_launch_gate_on(stream, client.gate())? {
+            (true, _, Some(s)) => match chosen_account(client, &s) {
+                Some(id) => (
+                    Box::new(transport::vault_gate(&id, client.id(), client.gate())?),
+                    Some(id),
+                ),
+                None => (s, None),
+            },
+            (false, reason, Some(s)) if matches!(client, Client::Codex) => {
+                match cg_protocol::accounts::default_codex_vault(&s.config)
+                    .filter(|v| v.dedicated_proxy_port.is_some())
+                {
+                    Some(v) => (
+                        Box::new(transport::vault_gate(&v.id, client.id(), client.gate())?),
+                        Some(v.id.clone()),
+                    ),
+                    None => return Err(reason),
+                }
+            }
+            (_, reason, _) => return Err(reason),
+        },
+    };
     let mut cmd = Command::new(client.program(&snapshot)?);
-    if let Some(id) = chosen_account(client, &snapshot)? {
+    if let Some(id) = account_id {
         // The account's pinned IP must hold before its login is used.
-        *snapshot = transport::vault_gate(&id, client.id(), client.gate())?;
         let vault = snapshot
             .config
             .vaults
@@ -168,23 +226,11 @@ pub fn run(args: &[OsString]) -> Result<String> {
     Err(format!("{} 启动失败：{err}", client.name()))
 }
 
-/// `CG_VAULT_ID` (set inside an account's own terminal) wins; otherwise, for Codex, the
-/// default account. `None` means the system login (`~/.codex`, `~/.claude`).
-fn chosen_account(client: Client, snapshot: &GuardSnapshot) -> Result<Option<String>> {
-    if let Some(id) = std::env::var("CG_VAULT_ID")
-        .ok()
-        .map(|s| s.trim().to_ascii_lowercase())
-    {
-        if id.is_empty() {
-            return Ok(None);
-        }
-        if !cg_protocol::is_valid_vault_id(&id) {
-            return Err("CG_VAULT_ID 不是有效的账号仓编号，已拒绝启动。".into());
-        }
-        return Ok(Some(id));
-    }
+/// For Codex, selects the default 账号仓 when `CG_VAULT_ID` is unset. `None` means the system
+/// login (`~/.codex`, `~/.claude`).
+fn chosen_account(client: Client, snapshot: &GuardSnapshot) -> Option<String> {
     if !matches!(client, Client::Codex) {
-        return Ok(None);
+        return None;
     }
-    Ok(cg_protocol::accounts::default_codex_vault(&snapshot.config).map(|v| v.id.clone()))
+    cg_protocol::accounts::default_codex_vault(&snapshot.config).map(|v| v.id.clone())
 }

@@ -542,10 +542,10 @@ fn codex_additional_windows(v: &Value) -> Vec<Window> {
                 } else {
                     ("codex-spark", "Codex Spark 5 小时")
                 };
-                if ids.insert(id.to_string()) {
-                    if let Some(win) = codex_window(w, title, !weekly) {
-                        out.push(win);
-                    }
+                if ids.insert(id.to_string())
+                    && let Some(win) = codex_window(w, title, !weekly)
+                {
+                    out.push(win);
                 }
             }
             continue;
@@ -2034,7 +2034,6 @@ pub fn scan_costs(provider: Provider) -> CostTotals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
 
     #[test]
     fn claude_source_prefers_code_and_gates_desktop_on_consent() {

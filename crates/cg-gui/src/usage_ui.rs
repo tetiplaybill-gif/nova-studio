@@ -55,6 +55,21 @@ struct Prefs {
     claude_desktop_ok: bool,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct VaultSignature {
+    default_codex: Option<String>,
+    vaults: Vec<cg_protocol::AccountVault>,
+}
+
+impl VaultSignature {
+    fn from_snapshot(s: &GuardSnapshot) -> Self {
+        Self {
+            default_codex: s.config.default_codex_vault.clone(),
+            vaults: s.config.vaults.clone(),
+        }
+    }
+}
+
 pub struct UsageCards {
     pub claude: CardState,
     pub codex: CardState,
@@ -73,6 +88,8 @@ pub struct UsageCards {
     claude_desktop_ok: bool,
     generation: u64,
     started: bool,
+    last_vaults: Option<VaultSignature>,
+    route_ready: bool,
 }
 
 fn prefs_path() -> Option<std::path::PathBuf> {
@@ -99,6 +116,8 @@ impl UsageCards {
             claude_desktop_ok: prefs.claude_desktop_ok,
             generation: 0,
             started: false,
+            last_vaults: None,
+            route_ready: false,
         }
     }
     fn save(&self) {
@@ -201,13 +220,41 @@ fn account_gate(_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn should_auto_refresh(
+    usage: &UsageCards,
+    cur_vaults: Option<&VaultSignature>,
+    cur_route_ready: bool,
+) -> bool {
+    if !usage.started {
+        return true;
+    }
+    if let Some(sig) = cur_vaults
+        && usage.last_vaults.as_ref() != Some(sig)
+    {
+        return true;
+    }
+    !usage.route_ready && cur_route_ready
+}
+
 impl AppController {
-    /// Start the periodic refresh once the console is unlocked.
+    /// Start periodic refresh once unlocked, and re-refresh when the first snapshot arrives,
+    /// the vault list changes, or the guard route becomes ready.
     pub fn usage_ensure_started(&mut self, cx: &mut Context<Self>) {
-        if self.usage.started || self.client.is_demo() || !self.account.phase.unlocks_console() {
+        if self.client.is_demo() || !self.account.phase.unlocks_console() {
+            return;
+        }
+        let cur_vaults = self.snapshot.as_deref().map(VaultSignature::from_snapshot);
+        let cur_route_ready = self
+            .snapshot
+            .as_deref()
+            .is_some_and(|s| usage_route(s, crate::demo::now_unix_secs()).is_ok());
+        if !should_auto_refresh(&self.usage, cur_vaults.as_ref(), cur_route_ready) {
+            self.usage.route_ready = cur_route_ready;
             return;
         }
         self.usage.started = true;
+        self.usage.last_vaults = cur_vaults;
+        self.usage.route_ready = cur_route_ready;
         self.usage_refresh(cx);
     }
 
@@ -215,6 +262,11 @@ impl AppController {
         if self.client.is_demo() {
             return;
         }
+        self.usage.last_vaults = self.snapshot.as_deref().map(VaultSignature::from_snapshot);
+        self.usage.route_ready = self
+            .snapshot
+            .as_deref()
+            .is_some_and(|s| usage_route(s, crate::demo::now_unix_secs()).is_ok());
         self.usage.generation += 1;
         let generation = self.usage.generation;
         let route = self
@@ -1241,4 +1293,58 @@ fn render_antigravity(
         section = section.child(row);
     }
     section
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cg_protocol::{AccountVault, MsixIsolationMode};
+
+    fn sample_vault(id: &str, enabled: bool) -> AccountVault {
+        AccountVault {
+            id: id.into(),
+            name: id.into(),
+            accent_hex: "#5B69D0".into(),
+            enabled,
+            pinned_regions: vec!["JP".into()],
+            pinned_ips: vec![],
+            pinned_asn: None,
+            dedicated_proxy_port: Some(7892),
+            preferred_mihomo_group: None,
+            preferred_mihomo_node: None,
+            auto_align_mihomo_on_vault_launch: false,
+            min_safety_score: 75,
+            cooldown_after_ip_change_secs: 900,
+            share_ide_extensions: true,
+            msix_isolation_mode: MsixIsolationMode::default(),
+        }
+    }
+
+    #[test]
+    fn auto_refresh_triggers_when_first_snapshot_or_vault_change_arrives() {
+        let mut u = UsageCards::new();
+        assert!(should_auto_refresh(&u, None, false));
+        u.started = true;
+        // Same missing snapshot state shouldn't spam refresh.
+        assert!(!should_auto_refresh(&u, None, false));
+
+        // First GuardSnapshot arrives after account unlock -> must refresh vaults & Antigravity.
+        let mut s = GuardSnapshot::default();
+        s.config.vaults.push(sample_vault("work", true));
+        let sig1 = VaultSignature::from_snapshot(&s);
+        assert!(should_auto_refresh(&u, Some(&sig1), false));
+
+        u.last_vaults = Some(sig1.clone());
+        assert!(!should_auto_refresh(&u, Some(&sig1), false));
+
+        // Guard finishes verifying route -> refresh once.
+        assert!(should_auto_refresh(&u, Some(&sig1), true));
+        u.route_ready = true;
+        assert!(!should_auto_refresh(&u, Some(&sig1), true));
+
+        // Adding or toggling a vault triggers a fresh scan.
+        s.config.vaults[0].enabled = false;
+        let sig2 = VaultSignature::from_snapshot(&s);
+        assert!(should_auto_refresh(&u, Some(&sig2), true));
+    }
 }

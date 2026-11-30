@@ -120,7 +120,10 @@ mod tests {
         let keys: Vec<_> = e.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["CG_VAULT_ID", "CODEX_HOME", "CODEX_SQLITE_HOME"]);
         let e = cli_env(&vault("a", Some(7892)), &h, "claude-code", "::1");
-        assert!(e.contains(&("CLAUDE_CONFIG_DIR".into(), "/w/a/Claude Code".into())));
+        assert!(e.contains(&(
+            "CLAUDE_CONFIG_DIR".into(),
+            h.claude_code.to_string_lossy().into_owned(),
+        )));
         assert!(e.contains(&("HTTPS_PROXY".into(), "http://[::1]:7892".into())));
         assert!(!e.iter().any(|(k, _)| k == "CODEX_HOME"));
     }

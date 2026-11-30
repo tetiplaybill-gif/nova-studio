@@ -175,9 +175,11 @@ mod tests {
     use super::*;
     use cg_protocol::TargetStatus;
     fn healthy() -> GuardSnapshot {
-        let mut s = GuardSnapshot::default();
-        s.lifecycle = Lifecycle::Armed;
-        s.protection = ProtectionState::Monitoring;
+        let mut s = GuardSnapshot {
+            lifecycle: Lifecycle::Armed,
+            protection: ProtectionState::Monitoring,
+            ..Default::default()
+        };
         s.config.first_run = false;
         s.config.targets = cg_protocol::default_builtin_targets(&["192.0.2.1".into()], &[]);
         s.access.level = AccessLevel::SystemProxy;

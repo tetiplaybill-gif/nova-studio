@@ -3423,27 +3423,6 @@ fn render_antigravity_proxy_card(
     div().w_full().flex().child(ag_card)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::mask_windows_user_path;
-
-    #[test]
-    fn masks_windows_username_in_install_paths() {
-        assert_eq!(
-            mask_windows_user_path(r"C:\Users\alice\AppData\Local\Programs\Antigravity"),
-            r"C:\Users\***\AppData\Local\Programs\Antigravity"
-        );
-        assert_eq!(
-            mask_windows_user_path("C:/users/bob/tools"),
-            "C:/users/***/tools"
-        );
-        assert_eq!(
-            mask_windows_user_path(r"C:\Program Files\NovaGuard"),
-            r"C:\Program Files\NovaGuard"
-        );
-    }
-}
-
 /// Status and install / update / remove control for the macOS system component, which
 /// provides the pf rules and the time-zone sync. Shown wherever a feature needs it.
 #[cfg(target_os = "macos")]
@@ -3531,4 +3510,25 @@ pub(crate) fn mac_component_card(
                 }),
             ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mask_windows_user_path;
+
+    #[test]
+    fn masks_windows_username_in_install_paths() {
+        assert_eq!(
+            mask_windows_user_path(r"C:\Users\alice\AppData\Local\Programs\Antigravity"),
+            r"C:\Users\***\AppData\Local\Programs\Antigravity"
+        );
+        assert_eq!(
+            mask_windows_user_path("C:/users/bob/tools"),
+            "C:/users/***/tools"
+        );
+        assert_eq!(
+            mask_windows_user_path(r"C:\Program Files\NovaGuard"),
+            r"C:\Program Files\NovaGuard"
+        );
+    }
 }
