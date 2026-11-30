@@ -445,6 +445,133 @@ fn plan_label(raw: &str) -> String {
 }
 
 // ---------------------------------------------------------------- Codex
+/// CodexBar `CodexPlanFormatting.displayName`.
+pub fn codex_plan_label(raw: &str) -> String {
+    let t = raw.trim();
+    match t.to_ascii_lowercase().as_str() {
+        "pro" => return "Pro 20x".into(),
+        "prolite" | "pro_lite" | "pro-lite" | "pro lite" => return "Pro 5x".into(),
+        _ => {}
+    }
+    t.split(|c: char| c == '_' || c == '-' || c.is_whitespace())
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let lower = w.to_ascii_lowercase();
+            if lower == "cbp" || lower == "k12" {
+                return lower.to_ascii_uppercase();
+            }
+            if w == w.to_ascii_uppercase() && w.chars().any(char::is_alphabetic) {
+                return w.to_string();
+            }
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) if f.is_lowercase() => f.to_uppercase().collect::<String>() + c.as_str(),
+                Some(f) => f.to_string() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn codex_window(w: &Value, title: &str, session: bool) -> Option<Window> {
+    if w.is_null() {
+        return None;
+    }
+    let used = w.get("used_percent").and_then(Value::as_f64).unwrap_or(0.0);
+    let reset = w.get("reset_at").and_then(Value::as_i64).filter(|t| *t > 0);
+    let mins = w
+        .get("limit_window_seconds")
+        .and_then(Value::as_i64)
+        .filter(|s| *s > 0)
+        .map(|s| s / 60);
+    Some(Window {
+        title: title.into(),
+        used: used.clamp(0.0, 100.0),
+        resets_at: reset,
+        window_mins: mins,
+        session,
+    })
+}
+
+/// CodexBar `CodexAdditionalRateLimitMapper`: model-specific limits (e.g. Codex Spark).
+fn codex_additional_windows(v: &Value) -> Vec<Window> {
+    let mut out: Vec<Window> = Vec::new();
+    let mut ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let Some(list) = v.get("additional_rate_limits").and_then(Value::as_array) else {
+        return out;
+    };
+    for e in list {
+        let pick = |k: &str| {
+            e.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
+        let (name, feature) = (pick("limit_name"), pick("metered_feature"));
+        let rl = e.get("rate_limit");
+        let spark = [name, feature]
+            .iter()
+            .flatten()
+            .any(|s| s.to_lowercase().contains("spark"));
+        if spark {
+            for (key, fallback_weekly) in [("primary_window", false), ("secondary_window", true)] {
+                let Some(w) = rl.and_then(|r| r.get(key)).filter(|w| !w.is_null()) else {
+                    continue;
+                };
+                let mins = w
+                    .get("limit_window_seconds")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    / 60;
+                let weekly = if mins > 0 && mins <= 360 {
+                    false
+                } else if mins >= 6 * 1440 {
+                    true
+                } else {
+                    fallback_weekly
+                };
+                let (id, title) = if weekly {
+                    ("codex-spark-weekly", "Codex Spark 每周")
+                } else {
+                    ("codex-spark", "Codex Spark 5 小时")
+                };
+                if ids.insert(id.to_string()) {
+                    if let Some(win) = codex_window(w, title, !weekly) {
+                        out.push(win);
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(source) = feature.or(name) else {
+            continue;
+        };
+        let id: String = source
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        if id.is_empty() || !ids.insert(format!("codex-{id}")) {
+            continue;
+        }
+        let w = rl.and_then(|r| {
+            r.get("primary_window")
+                .filter(|w| !w.is_null())
+                .or_else(|| r.get("secondary_window"))
+        });
+        if let Some(win) =
+            w.and_then(|w| codex_window(w, name.or(feature).unwrap_or("Codex extra limit"), false))
+        {
+            out.push(win);
+        }
+    }
+    out
+}
 
 pub fn parse_codex_usage(body: &str, now: i64) -> Result<Snapshot, String> {
     let v: Value =
@@ -457,7 +584,7 @@ pub fn parse_codex_usage(body: &str, now: i64) -> Result<Snapshot, String> {
         .get("plan_type")
         .and_then(Value::as_str)
         .filter(|p| !p.is_empty())
-        .map(plan_label);
+        .map(codex_plan_label);
     let rl = v.get("rate_limit");
     for (key, title, session) in [
         ("primary_window", "会话", true),
@@ -482,6 +609,7 @@ pub fn parse_codex_usage(body: &str, now: i64) -> Result<Snapshot, String> {
             });
         }
     }
+    s.windows.extend(codex_additional_windows(&v));
     if let Some(c) = v.get("credits").filter(|c| !c.is_null()) {
         s.credits_unlimited = c.get("unlimited").and_then(Value::as_bool).unwrap_or(false);
         s.credits = c
@@ -1640,84 +1768,15 @@ fn num(v: Option<&Value>) -> u64 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-struct CodexTotals {
-    input: u64,
-    cached: u64,
-    output: u64,
-}
-
-fn codex_totals(v: Option<&Value>) -> Option<CodexTotals> {
-    let v = v.filter(|v| v.is_object())?;
-    Some(CodexTotals {
-        input: num(v.get("input_tokens")),
-        cached: num(v.get("cached_input_tokens")).max(num(v.get("cache_read_input_tokens"))),
-        output: num(v.get("output_tokens")),
-    })
-}
-
 pub fn scan_codex_costs_in(roots: &[PathBuf], now_local: DateTime<Local>) -> CostTotals {
+    // Fork-, resume- and replay-aware accounting ported from CodexBar (see codex_scan.rs).
     let mut b = Buckets::new(now_local);
-    let mut files = Vec::new();
-    for r in roots {
-        recent_jsonl(r, since_cutoff(), &mut files, 0);
-    }
-    b.totals.has_logs = !files.is_empty();
-    for path in files {
-        let Ok(f) = std::fs::File::open(&path) else {
-            continue;
-        };
-        let mut model = String::from("gpt-5");
-        let mut prev: Option<CodexTotals> = None;
-        for line in BufReader::new(f).lines().map_while(Result::ok) {
-            let is_ctx = line.contains("\"turn_context\"");
-            if !is_ctx && !line.contains("\"token_count\"") {
-                continue;
-            }
-            let Ok(v) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            let payload = v.get("payload");
-            if is_ctx {
-                if let Some(m) = payload.and_then(|p| p.get("model")).and_then(Value::as_str) {
-                    model = m.to_string();
-                }
-                continue;
-            }
-            if payload.and_then(|p| p.get("type")).and_then(Value::as_str) != Some("token_count") {
-                continue;
-            }
-            let info = payload.and_then(|p| p.get("info"));
-            if let Some(m) = info.and_then(|i| i.get("model")).and_then(Value::as_str) {
-                model = m.to_string();
-            }
-            let total = codex_totals(info.and_then(|i| i.get("total_token_usage")));
-            let last = codex_totals(info.and_then(|i| i.get("last_token_usage")));
-            let delta = match (total, prev) {
-                (Some(t), Some(p))
-                    if t.input >= p.input && t.cached >= p.cached && t.output >= p.output =>
-                {
-                    CodexTotals {
-                        input: t.input - p.input,
-                        cached: t.cached - p.cached,
-                        output: t.output - p.output,
-                    }
-                }
-                (Some(t), None) => t,
-                _ => last.unwrap_or_default(),
-            };
-            if total.is_some() {
-                prev = total;
-            }
-            if delta == CodexTotals::default() {
-                continue;
-            }
-            let Some(ts) = v.get("timestamp").and_then(Value::as_str) else {
-                continue;
-            };
-            let usd = codex_cost(&model, delta.input, delta.cached, delta.output);
-            b.add(ts, usd, delta.input + delta.output);
-        }
+    let (rows, has_logs) = crate::codex_scan::scan(roots, since_cutoff());
+    b.totals.has_logs = has_logs;
+    for r in rows {
+        let d = r.delta;
+        let usd = codex_cost(&r.model, d.input, d.cached, d.output);
+        b.add(&r.timestamp, usd, d.input + d.output);
     }
     b.totals
 }

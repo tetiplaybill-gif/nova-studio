@@ -382,7 +382,7 @@ pub fn render_updates_page(
     let ctrl_ag_fix = ctrl.clone();
 
     let plugin_ups = count_plugin_updates(&updates);
-    let grid_items = [
+    let mut grid_items = vec![
         GridCardSpec {
             item: &updates.claude_desktop,
             icon_key: "claude",
@@ -445,6 +445,10 @@ pub fn render_updates_page(
                 || ctrl_r.is_scope_busy(&ActionScope::UpdatesComponent("antigravity_cn".into())),
         },
     ];
+    // The Chinese localization engine and the proxy injector patch Windows DLLs only.
+    if cfg!(target_os = "macos") {
+        grid_items.retain(|g| !std::ptr::eq(g.item, &updates.antigravity_cn));
+    }
     let grid_total = grid_items.len();
     let avail_grid = grid_items
         .iter()
@@ -540,172 +544,174 @@ pub fn render_updates_page(
                     .items_center()
                     .justify_between()
                     .gap(px(12.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(11.))
-                        .min_w(px(0.))
-                        .flex_1()
-                        .child(brand_mark(30.0, p.is_dark))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_w(px(0.))
-                                .gap(px(2.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .child(
-                                            div()
-                                                .text_size(px(13.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(p.text_primary))
-                                                .child("NOVA Guard 官方更新"),
-                                        )
-                                        .child(
-                                            mono_tabular(cg_cur)
-                                                .text_size(px(11.5))
-                                                .text_color(rgb(p.text_secondary)),
-                                        )
-                                        .child(tone_tag(
-                                            cg.phase.label(),
-                                            update_phase_tone(cg.phase),
-                                            p,
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(11.))
+                            .min_w(px(0.))
+                            .flex_1()
+                            .child(brand_mark(30.0, p.is_dark))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w(px(0.))
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(p.text_primary))
+                                                    .child("NOVA Guard 官方更新"),
+                                            )
+                                            .child(
+                                                mono_tabular(cg_cur)
+                                                    .text_size(px(11.5))
+                                                    .text_color(rgb(p.text_secondary)),
+                                            )
+                                            .child(tone_tag(
+                                                cg.phase.label(),
+                                                update_phase_tone(cg.phase),
+                                                p,
+                                            )),
+                                    )
+                                    .child(
+                                        mono_tabular(if cg.phase == UpdateCheckPhase::Failed {
+                                            "官方更新检查失败，请稍后重试".to_owned()
+                                        } else {
+                                            format!("官网版本 {cg_latest} · 最近检查 {cg_age}")
+                                        })
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .text_color(rgb(
+                                            if cg.phase == UpdateCheckPhase::Failed {
+                                                p.badge_fail.text
+                                            } else {
+                                                p.text_muted
+                                            },
                                         )),
-                                )
-                                .child(
-                                    mono_tabular(if cg.phase == UpdateCheckPhase::Failed {
-                                        "官方更新检查失败，请稍后重试".to_owned()
-                                    } else {
-                                        format!("官网版本 {cg_latest} · 最近检查 {cg_age}")
-                                    })
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if cg.phase == UpdateCheckPhase::Failed {
-                                        p.badge_fail.text
-                                    } else {
-                                        p.text_muted
-                                    })),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_shrink_0()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(7.))
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .text_color(rgb(p.text_secondary))
-                                        .child("每 6h 自动巡检"),
-                                )
-                                .child(
-                                    toggle_switch(
-                                        "upd-auto-check-sw",
-                                        auto_upd_on,
-                                        connected && !busy,
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(rgb(p.text_secondary))
+                                            .child("每 6h 自动巡检"),
+                                    )
+                                    .child(
+                                        toggle_switch(
+                                            "upd-auto-check-sw",
+                                            auto_upd_on,
+                                            connected && !busy,
+                                            p,
+                                        )
+                                        .when(
+                                            connected && !busy,
+                                            |sw| {
+                                                sw.on_mouse_up(
+                                                    MouseButton::Left,
+                                                    cx.listener(move |_, _, _, cx| {
+                                                        let next = !auto_upd_on;
+                                                        ctrl_auto.update(cx, |c, cx| {
+                                                            c.save_toggle_patch(
+                                                                "upd-auto-check-sw",
+                                                                next,
+                                                                move |x| x.auto_upd_check = next,
+                                                                if next {
+                                                                    "已开启每 6h 自动巡检"
+                                                                } else {
+                                                                    "已关闭自动巡检"
+                                                                },
+                                                                cx,
+                                                            );
+                                                        });
+                                                    }),
+                                                )
+                                            },
+                                        ),
+                                    ),
+                            )
+                            .when_some(cg_release_url, |row, url| {
+                                row.child(
+                                    icon_action_button(
+                                        "upd-cg-download",
+                                        "icons/ui/ext.svg",
+                                        "官网下载",
+                                        ButtonKind::Secondary,
+                                        true,
                                         p,
                                     )
-                                    .when(connected && !busy, |sw| {
-                                        sw.on_mouse_up(
-                                            MouseButton::Left,
-                                            cx.listener(move |_, _, _, cx| {
-                                                let next = !auto_upd_on;
-                                                ctrl_auto.update(cx, |c, cx| {
-                                                    c.save_toggle_patch(
-                                                        "upd-auto-check-sw",
-                                                        next,
-                                                        move |x| x.auto_upd_check = next,
-                                                        if next {
-                                                            "已开启每 6h 自动巡检"
-                                                        } else {
-                                                            "已关闭自动巡检"
-                                                        },
-                                                        cx,
-                                                    );
-                                                });
-                                            }),
-                                        )
-                                    }),
-                                ),
-                        )
-                        .when_some(cg_release_url, |row, url| {
-                            row.child(
-                                icon_action_button(
-                                    "upd-cg-download",
-                                    "icons/ui/ext.svg",
-                                    "官网下载",
-                                    ButtonKind::Secondary,
-                                    true,
+                                    .h(px(29.))
+                                    .px(px(10.))
+                                    .on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| {
+                                            let u = url.to_owned();
+                                            ctrl_cg_dl.update(cx, |c, cx| {
+                                                c.open_url_async(u, cx);
+                                                c.set_toast("已打开 NOVA 官方下载页", true, cx);
+                                            });
+                                        }),
+                                    ),
+                                )
+                            })
+                            .child(
+                                spinning_action_button(
+                                    "upd-check-all-btn",
+                                    "icons/ui/refresh.svg",
+                                    if tripped {
+                                        "隔离期暂停"
+                                    } else if checking_all {
+                                        "巡检中…"
+                                    } else {
+                                        "全部巡检 (10)"
+                                    },
+                                    ButtonKind::Primary,
+                                    can_check_all,
+                                    checking_all,
                                     p,
                                 )
                                 .h(px(29.))
-                                .px(px(10.))
-                                .on_mouse_up(
-                                    MouseButton::Left,
-                                    cx.listener(move |_, _, _, cx| {
-                                        let u = url.to_owned();
-                                        ctrl_cg_dl.update(cx, |c, cx| {
-                                            c.open_url_async(u, cx);
-                                            c.set_toast(
-                                                "已打开 NOVA 官方下载页",
-                                                true,
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                                ),
-                            )
-                        })
-                        .child(
-                            spinning_action_button(
-                                "upd-check-all-btn",
-                                "icons/ui/refresh.svg",
-                                if tripped {
-                                    "隔离期暂停"
-                                } else if checking_all {
-                                    "巡检中…"
-                                } else {
-                                    "全部巡检 (10)"
-                                },
-                                ButtonKind::Primary,
-                                can_check_all,
-                                checking_all,
-                                p,
-                            )
-                            .h(px(29.))
-                            .px(px(12.))
-                            .when(can_check_all, |b| {
-                                b.on_mouse_up(
-                                    MouseButton::Left,
-                                    cx.listener(move |_, _, _, cx| {
-                                        ctrl_check_all.update(cx, |c, cx| {
-                                            c.send_request(
-                                                PipeRequest::CheckUpdates { component: None },
-                                                Some("已完成全部 10 项版本巡检"),
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                                )
-                            }),
-                        ),
-                ),
+                                .px(px(12.))
+                                .when(can_check_all, |b| {
+                                    b.on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| {
+                                            ctrl_check_all.update(cx, |c, cx| {
+                                                c.send_request(
+                                                    PipeRequest::CheckUpdates { component: None },
+                                                    Some("已完成全部 10 项版本巡检"),
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                    )
+                                }),
+                            ),
+                    ),
             ),
         )
-        // Band 2: antigravity-proxy Featured Injector Module
-        .child(
+        // Band 2: antigravity-proxy injector (Windows only: patches version.dll)
+        .when(!cfg!(target_os = "macos"), |page| {
+            page.child(
             div().w_full().min_w(px(0.)).flex().child(
                 bento_card_bloom(p, 16.0, 12.0, choreo.tile(0, 1))
                     .flex_1()
@@ -896,6 +902,7 @@ pub fn render_updates_page(
                 ),
             ),
         )
+        })
         // Band 3: 2x3 Symmetrical Grid
         .child(
             div()
@@ -904,47 +911,49 @@ pub fn render_updates_page(
                 .w_full()
                 .flex_1()
                 .gap(px(9.))
-                .child(choreo.slot(2).apply(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(px(3.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .text_size(px(12.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(p.text_primary))
-                                        .child("客户端与组件版本"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(rgb(p.text_muted))
-                                        .child("仅只读检测 · 绝不自动覆盖安装"),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(5.5))
-                                .when_some(grid_summary_dot, |row, dot| {
-                                    row.child(status_dot(dot, 5.5))
-                                })
-                                .child(
-                                    mono_tabular(grid_summary_text)
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(grid_summary_color)),
-                                ),
-                        ),
-                ))
+                .child(
+                    choreo.slot(2).apply(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px(px(3.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(p.text_primary))
+                                            .child("客户端与组件版本"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(rgb(p.text_muted))
+                                            .child("仅只读检测 · 绝不自动覆盖安装"),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.5))
+                                    .when_some(grid_summary_dot, |row, dot| {
+                                        row.child(status_dot(dot, 5.5))
+                                    })
+                                    .child(
+                                        mono_tabular(grid_summary_text)
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(grid_summary_color)),
+                                    ),
+                            ),
+                    ),
+                )
                 .children(grid_rows),
         )
 }

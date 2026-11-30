@@ -1448,6 +1448,94 @@ pub fn fetch_codex_desktop_latest(
     Err(head_err)
 }
 
+/// Sparkle appcast for the OpenAI desktop app installed on macOS. Codex.app (26.x) and
+/// ChatGPT.app (1.2026.x) publish separate feeds; pick the one matching the local version scheme.
+pub const OPENAI_CODEX_MAC_APPCAST: &str =
+    "https://persistent.oaistatic.com/codex-app-prod/appcast.xml";
+pub const OPENAI_CHATGPT_MAC_APPCAST: &str =
+    "https://persistent.oaistatic.com/sidekick/public/sparkle_public_appcast.xml";
+
+pub fn mac_openai_appcast_for(local: Option<&str>) -> &'static str {
+    match local.and_then(|v| v.trim().split('.').next()?.parse::<u64>().ok()) {
+        Some(major) if major < 20 => OPENAI_CHATGPT_MAC_APPCAST,
+        _ => OPENAI_CODEX_MAC_APPCAST,
+    }
+}
+
+/// Highest `sparkle:shortVersionString` in an appcast (element or attribute form).
+pub fn parse_sparkle_appcast_latest(
+    xml: &str,
+    release_url: &str,
+) -> PlatformResult<RemoteClientVersion> {
+    let key = "sparkle:shortVersionString";
+    let mut best: Option<(String, Option<String>)> = None;
+    for item in xml.split("<item").skip(1) {
+        let item = item.split("</item>").next().unwrap_or("");
+        let mut found: Option<String> = None;
+        if let Some(i) = item.find(&format!("<{key}>")) {
+            let rest = &item[i + key.len() + 2..];
+            found = rest.split('<').next().map(|v| v.trim().to_string());
+        } else if let Some(i) = item.find(&format!("{key}=\"")) {
+            let rest = &item[i + key.len() + 2..];
+            found = rest.split('"').next().map(|v| v.trim().to_string());
+        }
+        let Some(raw) = found else { continue };
+        let ver = normalize_version(&raw);
+        if ver.is_empty() || parse_semver_parts(&ver).is_none() {
+            continue;
+        }
+        let asset = item
+            .find("url=\"")
+            .and_then(|i| item[i + 5..].split('"').next())
+            .filter(|u| u.starts_with("https://"))
+            .map(str::to_string);
+        let newer = match &best {
+            None => true,
+            Some((b, _)) => is_version_newer(&ver, b),
+        };
+        if newer {
+            best = Some((ver, asset));
+        }
+    }
+    let (version, asset_url) =
+        best.ok_or_else(|| PlatformError::Network("OpenAI 桌面更新源缺少有效版本号".into()))?;
+    Ok(RemoteClientVersion {
+        version,
+        release_url: Some(release_url.into()),
+        asset_url,
+        published_ymd: None,
+    })
+}
+
+pub fn fetch_mac_openai_desktop_latest(
+    route: &ProbeRoute,
+    local: Option<&str>,
+    timeout: Duration,
+) -> PlatformResult<RemoteClientVersion> {
+    if let ProbeRoute::Skip(reason) = route {
+        return Err(PlatformError::Network(reason.clone()));
+    }
+    let url = mac_openai_appcast_for(local);
+    let agent = build_update_agent(route, timeout, MAX_PROBE_REDIRECTS)?;
+    let resp = match get_update_url_with_safe_redirects(&agent, route, url, None, timeout) {
+        Ok(r) => r,
+        Err(Ok(err_resp)) => {
+            return Err(PlatformError::Network(format!(
+                "OpenAI 桌面更新源请求失败（HTTP {}）",
+                err_resp.status()
+            )))
+        }
+        Err(Err(err)) => return Err(err),
+    };
+    let body = read_response_body(route, resp)?;
+    let release = if url == OPENAI_CODEX_MAC_APPCAST {
+        "https://chatgpt.com/codex"
+    } else {
+        "https://chatgpt.com/download"
+    };
+    parse_sparkle_appcast_latest(&body, release)
+}
+
 /// Parse `https://registry.npmjs.org/<pkg>/latest` JSON payload for `"version"`.
 pub fn parse_npm_latest_version(
     json_body: &str,
@@ -1559,7 +1647,12 @@ fn fetch_antigravity_ide_from_base(
     arch_seg: &str,
     timeout: Duration,
 ) -> PlatformResult<RemoteClientVersion> {
-    let url = format!("{base}/latest-{arch_seg}-win.yml");
+    let os_seg = if cfg!(target_os = "macos") {
+        "mac"
+    } else {
+        "win"
+    };
+    let url = format!("{base}/latest-{arch_seg}-{os_seg}.yml");
     let agent = build_update_agent(route, timeout, MAX_PROBE_REDIRECTS)?;
     let resp = match get_update_url_with_safe_redirects(&agent, route, &url, None, timeout) {
         Ok(r) => r,
@@ -2236,7 +2329,17 @@ pub fn check_all_updates_full(
         if matches(&["codex_desktop", "codex-desktop", "chatgpt"]) {
             client_handles.push((
                 "codex_desktop",
-                s.spawn(|| fetch_codex_desktop_latest(route, arch, DEFAULT_UPDATE_CHECK_TIMEOUT)),
+                s.spawn(|| {
+                    if cfg!(target_os = "macos") {
+                        fetch_mac_openai_desktop_latest(
+                            route,
+                            local.codex_desktop.as_deref(),
+                            DEFAULT_UPDATE_CHECK_TIMEOUT,
+                        )
+                    } else {
+                        fetch_codex_desktop_latest(route, arch, DEFAULT_UPDATE_CHECK_TIMEOUT)
+                    }
+                }),
             ));
         }
         if matches(&["codex_cli", "codex-cli", "codex"]) {
@@ -2270,13 +2373,15 @@ pub fn check_all_updates_full(
                 }),
             ));
         }
-        if matches(&[
-            "antigravity_cn",
-            "antigravity-cn",
-            "antigravity-desktop-cn",
-            "plugins",
-            "antigravity_plugins",
-        ]) {
+        if !cfg!(target_os = "macos")
+            && matches(&[
+                "antigravity_cn",
+                "antigravity-cn",
+                "antigravity-desktop-cn",
+                "plugins",
+                "antigravity_plugins",
+            ])
+        {
             client_handles.push((
                 "antigravity_cn",
                 s.spawn(|| {
@@ -2392,6 +2497,36 @@ pub fn check_all_updates(
         prev,
         now_secs,
     )
+}
+
+#[cfg(test)]
+mod mac_feed_tests {
+    use super::*;
+
+    #[test]
+    fn appcast_picks_highest_short_version_in_either_form() {
+        let xml = r#"<rss><channel>
+<item><title>26.1110.1</title><sparkle:shortVersionString>26.1110.1</sparkle:shortVersionString><enclosure url="https://persistent.oaistatic.com/a.zip" sparkle:version="1"/></item>
+<item><title>26.1120.50957</title><enclosure url="https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-arm64-26.1120.50957.zip" sparkle:version="30866" sparkle:shortVersionString="26.1120.50957"/></item>
+</channel></rss>"#;
+        let r = parse_sparkle_appcast_latest(xml, "https://chatgpt.com/codex").unwrap();
+        assert_eq!(r.version, "26.1120.50957");
+        assert!(r.asset_url.unwrap().ends_with("26.1120.50957.zip"));
+        assert!(parse_sparkle_appcast_latest("<rss></rss>", "x").is_err());
+    }
+
+    #[test]
+    fn appcast_choice_follows_local_version_scheme() {
+        assert_eq!(
+            mac_openai_appcast_for(Some("1.2026.180")),
+            OPENAI_CHATGPT_MAC_APPCAST
+        );
+        assert_eq!(
+            mac_openai_appcast_for(Some("26.1110.1")),
+            OPENAI_CODEX_MAC_APPCAST
+        );
+        assert_eq!(mac_openai_appcast_for(None), OPENAI_CODEX_MAC_APPCAST);
+    }
 }
 
 #[cfg(test)]
