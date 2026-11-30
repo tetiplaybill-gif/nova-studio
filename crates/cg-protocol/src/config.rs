@@ -236,6 +236,10 @@ pub struct Config {
     /// M4: Sovereign Multi-Account Isolated Vaults.
     #[serde(default)]
     pub vaults: Vec<AccountVault>,
+    /// The 账号仓 whose Codex login plain `codex` uses (and the usage cards mark as default).
+    /// `None` keeps the system login (`~/.codex`). Claude Code is not affected.
+    #[serde(default)]
+    pub default_codex_vault: Option<String>,
     /// M6: `FastHookGate` O(1) snapshot freshness TTL in seconds (`10..=300`, default `45`).
     #[serde(default = "default_hook_ttl_secs")]
     pub hook_freshness_ttl_secs: u64,
@@ -328,6 +332,7 @@ impl Default for Config {
             enforce_electron_hygiene_flags: true,
             enable_stun_dns_audit: true,
             vaults: Vec::new(),
+            default_codex_vault: None,
             hook_freshness_ttl_secs: default_hook_ttl_secs(),
             hook_fail_mode: HookFailMode::default(),
             wsl_bridge_enabled: true,
@@ -525,6 +530,12 @@ impl Config {
             }
         }
         self.vaults = clean_vaults;
+        // A default account must still exist and be enabled.
+        self.default_codex_vault = self
+            .default_codex_vault
+            .take()
+            .map(|id| id.trim().to_ascii_lowercase())
+            .filter(|id| self.vaults.iter().any(|v| &v.id == id && v.enabled));
         self.proxy_host = self.proxy_host.trim().to_string();
         if self.proxy_host.is_empty() {
             self.proxy_host = default_proxy_host();

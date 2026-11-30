@@ -143,14 +143,20 @@ pub(crate) fn approved_snapshot(id: &str) -> Result<Box<cg_protocol::GuardSnapsh
         _ => Err("守护服务没有返回启动许可".into()),
     }
 }
-pub(crate) fn vault_gate(id: &str) -> Result<cg_protocol::GuardSnapshot, String> {
+/// Checks `id`'s egress contract (pinned IP / region / ASN) for `agent` (`codex` or
+/// `claude-code`), then the normal launch gate for `gate` (`codex` or `claude`).
+pub(crate) fn vault_gate(
+    id: &str,
+    agent: &str,
+    gate: &str,
+) -> Result<cg_protocol::GuardSnapshot, String> {
     let (_, socket) = control_path().map_err(|e| e.to_string())?;
     let ask = |req| {
         let s = UnixStream::connect(&socket).map_err(|_| "本机守护服务尚未就绪".to_string())?;
         local_socket::call(s, &req, Duration::from_secs(100)).map_err(|e| e.to_string())
     };
     let verdict = ask(PipeRequest::FastHookGate {
-        agent_id: "codex".into(),
+        agent_id: agent.into(),
         vault_id: Some(id.into()),
         hook_event: None,
     })?;
@@ -163,7 +169,7 @@ pub(crate) fn vault_gate(id: &str) -> Result<cg_protocol::GuardSnapshot, String>
         _ => return Err("守护服务未返回账号仓许可".into()),
     }
     match ask(PipeRequest::CheckLaunchGate {
-        agent_id: Some("codex".into()),
+        agent_id: Some(gate.into()),
     })? {
         PipeResponse::LaunchGate {
             allowed: true,

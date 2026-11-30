@@ -1,5 +1,6 @@
 pub mod account;
 pub mod account_ui;
+pub mod antigravity;
 pub mod app;
 pub mod assets;
 pub mod claude_desktop;

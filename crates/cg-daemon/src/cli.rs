@@ -42,6 +42,12 @@ pub enum CliCommand {
         app: VaultAppTarget,
         extra_args: Vec<String>,
     },
+    /// Prints `env<TAB>NAME<TAB>VALUE` lines that point `agent` at the chosen 账号仓
+    /// (`--vault`, else `CG_VAULT_ID`, else for Codex the default account). No lines = system login.
+    AccountEnv {
+        agent: String,
+        vault: Option<String>,
+    },
     CleanRoomScan,
     Restore,
     UnhookAll,
@@ -89,6 +95,7 @@ COMMANDS:
     --help, -h                     Print this help
 
 OPTIONS:
+    --account-env, account-env     Print env lines pointing --agent at the chosen account (Codex: default account if no --vault)
     --agent <ID>                   With --hook-gate: CLI agent ID (default: claude-code)
     --vault <ID>                   With --hook-gate / vault launch: Sovereign Vault ID (or CG_VAULT_ID env)
     --hook-event, --event <NAME>   With --hook-gate: hook lifecycle event (UserPromptSubmit | PreToolUse)
@@ -139,6 +146,7 @@ pub fn parse_args(args: &[String]) -> Result<CliArgs, String> {
             }
             "--check" | "check" => mode = Some("check"),
             "--hook-gate" | "hook-gate" => mode = Some("hook_gate"),
+            "--account-env" | "account-env" => mode = Some("account_env"),
             "--cleanroom-scan" | "cleanroom-scan" => mode = Some("cleanroom_scan"),
             "--launch-vault" => {
                 i += 1;
@@ -231,6 +239,7 @@ pub fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                 extra_args,
             }
         }
+        Some("account_env") => CliCommand::AccountEnv { agent, vault },
         Some("cleanroom_scan") => CliCommand::CleanRoomScan,
         Some("restore") => CliCommand::Restore,
         Some("unhook_all") => CliCommand::UnhookAll,
@@ -322,6 +331,10 @@ pub fn run_cli_with_executor(
                 hook_event,
                 exit_code_block,
             )
+        }
+        CliCommand::AccountEnv { agent, vault } => {
+            let explicit = vault.or_else(|| std::env::var("CG_VAULT_ID").ok());
+            run_account_env(&pipe_name, parsed.timeout_ms, &agent, explicit)
         }
         CliCommand::LaunchVault {
             vault_id,
@@ -445,6 +458,101 @@ fn format_hook_block_output(
             stderr: None,
         }
     }
+}
+
+fn run_account_env(
+    pipe_name: &str,
+    connect_timeout_ms: u32,
+    agent: &str,
+    explicit: Option<String>,
+) -> CliOutput {
+    let fail = |msg: String| CliOutput {
+        exit_code: 2,
+        json: None,
+        text: None,
+        stderr: Some(format!("🛡️ [NovaGuard 账号仓] {msg}")),
+    };
+    let snapshot =
+        match PipeClient::connect(pipe_name, connect_timeout_ms.min(3000)).and_then(|mut c| {
+            c.set_call_timeout_ms(5_000);
+            c.call(&PipeRequest::GetSnapshot)
+        }) {
+            Ok(PipeResponse::Snapshot { snapshot }) => snapshot,
+            Ok(other) => return fail(format!("守护服务返回了非预期响应：{other:?}")),
+            // Offline: an explicitly chosen account cannot be verified, so refuse. Without one,
+            // fall through to the hook gate, which applies the offline policy.
+            Err(err) if explicit.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
+                return fail(format!(
+                    "守护服务不可达（{err}），无法确认账号仓，已拒绝启动"
+                ));
+            }
+            Err(_) => {
+                return CliOutput {
+                    exit_code: 0,
+                    json: None,
+                    text: None,
+                    stderr: None,
+                };
+            }
+        };
+    match account_env_lines(&snapshot.config, explicit.as_deref(), agent, |v| {
+        cg_platform::vault_win::ensure_vault_layout(v).map(|p| {
+            cg_protocol::accounts::AccountHomes {
+                codex: p.codex_home,
+                codex_sqlite: p.codex_sqlite_home,
+                claude_code: p.claude_code_home,
+                antigravity: p.antigravity_ide,
+            }
+        })
+    }) {
+        Ok(lines) => CliOutput {
+            exit_code: 0,
+            json: None,
+            text: (!lines.is_empty()).then(|| lines.join("\n")),
+            stderr: None,
+        },
+        Err(msg) => fail(msg),
+    }
+}
+
+/// Resolves the account for `agent` and renders its environment. `explicit` is `--vault` or
+/// `CG_VAULT_ID`: an empty value forces the system login. `layout` prepares the account's
+/// folders and returns where they are.
+pub(crate) fn account_env_lines(
+    cfg: &cg_protocol::Config,
+    explicit: Option<&str>,
+    agent: &str,
+    layout: impl FnOnce(
+        &cg_protocol::AccountVault,
+    ) -> Result<cg_protocol::accounts::AccountHomes, String>,
+) -> Result<Vec<String>, String> {
+    if !matches!(agent, "codex" | "claude-code") {
+        return Err(format!("不支持的客户端：{agent}"));
+    }
+    let vault = match explicit.map(|s| s.trim().to_ascii_lowercase()) {
+        Some(id) if id.is_empty() => return Ok(Vec::new()),
+        Some(id) => cfg
+            .vaults
+            .iter()
+            .find(|v| v.id == id && v.enabled)
+            .ok_or_else(|| format!("账号仓「{id}」已停用或不存在，已拒绝启动"))?,
+        None if agent == "codex" => match cg_protocol::accounts::default_codex_vault(cfg) {
+            Some(v) => v,
+            None => return Ok(Vec::new()),
+        },
+        None => return Ok(Vec::new()),
+    };
+    let homes = layout(vault)?;
+    let env = cg_protocol::accounts::cli_env(vault, &homes, agent, &cfg.proxy_host);
+    for (k, v) in &env {
+        if v.chars().any(|c| c.is_control()) {
+            return Err(format!("{k} 含无法使用的字符"));
+        }
+    }
+    Ok(env
+        .into_iter()
+        .map(|(k, v)| format!("env\t{k}\t{v}"))
+        .collect())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1227,6 +1335,66 @@ mod tests {
 
         let cr = parse_args(&["--cleanroom-scan".into()]).unwrap();
         assert_eq!(cr.command, CliCommand::CleanRoomScan);
+    }
+
+    #[test]
+    fn account_env_picks_explicit_then_default_then_system() {
+        let vault = |id: &str| {
+            let mut v: cg_protocol::AccountVault =
+                serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap();
+            v.dedicated_proxy_port = Some(7900);
+            v
+        };
+        let mut cfg = cg_protocol::Config {
+            vaults: vec![vault("work"), vault("home")],
+            default_codex_vault: Some("work".into()),
+            ..Default::default()
+        };
+        let dir = std::env::temp_dir().join(format!("nova-acc-env-{}", std::process::id()));
+        let layout = |v: &cg_protocol::AccountVault| {
+            cg_platform::vault_win::ensure_vault_layout_in(&dir, v).map(|p| {
+                cg_protocol::accounts::AccountHomes {
+                    codex: p.codex_home,
+                    codex_sqlite: p.codex_sqlite_home,
+                    claude_code: p.claude_code_home,
+                    antigravity: p.antigravity_ide,
+                }
+            })
+        };
+        let lines = account_env_lines(&cfg, None, "codex", layout).unwrap();
+        assert!(lines[0] == "env\tCG_VAULT_ID\twork");
+        assert!(lines
+            .iter()
+            .any(|l| l.starts_with("env\tCODEX_HOME\t") && l.ends_with("codex_home")));
+        assert!(lines
+            .iter()
+            .any(|l| l == "env\tHTTPS_PROXY\thttp://127.0.0.1:7900"));
+        // Login folders exist and Codex is told to keep its login in a file there.
+        assert!(dir.join("work").join("codex_home").join("sqlite").is_dir());
+        let toml = std::fs::read_to_string(dir.join("work/codex_home/config.toml")).unwrap();
+        assert!(toml.contains("cli_auth_credentials_store = \"file\""));
+
+        let lines = account_env_lines(&cfg, Some(" HOME "), "claude-code", layout).unwrap();
+        assert!(lines[0] == "env\tCG_VAULT_ID\thome");
+        assert!(lines
+            .iter()
+            .any(|l| l.starts_with("env\tCLAUDE_CONFIG_DIR\t")));
+        assert!(!lines.iter().any(|l| l.contains("CODEX_HOME")));
+
+        assert!(account_env_lines(&cfg, Some(""), "codex", layout)
+            .unwrap()
+            .is_empty());
+        assert!(account_env_lines(&cfg, Some("gone"), "codex", layout).is_err());
+        assert!(account_env_lines(&cfg, None, "cursor", layout).is_err());
+        // The default account is for Codex only; plain `claude` keeps the system login.
+        assert!(account_env_lines(&cfg, None, "claude-code", layout)
+            .unwrap()
+            .is_empty());
+        cfg.default_codex_vault = None;
+        assert!(account_env_lines(&cfg, None, "codex", layout)
+            .unwrap()
+            .is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

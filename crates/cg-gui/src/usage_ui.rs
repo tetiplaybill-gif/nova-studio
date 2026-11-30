@@ -13,6 +13,24 @@ use std::time::Duration;
 
 /// CodexBar's fixed 5-minute cadence.
 const REFRESH_SECS: u64 = 300;
+/// CodexBar shows at most six Codex accounts; the system login is one of them.
+const MAX_ACCOUNTS: usize = 5;
+
+/// One running Antigravity: the system login (`id: None`) or a 账号仓.
+#[derive(Clone)]
+pub struct AntigravityCard {
+    pub id: Option<String>,
+    pub name: String,
+    pub state: CardState,
+}
+
+/// A 账号仓 with its own Codex login.
+#[derive(Clone)]
+pub struct AccountCard {
+    pub id: String,
+    pub name: String,
+    pub state: CardState,
+}
 
 #[derive(Clone, Default)]
 pub struct CardState {
@@ -40,6 +58,16 @@ struct Prefs {
 pub struct UsageCards {
     pub claude: CardState,
     pub codex: CardState,
+    /// Signed-in 账号仓 Codex logins, in 账号仓 order.
+    pub accounts: Vec<AccountCard>,
+    /// Enabled 账号仓 without a Codex login yet: `(id, name)`.
+    pub unsigned: Vec<(String, String)>,
+    /// Running Antigravity windows by account (system first).
+    pub antigravity: Vec<AntigravityCard>,
+    /// Enabled 账号仓 whose Antigravity is not open: `(id, name)`.
+    pub antigravity_closed: Vec<(String, String)>,
+    pub antigravity_loading: bool,
+    pub antigravity_error: Option<String>,
     pub show_used: bool,
     claude_keychain_ok: bool,
     claude_desktop_ok: bool,
@@ -60,6 +88,12 @@ impl UsageCards {
         Self {
             claude: CardState::default(),
             codex: CardState::default(),
+            accounts: Vec::new(),
+            unsigned: Vec::new(),
+            antigravity: Vec::new(),
+            antigravity_closed: Vec::new(),
+            antigravity_loading: false,
+            antigravity_error: None,
             show_used: prefs.show_used,
             claude_keychain_ok: prefs.claude_keychain_ok,
             claude_desktop_ok: prefs.claude_desktop_ok,
@@ -80,7 +114,8 @@ impl UsageCards {
     fn card_mut(&mut self, p: Provider) -> &mut CardState {
         match p {
             Provider::Claude => &mut self.claude,
-            Provider::Codex => &mut self.codex,
+            // Antigravity cards live in `antigravity`; refresh never routes them here.
+            Provider::Codex | Provider::Antigravity => &mut self.codex,
         }
     }
 }
@@ -114,6 +149,56 @@ pub fn usage_route(s: &GuardSnapshot, now: u64) -> Result<Option<String>, String
         (AccessLevel::Tun, _) => Ok(None),
         _ => Err("等待守护核验代理后读取额度".into()),
     }
+}
+
+/// How to reach Codex for one 账号仓, so the token is only ever used from that account's IP:
+/// its dedicated port; or, without one, the verified route when the account has no IP rules
+/// or its rules are confirmed. The flag asks for the daemon's own gate first (macOS, where the
+/// snapshot cannot confirm the rules).
+fn account_route(
+    s: &GuardSnapshot,
+    vault: &cg_protocol::AccountVault,
+    base: &Result<Option<String>, String>,
+) -> Result<(Option<String>, bool), String> {
+    let base = base.clone()?;
+    if let Some(port) = vault.dedicated_proxy_port.filter(|p| *p > 0) {
+        let host = s.config.proxy_host.trim();
+        let host = if host.is_empty() {
+            "127.0.0.1".to_string()
+        } else if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_string()
+        };
+        return Ok((Some(format!("http://{host}:{port}")), false));
+    }
+    let pinned = !vault.pinned_ips.is_empty()
+        || !vault.pinned_regions.is_empty()
+        || vault.pinned_asn.is_some();
+    if !pinned {
+        return Ok((base, false));
+    }
+    if cfg!(target_os = "macos") {
+        return Ok((base, true));
+    }
+    let confirmed = s
+        .vaults
+        .iter()
+        .any(|r| r.id == vault.id && r.egress_matches_contract);
+    if confirmed {
+        Ok((base, false))
+    } else {
+        Err("等待核验此账号的出口 IP".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn account_gate(id: &str) -> Result<(), String> {
+    crate::mac_guard::codex_account_gate(id)
+}
+#[cfg(not(target_os = "macos"))]
+fn account_gate(_id: &str) -> Result<(), String> {
+    Ok(())
 }
 
 impl AppController {
@@ -151,6 +236,7 @@ impl AppController {
                                 usage::fetch_claude(proxy.as_deref(), keychain_ok, desktop_ok)
                             }
                             Provider::Codex => usage::fetch_codex(proxy.as_deref()),
+                            Provider::Antigravity => Err(String::new()),
                         });
                         (fetched, usage::scan_costs(provider))
                     })
@@ -200,6 +286,8 @@ impl AppController {
             })
             .detach();
         }
+        self.usage_refresh_accounts(generation, &route, cx);
+        self.usage_refresh_antigravity(generation, cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -212,6 +300,198 @@ impl AppController {
             });
         })
         .detach();
+    }
+
+    /// Rebuilds the 账号仓 Codex list (keeping each card's last reading) and refreshes each one
+    /// through its own route.
+    fn usage_refresh_accounts(
+        &mut self,
+        generation: u64,
+        route: &Result<Option<String>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(snap) = self.snapshot.clone() else {
+            return;
+        };
+        let mut old = std::mem::take(&mut self.usage.accounts);
+        let mut jobs = Vec::new();
+        self.usage.unsigned.clear();
+        for v in snap.config.vaults.iter().filter(|v| v.enabled) {
+            let Some(home) = usage::vault_codex_home(&v.id) else {
+                continue;
+            };
+            if !cg_protocol::accounts::codex_logged_in(&home) {
+                self.usage.unsigned.push((v.id.clone(), v.name.clone()));
+                continue;
+            }
+            if self.usage.accounts.len() >= MAX_ACCOUNTS {
+                continue;
+            }
+            let state = old
+                .iter()
+                .position(|a| a.id == v.id)
+                .map(|i| old.swap_remove(i).state)
+                .unwrap_or_default();
+            self.usage.accounts.push(AccountCard {
+                id: v.id.clone(),
+                name: v.name.clone(),
+                state: CardState {
+                    loading: true,
+                    ..state
+                },
+            });
+            jobs.push((v.id.clone(), home, account_route(&snap, v, route)));
+        }
+        for (id, home, plan) in jobs {
+            cx.spawn(async move |this, cx| {
+                let gate_id = id.clone();
+                let (fetched, cost) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let fetched = plan.and_then(|(proxy, check)| {
+                            if check {
+                                account_gate(&gate_id)?;
+                            }
+                            usage::fetch_codex_in(&home, proxy.as_deref())
+                        });
+                        (fetched, usage::scan_codex_costs_for(&home))
+                    })
+                    .await;
+                let _ = this.update(cx, |c, cx| {
+                    if c.usage.generation != generation {
+                        return;
+                    }
+                    if let Some(a) = c.usage.accounts.iter_mut().find(|a| a.id == id) {
+                        a.state.loading = false;
+                        a.state.cost = Some(cost);
+                        match fetched {
+                            Ok(s) => {
+                                a.state.snap = Some(s);
+                                a.state.error = None;
+                            }
+                            Err(e) => a.state.error = Some(e),
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Reads every running Antigravity's local quota (Gemini included) in one pass. Only
+    /// 127.0.0.1 is contacted, so this needs no verified route.
+    fn usage_refresh_antigravity(&mut self, generation: u64, cx: &mut Context<Self>) {
+        let vaults: Vec<(String, String)> = self
+            .snapshot
+            .as_deref()
+            .map(|s| {
+                s.config
+                    .vaults
+                    .iter()
+                    .filter(|v| v.enabled)
+                    .map(|v| (v.id.clone(), v.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let dirs: Vec<(String, std::path::PathBuf)> = vaults
+            .iter()
+            .filter_map(|(id, _)| usage::vault_homes(id).map(|h| (id.clone(), h.antigravity)))
+            .collect();
+        self.usage.antigravity_loading = true;
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { crate::antigravity::read_all(&dirs, usage::now()) })
+                .await;
+            let _ = this.update(cx, |c, cx| {
+                if c.usage.generation != generation {
+                    return;
+                }
+                let u = &mut c.usage;
+                u.antigravity_loading = false;
+                let found = match read {
+                    Ok(found) => {
+                        u.antigravity_error = None;
+                        found
+                    }
+                    Err(e) => {
+                        u.antigravity_error = Some(e);
+                        cx.notify();
+                        return;
+                    }
+                };
+                let mut old = std::mem::take(&mut u.antigravity);
+                let mut cards = Vec::new();
+                let mut order: Vec<(Option<String>, String)> = vec![(None, "本机".into())];
+                order.extend(vaults.iter().map(|(id, n)| (Some(id.clone()), n.clone())));
+                u.antigravity_closed.clear();
+                for (id, name) in order {
+                    let owner = match &id {
+                        None => crate::antigravity::Owner::System,
+                        Some(v) => crate::antigravity::Owner::Vault(v.clone()),
+                    };
+                    let Some((_, result)) = found.iter().find(|(o, _)| *o == owner) else {
+                        if let Some(v) = id {
+                            u.antigravity_closed.push((v, name));
+                        }
+                        continue;
+                    };
+                    let mut state = old
+                        .iter()
+                        .position(|a| a.id == id)
+                        .map(|i| old.swap_remove(i).state)
+                        .unwrap_or_default();
+                    match result {
+                        Ok(s) => {
+                            state.snap = Some(s.clone());
+                            state.error = None;
+                        }
+                        Err(e) => state.error = Some(e.clone()),
+                    }
+                    cards.push(AntigravityCard { id, name, state });
+                }
+                u.antigravity = cards;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Opens Antigravity inside the 账号仓 (through its IP gate and its own proxy).
+    pub fn usage_open_antigravity(&mut self, id: String, cx: &mut Context<Self>) {
+        self.send_request_msg(
+            cg_protocol::PipeRequest::LaunchVault {
+                vault_id: id,
+                app: cg_protocol::VaultAppTarget::AntigravityIde,
+                extra_args: Vec::new(),
+            },
+            Some("已在账号仓打开 Antigravity，额度会在下次刷新时出现".into()),
+            cx,
+        );
+    }
+
+    /// Plain `codex` in a terminal uses this account's login (`None` = the system login).
+    pub fn usage_set_default_codex(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let msg = if id.is_some() {
+            "已设为默认 Codex 账号，新开的 codex 将使用此账号"
+        } else {
+            "codex 已改回使用本机系统登录"
+        };
+        self.save_config_patch(move |cfg| cfg.default_codex_vault = id, msg, cx);
+    }
+
+    /// Opens Codex inside the 账号仓 (through its IP gate) so the user can sign in there.
+    pub fn usage_sign_in_codex(&mut self, id: String, cx: &mut Context<Self>) {
+        self.send_request_msg(
+            cg_protocol::PipeRequest::LaunchVault {
+                vault_id: id,
+                app: cg_protocol::VaultAppTarget::CodexCli,
+                extra_args: Vec::new(),
+            },
+            Some("已在账号仓打开 Codex，按提示登录后点「刷新」".into()),
+            cx,
+        );
     }
 
     pub fn usage_toggle_used(&mut self, cx: &mut Context<Self>) {
@@ -332,10 +612,14 @@ fn divider(p: &ThemePalette) -> Div {
     div().h(px(1.)).w_full().bg(rgb(p.card_border))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_card(
     provider: Provider,
+    title: String,
+    key: &str,
     state: &CardState,
     show_used: bool,
+    footer: Option<Div>,
     ctrl: &Entity<AppController>,
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
@@ -384,7 +668,7 @@ fn render_card(
                                         .text_size(px(14.5))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(rgb(p.text_primary))
-                                        .child(provider.name()),
+                                        .child(title),
                                 ),
                         )
                         .when_some(snap.and_then(|s| s.email.clone()), |d, e| {
@@ -411,11 +695,7 @@ fn render_card(
                                 .gap(px(6.))
                                 .when(state.loading, |d| {
                                     d.child(spinning_ui_icon(
-                                        if provider == Provider::Claude {
-                                            "usage-spin-claude"
-                                        } else {
-                                            "usage-spin-codex"
-                                        },
+                                        gpui::ElementId::Name(format!("usage-spin-{key}").into()),
                                         "icons/ui/refresh.svg",
                                         11.0,
                                         p.text_muted,
@@ -613,7 +893,44 @@ fn render_card(
                 }),
         );
     }
+    if let Some(f) = footer {
+        card = card.child(divider(p)).child(f);
+    }
     card
+}
+
+/// "默认账号" badge, or a button making this login the one plain `codex` uses.
+fn default_footer(
+    id: Option<String>,
+    is_default: bool,
+    key: &str,
+    ctrl: &Entity<AppController>,
+    p: &'static ThemePalette,
+    cx: &mut Context<ConsoleWindowView>,
+) -> Div {
+    let row = div().flex().items_center().justify_between().gap(px(8.));
+    if is_default {
+        return row
+            .child(muted("终端里的 codex 使用此账号", p))
+            .child(status_pill("默认", BadgeTone::Pass, p));
+    }
+    let ctrl = ctrl.clone();
+    row.child(muted("", p)).child(
+        action_button(
+            gpui::ElementId::Name(format!("usage-default-{key}").into()),
+            "设为默认",
+            ButtonKind::Ghost,
+            true,
+            p,
+        )
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                let id = id.clone();
+                ctrl.update(cx, |c, cx| c.usage_set_default_codex(id, cx));
+            }),
+        ),
+    )
 }
 
 /// The full "AI 用量" section for Overview.
@@ -622,19 +939,118 @@ pub fn render_usage_section(
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
 ) -> Div {
-    let (claude, codex, show_used, busy) = {
+    let (ag_cards, ag_closed, ag_error, ag_loading) = {
         let r = ctrl.read(cx);
+        (
+            r.usage.antigravity.clone(),
+            r.usage.antigravity_closed.clone(),
+            r.usage.antigravity_error.clone(),
+            r.usage.antigravity_loading,
+        )
+    };
+    let (claude, codex, accounts, unsigned, default_id, show_used, busy) = {
+        let r = ctrl.read(cx);
+        let default_id = r.snapshot.as_deref().and_then(|s| {
+            cg_protocol::accounts::default_codex_vault(&s.config).map(|v| v.id.clone())
+        });
         (
             r.usage.claude.clone(),
             r.usage.codex.clone(),
+            r.usage.accounts.clone(),
+            r.usage.unsigned.clone(),
+            default_id,
             r.usage.show_used,
-            r.usage.claude.loading || r.usage.codex.loading,
+            r.usage.claude.loading
+                || r.usage.codex.loading
+                || r.usage.accounts.iter().any(|a| a.state.loading),
         )
     };
+    let multi = !accounts.is_empty() || !unsigned.is_empty();
     let ctrl_refresh = ctrl.clone();
     let ctrl_toggle = ctrl.clone();
-    let claude_card = render_card(Provider::Claude, &claude, show_used, &ctrl, p, cx);
-    let codex_card = render_card(Provider::Codex, &codex, show_used, &ctrl, p, cx);
+    let claude_card = render_card(
+        Provider::Claude,
+        Provider::Claude.name().into(),
+        "claude",
+        &claude,
+        show_used,
+        None,
+        &ctrl,
+        p,
+        cx,
+    );
+    let system_footer =
+        multi.then(|| default_footer(None, default_id.is_none(), "system", &ctrl, p, cx));
+    let codex_card = render_card(
+        Provider::Codex,
+        if multi {
+            "Codex · 本机登录".into()
+        } else {
+            Provider::Codex.name().into()
+        },
+        "codex",
+        &codex,
+        show_used,
+        system_footer,
+        &ctrl,
+        p,
+        cx,
+    );
+    let mut account_cards: Vec<Div> = Vec::new();
+    for a in &accounts {
+        let key = format!("vault-{}", a.id);
+        let footer = default_footer(
+            Some(a.id.clone()),
+            default_id.as_deref() == Some(a.id.as_str()),
+            &key,
+            &ctrl,
+            p,
+            cx,
+        );
+        account_cards.push(render_card(
+            Provider::Codex,
+            format!("Codex · {}", a.name),
+            &key,
+            &a.state,
+            show_used,
+            Some(footer),
+            &ctrl,
+            p,
+            cx,
+        ));
+    }
+    let rows = pair_rows(account_cards);
+    let sign_in_row = (!unsigned.is_empty()).then(|| {
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(muted("这些账号仓还没有登录 Codex：", p));
+        for (id, name) in unsigned {
+            let ctrl = ctrl.clone();
+            row = row.child(
+                action_button(
+                    gpui::ElementId::Name(format!("usage-signin-{id}").into()),
+                    format!("{name} · 登录 Codex"),
+                    ButtonKind::Ghost,
+                    true,
+                    p,
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        let id = id.clone();
+                        ctrl.update(cx, |c, cx| c.usage_sign_in_codex(id, cx));
+                    }),
+                ),
+            );
+        }
+        row
+    });
+    let ag_section = render_antigravity(
+        &ag_cards, &ag_closed, ag_error, ag_loading, show_used, &ctrl, p, cx,
+    );
     div()
         .flex()
         .flex_col()
@@ -709,4 +1125,120 @@ pub fn render_usage_section(
                 .child(claude_card)
                 .child(codex_card),
         )
+        .children(rows)
+        .children(sign_in_row)
+        .child(ag_section)
+}
+
+/// Two cards per row; an odd last card keeps half width.
+fn pair_rows(cards: Vec<Div>) -> Vec<Div> {
+    let mut rows = Vec::new();
+    let mut it = cards.into_iter();
+    while let Some(first) = it.next() {
+        let second = it.next().unwrap_or_else(|| div().flex_1().min_w(px(0.)));
+        rows.push(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(11.))
+                .w_full()
+                .child(first)
+                .child(second),
+        );
+    }
+    rows
+}
+
+/// "Antigravity（含 Gemini）": one card per open Antigravity, plus open buttons for 账号仓
+/// whose Antigravity is closed.
+#[allow(clippy::too_many_arguments)]
+fn render_antigravity(
+    cards: &[AntigravityCard],
+    closed: &[(String, String)],
+    error: Option<String>,
+    loading: bool,
+    show_used: bool,
+    ctrl: &Entity<AppController>,
+    p: &'static ThemePalette,
+    cx: &mut Context<ConsoleWindowView>,
+) -> Div {
+    let rendered: Vec<Div> = cards
+        .iter()
+        .map(|a| {
+            let key = match &a.id {
+                Some(id) => format!("ag-{id}"),
+                None => "ag-system".into(),
+            };
+            render_card(
+                Provider::Antigravity,
+                format!("Antigravity · {}", a.name),
+                &key,
+                &a.state,
+                show_used,
+                None,
+                ctrl,
+                p,
+                cx,
+            )
+        })
+        .collect();
+    let note = if let Some(e) = error {
+        e
+    } else if cards.is_empty() && loading {
+        "正在查找已打开的 Antigravity…".into()
+    } else if cards.is_empty() {
+        "打开 Antigravity 后显示额度（含 Gemini）".into()
+    } else {
+        "读取已打开的 Antigravity，不经网络".into()
+    };
+    let mut section = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text_primary))
+                        .child("Antigravity（含 Gemini）"),
+                )
+                .child(muted(note, p)),
+        )
+        .children(pair_rows(rendered));
+    if !closed.is_empty() {
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(muted("这些账号仓的 Antigravity 未打开：", p));
+        for (id, name) in closed {
+            let ctrl = ctrl.clone();
+            let id = id.clone();
+            row = row.child(
+                action_button(
+                    gpui::ElementId::Name(format!("usage-ag-open-{id}").into()),
+                    format!("{name} · 打开"),
+                    ButtonKind::Ghost,
+                    true,
+                    p,
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        let id = id.clone();
+                        ctrl.update(cx, |c, cx| c.usage_open_antigravity(id, cx));
+                    }),
+                ),
+            );
+        }
+        section = section.child(row);
+    }
+    section
 }

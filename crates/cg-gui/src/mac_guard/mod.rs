@@ -92,6 +92,16 @@ pub(crate) fn show_in_finder(raw: &str) -> Result<()> {
         .ok_or_else(|| "Finder 未能定位该项目".into())
 }
 
+/// Parent of every 账号仓 folder (`…/NOVA Guard/Workspaces`). Does not create it.
+pub(crate) fn workspaces_root() -> Result<std::path::PathBuf> {
+    Ok(Store::standard()?.0.join("Workspaces"))
+}
+
+/// The daemon's own check of a 账号仓's pinned IP / region / ASN for Codex.
+pub(crate) fn codex_account_gate(id: &str) -> Result<()> {
+    transport::vault_gate(id, "codex", "codex").map(|_| ())
+}
+
 fn private_dir(path: &Path) -> Result<()> {
     cg_protocol::local_socket::private_directory(path).map_err(|e| e.to_string())
 }
@@ -133,7 +143,7 @@ pub fn cli(args: &[String]) -> Option<Result<String>> {
             if !cg_protocol::is_valid_vault_id(id) {
                 return Err("工作区编号无效".into());
             }
-            let snapshot = transport::vault_gate(id)?;
+            let snapshot = transport::vault_gate(id, "codex", "codex")?;
             if !snapshot
                 .config
                 .vaults

@@ -1,0 +1,172 @@
+//! Multi-account ("账号仓") layout shared by the GUI, the macOS terminal gate and the Windows
+//! CLI gate: where each account keeps its own logins, and the environment that points a CLI at
+//! them. Each binary resolves the platform root itself (macOS preview builds use their own).
+
+use crate::config::Config;
+use crate::v5::AccountVault;
+use std::path::{Path, PathBuf};
+
+/// One account's private login folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountHomes {
+    pub codex: PathBuf,
+    pub codex_sqlite: PathBuf,
+    pub claude_code: PathBuf,
+    pub antigravity: PathBuf,
+}
+
+/// Folder names under a vault root. They match what each platform's launcher already
+/// creates, so existing logins inside 账号仓 keep working.
+pub fn homes_in(vault_root: &Path, macos: bool) -> AccountHomes {
+    if macos {
+        AccountHomes {
+            codex: vault_root.join("Codex"),
+            codex_sqlite: vault_root.join("Codex"),
+            claude_code: vault_root.join("Claude Code"),
+            antigravity: vault_root.join("Antigravity"),
+        }
+    } else {
+        AccountHomes {
+            codex: vault_root.join("codex_home"),
+            codex_sqlite: vault_root.join("codex_home").join("sqlite"),
+            claude_code: vault_root.join("claude_code_home"),
+            antigravity: vault_root.join("antigravity_ide"),
+        }
+    }
+}
+
+/// The enabled default Codex account, if one is set.
+pub fn default_codex_vault(cfg: &Config) -> Option<&AccountVault> {
+    let id = cfg.default_codex_vault.as_deref()?;
+    cfg.vaults.iter().find(|v| v.id == id && v.enabled)
+}
+
+/// Environment for running `agent` (`"codex"` or `"claude-code"`) as `vault`'s account.
+/// Only the agent's own login folder is set, plus the vault's dedicated proxy port if any.
+pub fn cli_env(
+    vault: &AccountVault,
+    homes: &AccountHomes,
+    agent: &str,
+    proxy_host: &str,
+) -> Vec<(String, String)> {
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let mut env = vec![("CG_VAULT_ID".to_string(), vault.id.clone())];
+    match agent {
+        "codex" => {
+            env.push(("CODEX_HOME".into(), path(&homes.codex)));
+            env.push(("CODEX_SQLITE_HOME".into(), path(&homes.codex_sqlite)));
+        }
+        "claude-code" => env.push(("CLAUDE_CONFIG_DIR".into(), path(&homes.claude_code))),
+        _ => {}
+    }
+    if let Some(port) = vault.dedicated_proxy_port.filter(|p| *p > 0) {
+        let host = proxy_host.trim();
+        let host = if host.is_empty() {
+            "127.0.0.1".to_string()
+        } else if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_string()
+        };
+        let http = format!("http://{host}:{port}");
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+            env.push((k.into(), http.clone()));
+        }
+        env.push(("ALL_PROXY".into(), format!("socks5h://{host}:{port}")));
+        env.push(("NO_PROXY".into(), "localhost,127.0.0.1,::1".into()));
+    }
+    env
+}
+
+/// Whether a Codex home holds a ChatGPT login (not just an API key).
+pub fn codex_logged_in(home: &Path) -> bool {
+    std::fs::read_to_string(home.join("auth.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| {
+            v.pointer("/tokens/access_token")
+                .and_then(|t| t.as_str())
+                .map(|t| !t.is_empty())
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vault(id: &str, port: Option<u16>) -> AccountVault {
+        let mut v: AccountVault =
+            serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap();
+        v.dedicated_proxy_port = port;
+        v
+    }
+
+    #[test]
+    fn layout_matches_existing_launchers() {
+        let mac = homes_in(Path::new("/w/acc"), true);
+        assert_eq!(mac.codex, Path::new("/w/acc/Codex"));
+        assert_eq!(mac.claude_code, Path::new("/w/acc/Claude Code"));
+        let win = homes_in(Path::new("/v/acc"), false);
+        assert_eq!(win.codex, Path::new("/v/acc/codex_home"));
+        assert_eq!(win.codex_sqlite, Path::new("/v/acc/codex_home/sqlite"));
+        assert_eq!(win.claude_code, Path::new("/v/acc/claude_code_home"));
+    }
+
+    #[test]
+    fn env_sets_only_the_agents_home_and_vault_proxy() {
+        let h = homes_in(Path::new("/w/a"), true);
+        let e = cli_env(&vault("a", None), &h, "codex", "127.0.0.1");
+        let keys: Vec<_> = e.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["CG_VAULT_ID", "CODEX_HOME", "CODEX_SQLITE_HOME"]);
+        let e = cli_env(&vault("a", Some(7892)), &h, "claude-code", "::1");
+        assert!(e.contains(&("CLAUDE_CONFIG_DIR".into(), "/w/a/Claude Code".into())));
+        assert!(e.contains(&("HTTPS_PROXY".into(), "http://[::1]:7892".into())));
+        assert!(!e.iter().any(|(k, _)| k == "CODEX_HOME"));
+    }
+
+    #[test]
+    fn default_must_exist_and_be_enabled() {
+        let mut cfg = Config {
+            vaults: vec![vault("work", None)],
+            default_codex_vault: Some(" WORK ".into()),
+            ..Default::default()
+        };
+        cfg.migrate();
+        assert_eq!(cfg.default_codex_vault.as_deref(), Some("work"));
+        assert_eq!(
+            default_codex_vault(&cfg).map(|v| v.id.as_str()),
+            Some("work")
+        );
+        cfg.vaults[0].enabled = false;
+        assert!(default_codex_vault(&cfg).is_none());
+        cfg.migrate();
+        assert_eq!(cfg.default_codex_vault, None);
+        let mut gone = Config {
+            default_codex_vault: Some("missing".into()),
+            ..Default::default()
+        };
+        gone.migrate();
+        assert_eq!(gone.default_codex_vault, None);
+    }
+
+    #[test]
+    fn codex_login_detection() {
+        let d = std::env::temp_dir().join(format!("nova-acc-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(!codex_logged_in(&d));
+        std::fs::write(
+            d.join("auth.json"),
+            r#"{"OPENAI_API_KEY":"sk-x","tokens":null}"#,
+        )
+        .unwrap();
+        assert!(!codex_logged_in(&d));
+        std::fs::write(
+            d.join("auth.json"),
+            r#"{"tokens":{"access_token":"a","refresh_token":"r"}}"#,
+        )
+        .unwrap();
+        assert!(codex_logged_in(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

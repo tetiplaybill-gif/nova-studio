@@ -1,5 +1,6 @@
 //! Shared contract types, config v5 migration, snapshots, and Named Pipe framing for NovaGuard v5.
 
+pub mod accounts;
 pub mod brand;
 pub mod config;
 /// Native Mac session transport and availability of platform-specific operations.

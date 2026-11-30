@@ -392,6 +392,14 @@ pub(crate) mod mac {
     pub const SERVICES: &[&str] = &["Claude Safe Storage", "Claude Desktop Safe Storage"];
 
     pub fn read(dir: &Path) -> Result<String, String> {
+        read_with(dir, derive_key)
+    }
+
+    /// `key` derives the AES key; called at most once, and only if a row needs decrypting.
+    pub fn read_with(
+        dir: &Path,
+        key: impl FnOnce() -> Result<[u8; 16], String>,
+    ) -> Result<String, String> {
         let db = cookie_db_in(dir).ok_or("未找到 Claude 桌面端的登录数据")?;
         let tmp = private_copy(&db)?;
         let copy = tmp.join(db.file_name().unwrap_or_default());
@@ -408,19 +416,21 @@ pub(crate) mod mac {
             return Err("无法读取 Claude 桌面端的登录数据".into());
         }
         let rows = parse_rows(&String::from_utf8_lossy(&out.stdout));
-        let mut key: Option<[u8; 16]> = None;
+        let mut provider = Some(key);
+        let mut derived: Option<[u8; 16]> = None;
         let res = first_key(rows, |enc| {
-            let k = match key {
+            let k = match derived {
                 Some(k) => k,
                 None => {
-                    let k = derive_key()?;
-                    key = Some(k);
+                    let make = provider.take().ok_or("无法派生 Claude 桌面端的解密密钥")?;
+                    let k = make()?;
+                    derived = Some(k);
                     k
                 }
             };
             decrypt_v10(&k, enc)
         });
-        if let Some(mut k) = key {
+        if let Some(mut k) = derived {
             k.fill(0);
         }
         res
@@ -615,8 +625,9 @@ pub(crate) mod mac {
                         Ok(data.bytes().to_vec())
                     }
                     -25300 => Err(Error::NotFound),
-                    // errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed
-                    -128 | -25293 | -25308 => Err(Error::Denied),
+                    // errSecUserCanceled / errSecAuthFailed: the user declined the prompt.
+                    -128 | -25293 => Err(Error::Denied),
+                    // e.g. errSecInteractionNotAllowed (-25308): no prompt could be shown.
                     code => Err(Error::Other(code)),
                 }
             }
@@ -985,7 +996,25 @@ mod tests {
     #[test]
     #[ignore]
     fn real_claude_desktop_session_decrypts() {
-        let key = read_session_key().expect("read the Claude Desktop session");
+        let dir = profile_dirs()
+            .into_iter()
+            .find(|d| cookie_db_in(d).is_some())
+            .expect("Claude Desktop profile");
+        let pw = match mac::keychain::password(mac::SERVICES[0]) {
+            Ok(pw) => {
+                println!("REAL_DESKTOP_KEYCHAIN: ok ({} bytes)", pw.len());
+                pw
+            }
+            Err(mac::keychain::Error::NotFound) => {
+                panic!("REAL_DESKTOP_KEYCHAIN: not found (-25300)")
+            }
+            Err(mac::keychain::Error::Denied) => {
+                panic!("REAL_DESKTOP_KEYCHAIN: declined (-128/-25293)")
+            }
+            Err(mac::keychain::Error::Other(c)) => panic!("REAL_DESKTOP_KEYCHAIN: status {c}"),
+        };
+        let key =
+            mac::read_with(&dir, || mac::pbkdf2_sha1(&pw)).expect("decrypt the session locally");
         assert!(key.starts_with("sk-ant-"));
         println!(
             "REAL_DESKTOP_OK: session decrypted locally ({} chars)",

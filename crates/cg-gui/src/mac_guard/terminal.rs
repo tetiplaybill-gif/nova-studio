@@ -133,8 +133,58 @@ fn ensure_service() -> Result<()> {
 pub fn run(args: &[OsString]) -> Result<String> {
     let client = Client::parse(args.first().map(OsString::as_os_str))?;
     ensure_service()?;
-    let snapshot = transport::approved_snapshot(client.gate())?;
-    let exe = client.program(&snapshot)?;
-    let err = Command::new(exe).args(&args[1..]).exec();
+    let mut snapshot = transport::approved_snapshot(client.gate())?;
+    let mut cmd = Command::new(client.program(&snapshot)?);
+    if let Some(id) = chosen_account(client, &snapshot)? {
+        // The account's pinned IP must hold before its login is used.
+        *snapshot = transport::vault_gate(&id, client.id(), client.gate())?;
+        let vault = snapshot
+            .config
+            .vaults
+            .iter()
+            .find(|v| v.enabled && v.id == id)
+            .ok_or_else(|| format!("账号仓「{id}」已停用或不存在，已拒绝启动。"))?;
+        let workspace = super::Store::standard()?.0.join("Workspaces");
+        super::private_dir(&workspace)?;
+        let workspace = workspace.join(&id);
+        super::private_dir(&workspace)?;
+        let homes = cg_protocol::accounts::homes_in(&workspace, true);
+        super::private_dir(match client {
+            Client::Codex => &homes.codex,
+            Client::Claude => &homes.claude_code,
+        })?;
+        cmd.envs(cg_protocol::accounts::cli_env(
+            vault,
+            &homes,
+            client.id(),
+            &snapshot.config.proxy_host,
+        ));
+        if matches!(client, Client::Codex) {
+            // Keep the login in this account's folder, never the shared Keychain item.
+            cmd.args(["-c", r#"cli_auth_credentials_store="file""#]);
+        }
+    }
+    let err = cmd.args(&args[1..]).exec();
     Err(format!("{} 启动失败：{err}", client.name()))
+}
+
+/// `CG_VAULT_ID` (set inside an account's own terminal) wins; otherwise, for Codex, the
+/// default account. `None` means the system login (`~/.codex`, `~/.claude`).
+fn chosen_account(client: Client, snapshot: &GuardSnapshot) -> Result<Option<String>> {
+    if let Some(id) = std::env::var("CG_VAULT_ID")
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+    {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        if !cg_protocol::is_valid_vault_id(&id) {
+            return Err("CG_VAULT_ID 不是有效的账号仓编号，已拒绝启动。".into());
+        }
+        return Ok(Some(id));
+    }
+    if !matches!(client, Client::Codex) {
+        return Ok(None);
+    }
+    Ok(cg_protocol::accounts::default_codex_vault(&snapshot.config).map(|v| v.id.clone()))
 }

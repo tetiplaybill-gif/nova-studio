@@ -374,7 +374,21 @@ pub fn render_pwsh_profile_block(cli_exe: &Path) -> String {
 function Invoke-NovaGuardCliWrap {{\r\n\
     param([string]$AgentId, [string]$ExeName, [string[]]$ForwardArgs)\r\n\
     $cgCli = '{exe_esc}'\r\n\
+    $cgSaved = @{{}}\r\n\
+    try {{\r\n\
     if (Test-Path -LiteralPath $cgCli) {{\r\n\
+        $envArgs = @('--account-env', '--agent', $AgentId)\r\n\
+        if ($null -ne $env:CG_VAULT_ID) {{ $envArgs += @('--vault', $env:CG_VAULT_ID) }}\r\n\
+        $cgLines = & $cgCli @envArgs\r\n\
+        if ($LASTEXITCODE -ne 0) {{ return }}\r\n\
+        foreach ($cgLine in @($cgLines)) {{\r\n\
+            $cgParts = \"$cgLine\" -split \"`t\", 3\r\n\
+            if ($cgParts.Count -eq 3 -and $cgParts[0] -eq 'env') {{\r\n\
+                $cgName = $cgParts[1]\r\n\
+                if (-not $cgSaved.ContainsKey($cgName)) {{ $cgSaved[$cgName] = [Environment]::GetEnvironmentVariable($cgName, 'Process') }}\r\n\
+                [Environment]::SetEnvironmentVariable($cgName, $cgParts[2], 'Process')\r\n\
+            }}\r\n\
+        }}\r\n\
         $gateArgs = @('--hook-gate', '--agent', $AgentId, '--exit-code-block')\r\n\
         if (-not [string]::IsNullOrWhiteSpace($env:CG_VAULT_ID)) {{\r\n\
             $gateArgs += @('--vault', $env:CG_VAULT_ID)\r\n\
@@ -388,6 +402,9 @@ function Invoke-NovaGuardCliWrap {{\r\n\
         $input | & $realCmd.Source @ForwardArgs\r\n\
     }} else {{\r\n\
         & $realCmd.Source @ForwardArgs\r\n\
+    }}\r\n\
+    }} finally {{\r\n\
+        foreach ($cgName in $cgSaved.Keys) {{ [Environment]::SetEnvironmentVariable($cgName, $cgSaved[$cgName], 'Process') }}\r\n\
     }}\r\n\
 }}\r\n\
 function claude {{ Invoke-NovaGuardCliWrap -AgentId 'claude-code' -ExeName 'claude' -ForwardArgs $args }}\r\n\

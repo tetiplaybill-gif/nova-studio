@@ -19,6 +19,8 @@ use std::process::{Command, Stdio};
 pub enum Provider {
     Claude,
     Codex,
+    /// Includes Gemini quota (read through Antigravity).
+    Antigravity,
 }
 
 impl Provider {
@@ -26,6 +28,7 @@ impl Provider {
         match self {
             Provider::Claude => "Claude",
             Provider::Codex => "Codex",
+            Provider::Antigravity => "Antigravity",
         }
     }
     /// Accent colours from CodexBar's provider branding.
@@ -33,6 +36,7 @@ impl Provider {
         match self {
             Provider::Claude => 0xCC7C5E,
             Provider::Codex => 0x49A3B0,
+            Provider::Antigravity => 0x60BA7E,
         }
     }
 }
@@ -626,10 +630,52 @@ pub fn parse_codex_usage(body: &str, now: i64) -> Result<Snapshot, String> {
     Ok(s)
 }
 
+/// A 账号仓's own login folders (whether or not they have been used yet). Does not create them.
+pub fn vault_homes(id: &str) -> Option<cg_protocol::accounts::AccountHomes> {
+    if !cg_protocol::is_valid_vault_id(id) {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let root = crate::mac_guard::workspaces_root().ok()?.join(id);
+        Some(cg_protocol::accounts::homes_in(&root, true))
+    }
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join("AppData").join("Local")))?;
+        let root = base.join("NovaGuard").join("Vaults").join(id);
+        Some(cg_protocol::accounts::homes_in(&root, false))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+/// Where a 账号仓 keeps its own Codex login.
+pub fn vault_codex_home(id: &str) -> Option<PathBuf> {
+    vault_homes(id).map(|h| h.codex)
+}
+
+/// Local cost estimate for one Codex home.
+pub fn scan_codex_costs_for(home: &Path) -> CostTotals {
+    scan_codex_costs_in(
+        &[home.join("sessions"), home.join("archived_sessions")],
+        Local::now(),
+    )
+}
+
 pub fn fetch_codex(proxy: Option<&str>) -> Result<Snapshot, String> {
-    let path = codex_home()
-        .ok_or("找不到 Codex 配置目录")?
-        .join("auth.json");
+    let home = codex_home().ok_or("找不到 Codex 配置目录")?;
+    fetch_codex_in(&home, proxy)
+}
+
+/// Codex usage for the login kept in `home` (the system `~/.codex` or a 账号仓's folder).
+pub fn fetch_codex_in(home: &Path, proxy: Option<&str>) -> Result<Snapshot, String> {
+    let path = home.join("auth.json");
     let text = std::fs::read_to_string(&path)
         .map_err(|_| "未找到 Codex 登录信息，请先运行 codex 登录".to_string())?;
     let auth: Value =
@@ -1968,6 +2014,7 @@ pub fn scan_claude_costs_in(roots: &[PathBuf], now_local: DateTime<Local>) -> Co
 pub fn scan_costs(provider: Provider) -> CostTotals {
     let now_local = Local::now();
     match provider {
+        Provider::Antigravity => CostTotals::default(),
         Provider::Codex => {
             let roots: Vec<PathBuf> = codex_home()
                 .map(|h| vec![h.join("sessions"), h.join("archived_sessions")])
