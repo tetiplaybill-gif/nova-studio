@@ -57,6 +57,8 @@ pub struct ExtraUsage {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
+    /// Read through the Claude Desktop app's claude.ai session (no Claude Code login here).
+    pub via_desktop: bool,
     pub email: Option<String>,
     pub plan: Option<String>,
     pub windows: Vec<Window>,
@@ -673,10 +675,22 @@ pub fn fetch_codex(proxy: Option<&str>) -> Result<Snapshot, String> {
 
 // ---------------------------------------------------------------- Claude
 
+#[derive(Clone, PartialEq)]
 pub struct ClaudeCredentials {
     pub access_token: String,
     pub expires_at_ms: Option<i64>,
     pub plan: Option<String>,
+}
+
+/// Never prints the token.
+impl std::fmt::Debug for ClaudeCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClaudeCredentials")
+            .field("access_token", &"[redacted]")
+            .field("expires_at_ms", &self.expires_at_ms)
+            .field("plan", &self.plan)
+            .finish()
+    }
 }
 
 pub fn parse_claude_credentials(text: &str) -> Option<ClaudeCredentials> {
@@ -695,6 +709,22 @@ pub fn parse_claude_credentials(text: &str) -> Option<ClaudeCredentials> {
 
 /// Claude Code keeps its sign-in in `~/.claude/.credentials.json`, or in the macOS login
 /// Keychain. Reading the Keychain shows a one-time macOS prompt, so it waits for consent.
+/// No Claude Code login on this computer; the Claude Desktop source may be used instead.
+pub const NO_CLAUDE_CODE: &str = "NO_CLAUDE_CODE";
+
+/// Whether Claude Code keeps a login in the macOS Keychain. Reads attributes only, so it
+/// never shows a prompt.
+#[cfg(target_os = "macos")]
+fn claude_code_keychain_item_exists() -> bool {
+    Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", "Claude Code-credentials"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials, String> {
     for dir in claude_dirs() {
         if let Ok(text) = std::fs::read_to_string(dir.join(".credentials.json"))
@@ -704,7 +734,7 @@ pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials
         }
     }
     #[cfg(target_os = "macos")]
-    {
+    if claude_code_keychain_item_exists() {
         if !allow_keychain {
             return Err("KEYCHAIN_CONSENT".into());
         }
@@ -725,7 +755,35 @@ pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials
         }
     }
     let _ = allow_keychain;
-    Err("未找到 Claude Code 登录信息，请先运行 claude 登录".into())
+    Err(NO_CLAUDE_CODE.into())
+}
+
+/// Where Claude usage comes from, in CodexBar's order: Claude Code's login, then the
+/// Claude Desktop app's session (only with the user's consent).
+#[derive(Debug, PartialEq)]
+pub enum ClaudeSource {
+    Code(ClaudeCredentials),
+    Desktop,
+}
+
+pub fn pick_claude_source(
+    code: Result<ClaudeCredentials, String>,
+    desktop_installed: bool,
+    allow_desktop: bool,
+) -> Result<ClaudeSource, String> {
+    match code {
+        Ok(c) => Ok(ClaudeSource::Code(c)),
+        Err(e) if e == NO_CLAUDE_CODE => {
+            if !desktop_installed {
+                Err("未找到 Claude 登录信息：请运行 claude 登录，或安装并登录 Claude 桌面端".into())
+            } else if !allow_desktop {
+                Err(crate::claude_desktop::CONSENT.into())
+            } else {
+                Ok(ClaudeSource::Desktop)
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 fn iso_to_epoch(s: &str) -> Option<i64> {
@@ -807,8 +865,19 @@ fn claude_user_agent() -> String {
     format!("claude-cli/{version} (external, cli)")
 }
 
-pub fn fetch_claude(proxy: Option<&str>, allow_keychain: bool) -> Result<Snapshot, String> {
-    let creds = load_claude_credentials(allow_keychain)?;
+pub fn fetch_claude(
+    proxy: Option<&str>,
+    allow_keychain: bool,
+    allow_desktop: bool,
+) -> Result<Snapshot, String> {
+    let creds = match pick_claude_source(
+        load_claude_credentials(allow_keychain),
+        crate::claude_desktop::installed(),
+        allow_desktop,
+    )? {
+        ClaudeSource::Code(c) => c,
+        ClaudeSource::Desktop => return fetch_claude_desktop(proxy),
+    };
     if creds.expires_at_ms.is_some_and(|ms| ms / 1000 <= now()) {
         return Err("Claude 登录已过期，打开一次 Claude Code 即可刷新".into());
     }
@@ -837,6 +906,60 @@ pub fn fetch_claude(proxy: Option<&str>, allow_keychain: bool) -> Result<Snapsho
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
+    }
+    Ok(snap)
+}
+
+/// Claude usage through the Claude Desktop app's claude.ai session (CodexBar's web source):
+/// organizations -> usage, plus account for email and plan.
+pub fn fetch_claude_desktop(proxy: Option<&str>) -> Result<Snapshot, String> {
+    use crate::claude_desktop as cd;
+    let key = cd::session_key()?;
+    let headers = vec![
+        ("Cookie", format!("sessionKey={key}")),
+        ("Accept", "application/json".into()),
+        (
+            "User-Agent",
+            format!("NOVA Guard/{}", env!("CARGO_PKG_VERSION")),
+        ),
+    ];
+    let fail = |status: u16, body: &str| -> String {
+        let html = body.trim_start().starts_with('<');
+        match status {
+            401 | 403 if !html => {
+                cd::forget();
+                "Claude 桌面端登录已失效，请打开 Claude 桌面端重新登录".into()
+            }
+            403 | 503 => "claude.ai 暂时拒绝了请求，稍后自动重试".into(),
+            429 => "请求过于频繁，稍后自动重试".into(),
+            _ => format!("Claude 用量暂不可用（{status}）"),
+        }
+    };
+    let (status, body) = get("https://claude.ai/api/organizations", &headers, proxy)?;
+    if status != 200 {
+        return Err(fail(status, &body));
+    }
+    let orgs: Value =
+        serde_json::from_str(&body).map_err(|_| "claude.ai 返回了无法识别的内容".to_string())?;
+    let org = cd::pick_org(&orgs)
+        .filter(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .ok_or("此 Claude 账户没有可用的组织")?;
+    let (status, body) = get(
+        &format!("https://claude.ai/api/organizations/{org}/usage"),
+        &headers,
+        proxy,
+    )?;
+    if status != 200 {
+        return Err(fail(status, &body));
+    }
+    let mut snap = parse_claude_usage(&body, now())?;
+    snap.via_desktop = true;
+    if let Ok((200, account)) = get("https://claude.ai/api/account", &headers, proxy)
+        && let Ok(v) = serde_json::from_str::<Value>(&account)
+    {
+        let (email, plan) = cd::parse_account(&v, &org);
+        snap.email = email;
+        snap.plan = plan;
     }
     Ok(snap)
 }
@@ -1865,6 +1988,38 @@ pub fn scan_costs(provider: Provider) -> CostTotals {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[test]
+    fn claude_source_prefers_code_and_gates_desktop_on_consent() {
+        let creds = ClaudeCredentials {
+            access_token: "t".into(),
+            expires_at_ms: None,
+            plan: None,
+        };
+        assert!(matches!(
+            pick_claude_source(Ok(creds), true, false),
+            Ok(ClaudeSource::Code(_))
+        ));
+        let missing = || Err::<ClaudeCredentials, _>(NO_CLAUDE_CODE.to_string());
+        assert_eq!(
+            pick_claude_source(missing(), true, false),
+            Err(crate::claude_desktop::CONSENT.into())
+        );
+        assert_eq!(
+            pick_claude_source(missing(), true, true),
+            Ok(ClaudeSource::Desktop)
+        );
+        assert!(
+            pick_claude_source(missing(), false, true)
+                .unwrap_err()
+                .contains("claude 登录")
+        );
+        // Claude Code's own consent request is never replaced by the desktop source.
+        assert_eq!(
+            pick_claude_source(Err("KEYCHAIN_CONSENT".into()), true, true),
+            Err("KEYCHAIN_CONSENT".into())
+        );
+    }
 
     #[test]
     fn wording_matches_codexbar_zh() {

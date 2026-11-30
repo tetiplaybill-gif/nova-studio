@@ -29,6 +29,9 @@ unicode-segmentation = "1.12"
 [target.'cfg(target_os = "macos")'.dependencies]
 # GPUI otherwise uses a no-op text renderer on macOS.
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "d2a4fb6ded7c470be25d1541281da3882495b65b", package = "gpui_platform", default-features = false, features = ["font-kit", "runtime_shaders"] }
+# Keychain read for the Claude Desktop usage source (already built for GPUI on macOS).
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
@@ -46,3 +49,5 @@ windows = { version = "0.58", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 winreg = "0.56"
+# Claude Desktop "Local State" key (already built for GPUI's SVG renderer).
+base64 = "0.22"

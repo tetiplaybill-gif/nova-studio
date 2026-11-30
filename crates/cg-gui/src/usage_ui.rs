@@ -21,6 +21,10 @@ pub struct CardState {
     pub cost: Option<CostTotals>,
     pub loading: bool,
     pub needs_keychain: bool,
+    /// Asking consent to read the Claude Desktop app's session.
+    pub needs_desktop: bool,
+    /// The user declined the system prompt; no automatic retries.
+    pub desktop_denied: bool,
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
@@ -29,6 +33,8 @@ struct Prefs {
     show_used: bool,
     #[serde(default)]
     claude_keychain_ok: bool,
+    #[serde(default)]
+    claude_desktop_ok: bool,
 }
 
 pub struct UsageCards {
@@ -36,6 +42,7 @@ pub struct UsageCards {
     pub codex: CardState,
     pub show_used: bool,
     claude_keychain_ok: bool,
+    claude_desktop_ok: bool,
     generation: u64,
     started: bool,
 }
@@ -55,6 +62,7 @@ impl UsageCards {
             codex: CardState::default(),
             show_used: prefs.show_used,
             claude_keychain_ok: prefs.claude_keychain_ok,
+            claude_desktop_ok: prefs.claude_desktop_ok,
             generation: 0,
             started: false,
         }
@@ -63,6 +71,7 @@ impl UsageCards {
         let prefs = Prefs {
             show_used: self.show_used,
             claude_keychain_ok: self.claude_keychain_ok,
+            claude_desktop_ok: self.claude_desktop_ok,
         };
         if let (Some(p), Ok(t)) = (prefs_path(), serde_json::to_string(&prefs)) {
             let _ = std::fs::write(p, t);
@@ -129,6 +138,7 @@ impl AppController {
             .map(|s| usage_route(s, crate::demo::now_unix_secs()))
             .unwrap_or_else(|| Err("等待守护连接".into()));
         let keychain_ok = self.usage.claude_keychain_ok;
+        let desktop_ok = self.usage.claude_desktop_ok;
         for provider in [Provider::Claude, Provider::Codex] {
             self.usage.card_mut(provider).loading = true;
             let route = route.clone();
@@ -137,7 +147,9 @@ impl AppController {
                     .background_executor()
                     .spawn(async move {
                         let fetched = route.and_then(|proxy| match provider {
-                            Provider::Claude => usage::fetch_claude(proxy.as_deref(), keychain_ok),
+                            Provider::Claude => {
+                                usage::fetch_claude(proxy.as_deref(), keychain_ok, desktop_ok)
+                            }
                             Provider::Codex => usage::fetch_codex(proxy.as_deref()),
                         });
                         (fetched, usage::scan_costs(provider))
@@ -147,21 +159,41 @@ impl AppController {
                     if c.usage.generation != generation {
                         return;
                     }
+                    let mut stop_desktop = false;
                     let card = c.usage.card_mut(provider);
                     card.loading = false;
                     card.cost = Some(cost);
                     card.needs_keychain = false;
+                    card.needs_desktop = false;
                     match fetched {
                         Ok(s) => {
                             card.snap = Some(s);
                             card.error = None;
+                            card.desktop_denied = false;
                         }
                         Err(e) if e == "KEYCHAIN_CONSENT" => {
                             card.needs_keychain = true;
                             card.error = None;
                         }
+                        Err(e) if e == crate::claude_desktop::CONSENT => {
+                            card.needs_desktop = true;
+                            card.error = None;
+                        }
+                        // Declined the system prompt: show the button again and never prompt
+                        // on a timer.
+                        Err(e) if e == crate::claude_desktop::DENIED => {
+                            card.needs_desktop = true;
+                            card.desktop_denied = true;
+                            card.snap = None;
+                            card.error = None;
+                            stop_desktop = true;
+                        }
                         // Keep the last measurement and show why the refresh failed.
                         Err(e) => card.error = Some(e),
+                    }
+                    if stop_desktop {
+                        c.usage.claude_desktop_ok = false;
+                        c.usage.save();
                     }
                     cx.notify();
                 });
@@ -191,6 +223,24 @@ impl AppController {
     pub fn usage_allow_keychain(&mut self, cx: &mut Context<Self>) {
         self.usage.claude_keychain_ok = true;
         self.usage.save();
+        self.usage_refresh(cx);
+    }
+
+    /// Consent to read Claude usage through the Claude Desktop app's session.
+    pub fn usage_allow_desktop(&mut self, cx: &mut Context<Self>) {
+        self.usage.claude_desktop_ok = true;
+        self.usage.claude.desktop_denied = false;
+        self.usage.save();
+        crate::claude_desktop::forget();
+        self.usage_refresh(cx);
+    }
+
+    /// Withdraw that consent and drop the in-memory session.
+    pub fn usage_stop_desktop(&mut self, cx: &mut Context<Self>) {
+        self.usage.claude_desktop_ok = false;
+        self.usage.save();
+        crate::claude_desktop::forget();
+        self.usage.claude.snap = None;
         self.usage_refresh(cx);
     }
 }
@@ -301,6 +351,8 @@ fn render_card(
         (usage::updated_text(s.fetched_at, now), false)
     } else if state.needs_keychain {
         ("需要授权读取 Claude 登录信息".to_string(), false)
+    } else if state.needs_desktop {
+        ("需要授权读取 Claude 桌面端登录".to_string(), false)
     } else {
         ("尚无用量".to_string(), false)
     };
@@ -393,6 +445,32 @@ fn render_card(
             for w in &s.windows {
                 card = card.child(metric_row(w, accent, show_used, now, p));
             }
+            if s.via_desktop {
+                let ctrl = ctrl.clone();
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(muted("经 Claude 桌面端的登录读取", p))
+                        .child(
+                            action_button(
+                                "usage-desktop-stop",
+                                "停止读取",
+                                ButtonKind::Ghost,
+                                true,
+                                p,
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    ctrl.update(cx, |c, cx| c.usage_stop_desktop(cx));
+                                }),
+                            ),
+                        ),
+                );
+            }
         }
         _ => {
             if state.needs_keychain {
@@ -401,6 +479,32 @@ fn render_card(
                     .child(muted("Claude Code 把登录信息保存在钥匙串中。允许后，macOS 会询问一次，请选择「始终允许」。", p))
                     .child(div().flex().child(action_button("usage-keychain", "允许读取 Claude 登录信息", ButtonKind::Secondary, true, p)
                         .on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| { ctrl.update(cx, |c, cx| c.usage_allow_keychain(cx)); }))));
+            } else if state.needs_desktop {
+                let ctrl = ctrl.clone();
+                let note = if state.desktop_denied {
+                    "已拒绝访问。如需显示用量，请再次点击下方按钮，并在系统弹窗中选择「始终允许」。"
+                } else if cfg!(target_os = "macos") {
+                    "这台电脑没有 Claude Code 登录，可以改为读取 Claude 桌面端的登录来查询额度：只在本机解密，经已核验的代理向 claude.ai 查询，不上传、不保存。允许后 macOS 会询问一次是否允许 NOVA Guard 访问「Claude Safe Storage」，请选择「始终允许」。"
+                } else {
+                    "这台电脑没有 Claude Code 登录，可以改为读取 Claude 桌面端的登录来查询额度：只在本机解密，经已核验的代理向 claude.ai 查询，不上传、不保存。"
+                };
+                card = card.child(muted(note, p)).child(
+                    div().flex().child(
+                        action_button(
+                            "usage-desktop",
+                            "允许读取 Claude 桌面端登录",
+                            ButtonKind::Secondary,
+                            true,
+                            p,
+                        )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                ctrl.update(cx, |c, cx| c.usage_allow_desktop(cx));
+                            }),
+                        ),
+                    ),
+                );
             } else if !state.loading {
                 card = card.child(muted("尚无额度数据", p));
             }

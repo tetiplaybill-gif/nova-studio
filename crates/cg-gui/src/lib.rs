@@ -2,6 +2,7 @@ pub mod account;
 pub mod account_ui;
 pub mod app;
 pub mod assets;
+pub mod claude_desktop;
 pub mod codex_scan;
 pub mod demo;
 pub mod health_card;

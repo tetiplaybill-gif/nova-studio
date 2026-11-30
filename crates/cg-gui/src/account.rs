@@ -583,7 +583,7 @@ pub fn delete_token() {
 
 /// Current-user DPAPI: the sealed token is useless to other Windows accounts.
 #[cfg(windows)]
-fn win_dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+pub(crate) fn win_dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
