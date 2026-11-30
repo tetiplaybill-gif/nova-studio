@@ -813,6 +813,28 @@ impl AppController {
         );
     }
 
+    /// Selects the vault's isolated Claude Code account and opens Claude Code inside that
+    /// 账号仓 (with an isolated `CLAUDE_CONFIG_DIR`, unaffected by `~/.claude/settings.json`
+    /// relay overrides) so the user can complete official OAuth login and read live usage.
+    pub fn usage_sign_in_claude(&mut self, id: String, cx: &mut Context<Self>) {
+        self.select_claude_account(
+            Some(ClaudeAccount {
+                vault_id: id.clone(),
+                app: cg_protocol::VaultAppTarget::ClaudeCodeCli,
+            }),
+            cx,
+        );
+        self.send_request_msg(
+            cg_protocol::PipeRequest::LaunchVault {
+                vault_id: id,
+                app: cg_protocol::VaultAppTarget::ClaudeCodeCli,
+                extra_args: Vec::new(),
+            },
+            Some("已在账号仓打开隔离的 Claude Code，请完成官方 OAuth 登录后点击「刷新」".into()),
+            cx,
+        );
+    }
+
     pub fn usage_toggle_used(&mut self, cx: &mut Context<Self>) {
         self.usage.show_used = !self.usage.show_used;
         self.usage.save();
@@ -1613,8 +1635,89 @@ pub fn render_usage_page(
         })
         .collect::<Vec<_>>();
 
+    let enabled_vaults: Vec<(String, String)> = ctrl
+        .read(cx)
+        .snapshot
+        .as_deref()
+        .map(|s| {
+            s.config
+                .vaults
+                .iter()
+                .filter(|v| v.enabled)
+                .map(|v| (v.id.clone(), v.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+
     // Optional account sub-switcher strip for the active provider.
     let account_strip: Option<Div> = match selected_tab {
+        UsageTab::Claude if !enabled_vaults.is_empty() => {
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
+            let sys_active = selected_claude.is_none();
+            let ctl_sys = ctrl.clone();
+            let switching = ctrl.read(cx).usage.claude_switching;
+            row = row.child(
+                action_button(
+                    "usage-claude-sys",
+                    "本机默认",
+                    if sys_active {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Ghost
+                    },
+                    !switching,
+                    p,
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        ctl_sys.update(cx, |c, cx| {
+                            if !c.usage.claude_switching {
+                                c.select_claude_account(None, cx);
+                            }
+                        });
+                    }),
+                ),
+            );
+            for (id, name) in &enabled_vaults {
+                let is_cur = selected_claude.as_ref().is_some_and(|s| {
+                    s.vault_id == *id && s.app == cg_protocol::VaultAppTarget::ClaudeCodeCli
+                });
+                let ctl = ctrl.clone();
+                let id_cl = id.clone();
+                row = row.child(
+                    action_button(
+                        gpui::ElementId::Name(format!("usage-claude-vault-{id}").into()),
+                        format!("{name} · Code"),
+                        if is_cur {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        !switching,
+                        p,
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id_cl = id_cl.clone();
+                            ctl.update(cx, |c, cx| {
+                                if !c.usage.claude_switching {
+                                    c.select_claude_account(
+                                        Some(ClaudeAccount {
+                                            vault_id: id_cl,
+                                            app: cg_protocol::VaultAppTarget::ClaudeCodeCli,
+                                        }),
+                                        cx,
+                                    );
+                                }
+                            });
+                        }),
+                    ),
+                );
+            }
+            Some(row)
+        }
         UsageTab::Codex if !accounts.is_empty() || !unsigned.is_empty() => {
             let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
             let sys_active = active_codex_account.is_none();
@@ -1761,28 +1864,66 @@ pub fn render_usage_page(
                     }
                 )
             });
-            let claude_footer = selected_claude.map(|_| {
-                let ctl = ctrl.clone();
-                div().child(
-                    action_button(
-                        "claude-default-usage",
-                        "查看本机默认登录额度",
-                        ButtonKind::Ghost,
-                        !ctrl.read(cx).usage.claude_switching,
-                        p,
-                    )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |_, _, _, cx| {
-                            ctl.update(cx, |c, cx| {
-                                if !c.usage.claude_switching {
-                                    c.select_claude_account(None, cx);
-                                }
-                            });
-                        }),
-                    ),
-                )
-            });
+            let login_target_vault: Option<(String, String)> = if claude.snap.is_none() {
+                selected_claude
+                    .as_ref()
+                    .and_then(|s| {
+                        enabled_vaults
+                            .iter()
+                            .find(|(id, _)| *id == s.vault_id)
+                            .cloned()
+                    })
+                    .or_else(|| enabled_vaults.first().cloned())
+            } else {
+                None
+            };
+            let claude_footer = if login_target_vault.is_some() || selected_claude.is_some() {
+                let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
+                if let Some((vid, vname)) = login_target_vault {
+                    let ctl = ctrl.clone();
+                    row = row.child(
+                        action_button(
+                            "claude-vault-oauth-login",
+                            format!("在「{vname}」登录官方 Claude Code"),
+                            ButtonKind::Primary,
+                            !ctrl.read(cx).usage.claude_switching,
+                            p,
+                        )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                let vid = vid.clone();
+                                ctl.update(cx, |c, cx| c.usage_sign_in_claude(vid, cx));
+                            }),
+                        ),
+                    );
+                }
+                if selected_claude.is_some() {
+                    let ctl = ctrl.clone();
+                    row = row.child(
+                        action_button(
+                            "claude-default-usage",
+                            "查看本机默认登录额度",
+                            ButtonKind::Ghost,
+                            !ctrl.read(cx).usage.claude_switching,
+                            p,
+                        )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                ctl.update(cx, |c, cx| {
+                                    if !c.usage.claude_switching {
+                                        c.select_claude_account(None, cx);
+                                    }
+                                });
+                            }),
+                        ),
+                    );
+                }
+                Some(row)
+            } else {
+                None
+            };
             render_card(
                 Provider::Claude,
                 if let Some(title) = selected_claude_title {
