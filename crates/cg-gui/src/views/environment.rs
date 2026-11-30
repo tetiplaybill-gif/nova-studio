@@ -433,7 +433,7 @@ pub fn render_environment_page(
                                                 .text_size(px(10.5))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(rgb(p.text_secondary))
-                                                .child("仅限受管 AI 应用"),
+                                                .child(if native_mac { "系统出站规则" } else { "仅限受管 AI 应用" }),
                                         ),
                                 )
                                 .child(
@@ -442,7 +442,7 @@ pub fn render_environment_page(
                                         .flex_wrap()
                                         .gap(px(5.))
                                         .child(shield_pill("UDP:443 QUIC", quic_on))
-                                        .child(shield_pill("DNS:53 & DoH", dns_on))
+                                        .child(shield_pill(if native_mac { "DNS:53 & DoT" } else { "DNS:53 & DoH" }, dns_on))
                                         .child(shield_pill("公网 IPv6", ipv6_on))
                                         .child(shield_pill(
                                             "反重力注入",
@@ -454,7 +454,11 @@ pub fn render_environment_page(
                                         .text_size(px(10.5))
                                         .line_height(px(15.5))
                                         .text_color(rgb(p.text_secondary))
-                                        .child("规则仅绑定受管 AI 客户端，不影响日常联网；撤防或卸载自动清空。"),
+                                        .child(if native_mac {
+                                            "macOS 包过滤作用于系统出站流量，可能影响其他应用的 QUIC、DNS/DoT 和 IPv6；这些规则不能按应用区分。"
+                                        } else {
+                                            "规则仅绑定受管 AI 客户端，不影响日常联网；撤防或卸载自动清空。"
+                                        }),
                                 ),
                         ),
                 )
@@ -824,19 +828,35 @@ pub fn render_environment_page(
 
             let shield_guide = page_guide_card(
                 "防漏原理",
-                "仅约束受管 AI 客户端 · 不影响日常上网",
+                if native_mac {
+                    "macOS 系统出站规则 · 按协议过滤"
+                } else {
+                    "仅约束受管 AI 客户端 · 不影响日常上网"
+                },
                 &[
                     (
                         "1. 旁路协议封堵",
-                        "封锁受管应用的 QUIC、直连 DNS 与公网 IPv6 旁路，强制流量经代理转发。",
+                        if native_mac {
+                            "按开关阻断系统非本地出站的 QUIC、DNS/DoT 或 IPv6；不是仅对 AI 应用过滤，也不阻断全部 DoH。"
+                        } else {
+                            "封锁受管应用的 QUIC、直连 DNS 与公网 IPv6 旁路，强制流量经代理转发。"
+                        },
                     ),
                     (
                         "2. MCP 子进程监测",
                         "自动识别 AI 工具拉起的 MCP 子进程异常直连并标记来源 PID。",
                     ),
                     (
-                        "3. 回环与 TUN 豁免",
-                        "自动放行 127.0.0.1、内网与 TUN 网卡流量，撤防或卸载即清空规则。",
+                        if native_mac {
+                            "3. 回环与内网豁免"
+                        } else {
+                            "3. 回环与 TUN 豁免"
+                        },
+                        if native_mac {
+                            "回环、内网和代理虚拟地址段保持可达；开启全局断网会同时影响其他软件的公网连接。"
+                        } else {
+                            "自动放行 127.0.0.1、内网与 TUN 网卡流量，撤防或卸载即清空规则。"
+                        },
                     ),
                 ],
                 p,

@@ -26,6 +26,10 @@ pub mod hook_installer;
 pub mod ipc_pipe;
 pub mod journal;
 #[cfg(target_os = "macos")]
+mod mac_desktop_accounts;
+#[cfg(target_os = "macos")]
+mod mac_desktop_switch;
+#[cfg(target_os = "macos")]
 pub mod mac_service;
 #[cfg(target_os = "macos")]
 pub mod mac_system;

@@ -729,6 +729,13 @@ impl DaemonClient {
                     snapshot: Some(Box::new(snap.clone())),
                 }
             }
+            PipeRequest::SwitchClaudeAccount { .. } | PipeRequest::ClaudeDesktopAccount { .. } => {
+                PipeResponse::Error {
+                    code: ErrorCode::IllegalState,
+                    message: "演示模式不切换真实账号，请连接本机守护服务".into(),
+                    receipt: None,
+                }
+            }
             PipeRequest::LaunchVault { vault_id, app, .. } => {
                 if snap.is_tripped() || snap.lockdown || snap.lifecycle != Lifecycle::Armed {
                     return PipeResponse::Error {
@@ -1191,6 +1198,9 @@ fn request_timeout_ms(req: &PipeRequest) -> u64 {
     match req {
         PipeRequest::NotifySystemShutdown => 250,
         PipeRequest::FastHookGate { .. } => 2_000,
+        PipeRequest::SwitchClaudeAccount { .. } | PipeRequest::ClaudeDesktopAccount { .. } => {
+            90_000
+        }
         PipeRequest::RepairAntigravityProxy => 65_000,
         PipeRequest::CheckUpdates { .. }
         | PipeRequest::RecheckNow { .. }

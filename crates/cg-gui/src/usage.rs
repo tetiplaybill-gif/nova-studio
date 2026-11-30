@@ -275,6 +275,9 @@ pub fn pace(w: &Window, now: i64) -> Option<Pace> {
 
 /// "余量 5% · 持续到重置", "超额 4% · 预计 2天 后耗尽", "节奏正常 · …".
 pub fn pace_text(p: &Pace) -> String {
+    if p.eta_secs == Some(0.0) && !p.lasts_to_reset {
+        return "本周期额度已用完，等待重置".to_string();
+    }
     let d = p.delta.abs().round() as i64;
     let stage = if d == 0 || p.delta.abs() <= 2.0 {
         "节奏正常".to_string()
@@ -761,9 +764,9 @@ pub const NO_CLAUDE_CODE: &str = "NO_CLAUDE_CODE";
 /// Whether Claude Code keeps a login in the macOS Keychain. Reads attributes only, so it
 /// never shows a prompt.
 #[cfg(target_os = "macos")]
-fn claude_code_keychain_item_exists() -> bool {
+fn claude_code_keychain_item_exists(service: &str) -> bool {
     Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", "Claude Code-credentials"])
+        .args(["find-generic-password", "-s", service])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -772,7 +775,23 @@ fn claude_code_keychain_item_exists() -> bool {
 }
 
 pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials, String> {
-    for dir in claude_dirs() {
+    load_claude_credentials_in(&claude_dirs(), "Claude Code-credentials", allow_keychain)
+}
+
+/// Matches the per-CLAUDE_CONFIG_DIR service used by Claude Code. The exact absolute
+/// directory string is the launcher's value; never search other accounts' Keychain items.
+fn claude_keychain_service(dir: &Path) -> String {
+    let hash = crate::account::sha256(dir.to_string_lossy().as_bytes());
+    let suffix: String = hash[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("Claude Code-credentials-{suffix}")
+}
+
+fn load_claude_credentials_in(
+    dirs: &[PathBuf],
+    service: &str,
+    allow_keychain: bool,
+) -> Result<ClaudeCredentials, String> {
+    for dir in dirs {
         if let Ok(text) = std::fs::read_to_string(dir.join(".credentials.json"))
             && let Some(c) = parse_claude_credentials(&text)
         {
@@ -780,17 +799,12 @@ pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials
         }
     }
     #[cfg(target_os = "macos")]
-    if claude_code_keychain_item_exists() {
+    if claude_code_keychain_item_exists(service) {
         if !allow_keychain {
             return Err("KEYCHAIN_CONSENT".into());
         }
         let out = Command::new("/usr/bin/security")
-            .args([
-                "find-generic-password",
-                "-s",
-                "Claude Code-credentials",
-                "-w",
-            ])
+            .args(["find-generic-password", "-s", service, "-w"])
             .stderr(Stdio::null())
             .output()
             .map_err(|e| format!("无法读取钥匙串：{e}"))?;
@@ -800,7 +814,7 @@ pub fn load_claude_credentials(allow_keychain: bool) -> Result<ClaudeCredentials
             return Ok(c);
         }
     }
-    let _ = allow_keychain;
+    let _ = (service, allow_keychain);
     Err(NO_CLAUDE_CODE.into())
 }
 
@@ -887,6 +901,9 @@ pub fn parse_claude_usage(body: &str, now: i64) -> Result<Snapshot, String> {
                 .to_string(),
         });
     }
+    if s.windows.is_empty() && s.extra.is_none() {
+        return Err("Claude 已连接，但没有返回可识别的订阅额度；请在客户端检查账户套餐".into());
+    }
     Ok(s)
 }
 
@@ -924,6 +941,67 @@ pub fn fetch_claude(
         ClaudeSource::Code(c) => c,
         ClaudeSource::Desktop => return fetch_claude_desktop(proxy),
     };
+    fetch_claude_oauth(creds, proxy)
+}
+
+pub fn fetch_claude_account(
+    id: &str,
+    app: cg_protocol::VaultAppTarget,
+    proxy: Option<&str>,
+    allow_keychain: bool,
+    allow_desktop: bool,
+) -> Result<Snapshot, String> {
+    let homes = vault_homes(id).ok_or("账号仓目录无效")?;
+    match app {
+        cg_protocol::VaultAppTarget::ClaudeCodeCli => {
+            let service = claude_keychain_service(&homes.claude_code);
+            let creds = load_claude_credentials_in(&[homes.claude_code], &service, allow_keychain)
+                .map_err(|e| {
+                    if e == NO_CLAUDE_CODE {
+                        "这个账号仓尚未登录 Claude Code，请在新打开的终端完成登录后刷新".into()
+                    } else {
+                        e
+                    }
+                })?;
+            fetch_claude_oauth(creds, proxy)
+        }
+        cg_protocol::VaultAppTarget::ClaudeDesktop => {
+            if !allow_desktop {
+                return Err(crate::claude_desktop::CONSENT.into());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let root = std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .ok_or("无法确认本机账号目录")?
+                    .join("Library/Application Support/Claude");
+                let is_selected = || {
+                    std::fs::read(root.join(".nova-desktop-owner.json"))
+                        .ok()
+                        .and_then(|b| serde_json::from_slice::<String>(&b).ok())
+                        .as_deref()
+                        == Some(id)
+                };
+                if !is_selected() {
+                    return Err("此 Claude 桌面账号尚未启用，不能读取其他账号的额度".into());
+                }
+                let key = crate::claude_desktop::session_key_in(std::slice::from_ref(&root))?;
+                if !is_selected() {
+                    return Err("账号已切换，本次额度读取已取消".into());
+                }
+                fetch_claude_desktop_with_key(&key, proxy)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let key = crate::claude_desktop::session_key_in(&[homes.claude_desktop])?;
+                fetch_claude_desktop_with_key(&key, proxy)
+            }
+        }
+        _ => Err("不支持这个 Claude 账号类型".into()),
+    }
+}
+
+fn fetch_claude_oauth(creds: ClaudeCredentials, proxy: Option<&str>) -> Result<Snapshot, String> {
     if creds.expires_at_ms.is_some_and(|ms| ms / 1000 <= now()) {
         return Err("Claude 登录已过期，打开一次 Claude Code 即可刷新".into());
     }
@@ -959,8 +1037,29 @@ pub fn fetch_claude(
 /// Claude usage through the Claude Desktop app's claude.ai session (CodexBar's web source):
 /// organizations -> usage, plus account for email and plan.
 pub fn fetch_claude_desktop(proxy: Option<&str>) -> Result<Snapshot, String> {
+    let key = crate::claude_desktop::session_key()?;
+    fetch_claude_desktop_with_key(&key, proxy)
+}
+
+/// Do not mistake a browser challenge for an expired account and repeatedly erase a valid
+/// local session. The response body is classified only; it must never appear in logs/UI.
+pub(crate) fn claude_web_error(status: u16, body: &str) -> String {
+    let html = body.trim_start().starts_with('<');
+    match status {
+        401 | 403 if !html => "Claude 桌面端登录已失效，请打开 Claude 桌面端重新登录".into(),
+        403 | 503 if html => format!(
+            "Claude 网页用量接口触发安全验证（HTTP {status}），自动读取暂不可用。可打开官方用量页查看；也可登录 Claude Code 后刷新。"
+        ),
+        429 => "请求过于频繁，稍后自动重试".into(),
+        _ => format!("Claude 用量暂不可用（HTTP {status}）"),
+    }
+}
+
+pub(crate) fn fetch_claude_desktop_with_key(
+    key: &str,
+    proxy: Option<&str>,
+) -> Result<Snapshot, String> {
     use crate::claude_desktop as cd;
-    let key = cd::session_key()?;
     let headers = vec![
         ("Cookie", format!("sessionKey={key}")),
         ("Accept", "application/json".into()),
@@ -971,15 +1070,10 @@ pub fn fetch_claude_desktop(proxy: Option<&str>) -> Result<Snapshot, String> {
     ];
     let fail = |status: u16, body: &str| -> String {
         let html = body.trim_start().starts_with('<');
-        match status {
-            401 | 403 if !html => {
-                cd::forget();
-                "Claude 桌面端登录已失效，请打开 Claude 桌面端重新登录".into()
-            }
-            403 | 503 => "claude.ai 暂时拒绝了请求，稍后自动重试".into(),
-            429 => "请求过于频繁，稍后自动重试".into(),
-            _ => format!("Claude 用量暂不可用（{status}）"),
+        if matches!(status, 401 | 403) && !html {
+            cd::forget();
         }
+        claude_web_error(status, body)
     };
     let (status, body) = get("https://claude.ai/api/organizations", &headers, proxy)?;
     if status != 200 {
@@ -2036,6 +2130,100 @@ mod tests {
     use super::*;
 
     #[test]
+    fn claude_account_credentials_are_directory_scoped() {
+        let root = std::env::temp_dir().join(format!(
+            "nova-claude-creds-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let first = root.join("first");
+        let second = root.join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        // Synthetic fixture only; no real user credentials are read or changed.
+        for (dir, value) in [(&first, "TEST-ACCOUNT-ONE"), (&second, "TEST-ACCOUNT-TWO")] {
+            std::fs::write(
+                dir.join(".credentials.json"),
+                serde_json::json!({
+                    "claudeAiOauth": {"accessToken": value, "subscriptionType":"pro"}
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let loaded =
+                load_claude_credentials_in(std::slice::from_ref(dir), "NOVA-Test-Only", false)
+                    .unwrap();
+            assert_eq!(loaded.access_token, value);
+        }
+        assert_ne!(
+            claude_keychain_service(&first),
+            claude_keychain_service(&second)
+        );
+        assert_ne!(claude_keychain_service(&first), "Claude Code-credentials");
+        assert_eq!(
+            load_claude_credentials_in(
+                &[root.join("missing")],
+                "NOVA-Test-Only-Nonexistent",
+                false
+            )
+            .err()
+            .as_deref(),
+            Some(NO_CLAUDE_CODE)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Explicit local acceptance only: reads subscription usage, never invokes a model.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn real_claude_oauth_usage() {
+        assert_eq!(std::env::var("NOVA_USAGE_LIVE_AUDIT").as_deref(), Ok("1"));
+        let data = PathBuf::from(std::env::var_os("HOME").unwrap())
+            .join("Library/Application Support/NOVA Guard/Engine");
+        let socket = cg_protocol::local_socket::path_for(&data).unwrap();
+        let stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        let reply = cg_protocol::local_socket::call(
+            stream,
+            &cg_protocol::PipeRequest::GetSnapshot,
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        let cg_protocol::PipeResponse::Snapshot { snapshot } = reply else {
+            panic!("no guard snapshot")
+        };
+        let route = crate::usage_ui::usage_route(&snapshot, now() as u64).unwrap();
+        assert!(
+            load_claude_credentials(true).is_ok(),
+            "Claude Code login required"
+        );
+        let s = fetch_claude(route.as_deref(), true, false).expect("Claude OAuth usage");
+        assert!(!s.windows.is_empty());
+        println!(
+            "LIVE_CLAUDE_OAUTH: ok, {} quota windows, identity={}, plan={}",
+            s.windows.len(),
+            s.email.is_some(),
+            s.plan.is_some()
+        );
+    }
+
+    #[test]
+    fn claude_errors_distinguish_challenge_and_missing_usage() {
+        assert!(
+            claude_web_error(403, "<!DOCTYPE html><title>Just a moment</title>")
+                .contains("安全验证")
+        );
+        assert!(!claude_web_error(403, "<html/>").contains("已失效"));
+        assert!(claude_web_error(401, "{}").contains("已失效"));
+        assert!(parse_claude_usage("{}", 0).is_err());
+        assert!(parse_claude_usage(r#"{"five_hour":{"utilization":0}}"#, 0).is_ok());
+    }
+
+    #[test]
     fn claude_source_prefers_code_and_gates_desktop_on_consent() {
         let creds = ClaudeCredentials {
             access_token: "t".into(),
@@ -2114,6 +2302,14 @@ mod tests {
         assert!(pace_text(&p).starts_with("超额 10%"));
         let (pos, deficit) = pace_marker(&p, false);
         assert!((pos - 50.0).abs() < 0.01 && deficit);
+        let exhausted = Window {
+            used: 100.0,
+            ..w.clone()
+        };
+        assert_eq!(
+            pace_text(&pace(&exhausted, now).unwrap()),
+            "本周期额度已用完，等待重置"
+        );
         // Light use lasts to reset.
         let light = Window {
             used: 20.0,

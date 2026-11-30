@@ -153,6 +153,26 @@ fn read_vault_env() -> Result<VaultEnv> {
 pub fn run(args: &[OsString]) -> Result<String> {
     let client = Client::parse(args.first().map(OsString::as_os_str))?;
     let env_vault = read_vault_env()?;
+    let switch_lease = match std::env::var(cg_protocol::mac_launch::TICKET_ENV) {
+        Ok(id) => {
+            let VaultEnv::Selected(vault) = &env_vault else {
+                return Err("账号切换启动缺少目标账号，已拒绝执行。".into());
+            };
+            if !matches!(client, Client::Claude) {
+                return Err("账号切换启动只能用于 Claude Code。".into());
+            }
+            Some(
+                cg_protocol::mac_launch::LaunchLease::claim(
+                    &super::Store::standard()?.0.join("Engine"),
+                    &id,
+                    vault,
+                )
+                .map_err(|e| e.to_string())?,
+            )
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(_) => return Err("账号切换启动标识无效。".into()),
+    };
     let stream = connect_service()?;
     let (snapshot, account_id) = match env_vault {
         VaultEnv::Selected(id) => (
@@ -222,7 +242,15 @@ pub fn run(args: &[OsString]) -> Result<String> {
             cmd.args(["-c", r#"cli_auth_credentials_store="file""#]);
         }
     }
-    let err = cmd.args(&args[1..]).exec();
+    // Keep the single-use lease alive through exec. Its close-on-exec file lock
+    // prevents a later switch from overtaking a delayed Terminal wrapper.
+    if let Some(lease) = &switch_lease {
+        lease.check_before_exec().map_err(|e| e.to_string())?;
+    }
+    let err = cmd
+        .env_remove(cg_protocol::mac_launch::TICKET_ENV)
+        .args(&args[1..])
+        .exec();
     Err(format!("{} 启动失败：{err}", client.name()))
 }
 

@@ -87,6 +87,8 @@ pub struct GuardSnapshot {
     #[serde(default)]
     pub vaults: Vec<VaultRuntimeStatus>,
     #[serde(default)]
+    pub desktop_accounts: crate::desktop_accounts::DesktopAccountsStatus,
+    #[serde(default)]
     pub last_cleanroom_report: Option<CleanRoomReport>,
     #[serde(default)]
     pub cleanroom_backup_count: usize,

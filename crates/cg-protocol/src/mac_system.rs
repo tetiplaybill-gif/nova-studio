@@ -21,7 +21,7 @@ pub const STATE_DIR: &str = "/Library/Application Support/NOVA Guard System";
 /// `pf` sub-anchor evaluated by the stock `anchor "com.apple/*"` line of /etc/pf.conf.
 pub const ANCHOR: &str = "com.apple/250.NovaGuard";
 /// Bump when the request set or the rule semantics change, so the console offers an update.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// Which NOVA rules should be active. All-false means "no NOVA rules".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

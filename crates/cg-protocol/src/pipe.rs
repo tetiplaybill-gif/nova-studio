@@ -158,6 +158,21 @@ pub enum PipeRequest {
         #[serde(default)]
         extra_args: Vec<String>,
     },
+    /// Explicit user-selected Claude account switch. Stops only the chosen Claude product;
+    /// its isolated login is never copied into or out of another account's profile.
+    SwitchClaudeAccount {
+        vault_id: String,
+        app: VaultAppTarget,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Exclusive native Desktop profile management. Never contains a credential.
+    ClaudeDesktopAccount {
+        vault_id: String,
+        action: crate::desktop_accounts::DesktopAccountAction,
+        #[serde(default)]
+        confirmed: bool,
+    },
     /// M4: Stop all running processes owned by a specific Sovereign Account Vault.
     StopVault {
         vault_id: String,

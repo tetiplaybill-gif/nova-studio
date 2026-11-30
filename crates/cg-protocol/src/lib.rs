@@ -3,9 +3,12 @@
 pub mod accounts;
 pub mod brand;
 pub mod config;
+pub mod desktop_accounts;
 /// Native Mac session transport and availability of platform-specific operations.
 #[cfg(target_os = "macos")]
 pub mod local_socket;
+#[cfg(target_os = "macos")]
+pub mod mac_launch;
 #[cfg(target_os = "macos")]
 pub mod mac_system;
 pub mod model;

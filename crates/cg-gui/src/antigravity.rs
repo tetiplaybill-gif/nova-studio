@@ -26,12 +26,21 @@ pub struct Proc {
 }
 
 /// A running Antigravity language server and how to talk to it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Server {
     pub pid: u32,
     pub csrf: String,
     pub ext_port: Option<u16>,
     pub ext_csrf: Option<String>,
+}
+
+impl std::fmt::Debug for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server")
+            .field("pid", &self.pid)
+            .field("ext_port", &self.ext_port)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Who a language server belongs to.
@@ -102,9 +111,96 @@ pub fn server(p: &Proc) -> Option<Server> {
     }
     Some(Server {
         pid: p.pid,
-        csrf: flag(&p.cmd, "--csrf_token")?,
+        csrf: flag(&p.cmd, "--csrf_token").or_else(|| local_csrf(p.pid))?,
         ext_port: flag(&p.cmd, "--extension_server_port").and_then(|v| v.parse().ok()),
         ext_csrf: flag(&p.cmd, "--extension_server_csrf_token"),
+    })
+}
+
+/// Current macOS releases pass the local-server token in the child's environment instead
+/// of argv. Only inspect an installed Antigravity language server owned by this user. The
+/// token stays in memory and is sent only to that process's loopback listening sockets.
+#[cfg(target_os = "macos")]
+fn local_csrf(pid: u32) -> Option<String> {
+    unsafe extern "C" {
+        fn sysctl(
+            name: *mut i32,
+            len: u32,
+            old: *mut std::ffi::c_void,
+            old_len: *mut usize,
+            new: *mut std::ffi::c_void,
+            new_len: usize,
+        ) -> i32;
+        fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
+        fn getuid() -> u32;
+    }
+    let pid = i32::try_from(pid).ok().filter(|p| *p > 0)?;
+    let uid = output(Command::new("/bin/ps").args(["-p", &pid.to_string(), "-o", "uid="]))?;
+    if uid.trim().parse::<u32>().ok()? != unsafe { getuid() } {
+        return None;
+    }
+    let mut path = vec![0u8; 4096];
+    let n = unsafe { proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+    if n <= 0 {
+        return None;
+    }
+    let path = std::str::from_utf8(&path[..n as usize])
+        .ok()?
+        .trim_end_matches('\0');
+    if !path.contains("/Antigravity.app/Contents/") || !is_language_server(path) {
+        return None;
+    }
+    let mut mib = [1, 49, pid]; // CTL_KERN, KERN_PROCARGS2
+    let mut bytes = vec![0u8; 1024 * 1024];
+    let mut len = bytes.len();
+    let result = unsafe {
+        sysctl(
+            mib.as_mut_ptr(),
+            3,
+            bytes.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let token = if result == 0 && len <= bytes.len() {
+        csrf_from_procargs(&bytes[..len])
+    } else {
+        None
+    };
+    bytes.fill(0);
+    token
+}
+
+#[cfg(not(target_os = "macos"))]
+fn local_csrf(_pid: u32) -> Option<String> {
+    None
+}
+
+/// KERN_PROCARGS2: native argc, executable + NUL padding, argc arguments, environment.
+#[cfg(any(target_os = "macos", test))]
+fn csrf_from_procargs(bytes: &[u8]) -> Option<String> {
+    let argc = i32::from_ne_bytes(bytes.get(..4)?.try_into().ok()?);
+    if !(1..=16384).contains(&argc) {
+        return None;
+    }
+    let mut pos = 4 + bytes.get(4..)?.iter().position(|b| *b == 0)? + 1;
+    while bytes.get(pos) == Some(&0) {
+        pos += 1;
+    }
+    for _ in 0..argc {
+        pos += bytes.get(pos..)?.iter().position(|b| *b == 0)? + 1;
+    }
+    let prefix = b"ANTIGRAVITY_SERVER_CSRF_TOKEN=";
+    bytes.get(pos..)?.split(|b| *b == 0).find_map(|part| {
+        let token = part.strip_prefix(prefix)?;
+        if token.is_empty()
+            || token.len() > 4096
+            || !token.iter().all(|b| (0x21..=0x7e).contains(b))
+        {
+            return None;
+        }
+        std::str::from_utf8(token).ok().map(str::to_string)
     })
 }
 
@@ -220,19 +316,10 @@ fn family(title: &str) -> &'static str {
     }
 }
 
-/// Gemini first; a family reporting no use at all is hidden while another family has usage
-/// (Antigravity lists every family the plan covers, CodexBar hides the untouched ones).
+/// Keep every reported quota, including unused families; zero use is still real data.
 fn arrange(mut rows: Vec<Window>) -> Vec<Window> {
     let mut seen = std::collections::HashSet::new();
     rows.retain(|w| seen.insert(w.title.clone()));
-    let used_families: std::collections::HashSet<_> = rows
-        .iter()
-        .filter(|w| w.used > 0.0)
-        .map(|w| family(&w.title))
-        .collect();
-    if !used_families.is_empty() {
-        rows.retain(|w| used_families.contains(family(&w.title)));
-    }
     rows.sort_by_key(|w| (family(&w.title) != "gemini", family(&w.title)));
     rows
 }
@@ -270,6 +357,9 @@ pub fn parse_user_status(body: &str, now: i64) -> Result<Snapshot, String> {
             let q = m.get("quotaInfo")?;
             let remaining = q.get("remainingFraction")?.as_f64()?;
             let label = text(m, &["label"])?.to_string();
+            if !remaining.is_finite() || !(0.0..=1.0).contains(&remaining) {
+                return None;
+            }
             Some(window(label, remaining, reset_secs(q.get("resetTime"))))
         })
         .collect();
@@ -316,6 +406,9 @@ pub fn parse_quota_summary(body: &str) -> Vec<Window> {
             let (Some(remaining), Some(id)) = (remaining, text(b, &["bucketId", "id"])) else {
                 continue;
             };
+            if !remaining.is_finite() || !(0.0..=1.0).contains(&remaining) {
+                continue;
+            }
             let name = text(b, &["displayName", "name"]).unwrap_or(id);
             let title = if name.eq_ignore_ascii_case(group) {
                 name.to_string()
@@ -384,7 +477,7 @@ fn processes() -> Result<Vec<Proc>, String> {
         // wrapper/shell process sits between Antigravity.exe and language_server.
         let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
             Get-CimInstance Win32_Process | \
-            ForEach-Object { '{0}`t{1}`t{2}' -f $_.ProcessId,$_.ParentProcessId,($_.CommandLine -replace '[\\r\\n]+',' ') }";
+            ForEach-Object { \"{0}`t{1}`t{2}\" -f $_.ProcessId,$_.ParentProcessId,($_.CommandLine -replace '[\\r\\n]+',' ') }";
         output(Command::new("powershell.exe").args([
             "-NoProfile",
             "-NonInteractive",
@@ -527,7 +620,10 @@ fn read_server(s: &Server, now: i64) -> Result<Snapshot, String> {
                         snap.windows = grouped;
                     }
                 }
-                return Ok(snap);
+                if !snap.windows.is_empty() {
+                    return Ok(snap);
+                }
+                last = "Antigravity 已连接，但尚未返回额度；请在客户端确认登录后刷新".into();
             }
             Err(e) => last = e,
         }
@@ -546,12 +642,17 @@ pub fn read_all(dirs: &[(String, PathBuf)], now: i64) -> Result<Readings, String
         .map(|(id, d)| (id.clone(), d.to_string_lossy().into_owned()))
         .collect();
     let mut out: Vec<(Owner, Result<Snapshot, String>)> = Vec::new();
-    for s in procs.iter().filter_map(server) {
-        let who = owner(&procs, s.pid, &dirs, cfg!(windows));
+    for p in procs.iter().filter(|p| is_language_server(&p.cmd)) {
+        let who = owner(&procs, p.pid, &dirs, cfg!(windows));
         if who == Owner::Other {
             continue;
         }
-        let read = read_server(&s, now);
+        let read = server(p)
+            .ok_or_else(|| {
+                "Antigravity 已运行，但无法取得本地服务授权；请在同一系统用户下重新打开客户端后刷新"
+                    .to_string()
+            })
+            .and_then(|s| read_server(&s, now));
         match out.iter_mut().find(|(o, _)| *o == who) {
             // Several windows of one account: keep the reading with the most quota rows.
             Some((_, prev)) => {
@@ -573,6 +674,24 @@ pub fn read_all(dirs: &[(String, PathBuf)], now: i64) -> Result<Readings, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opt-in, read-only local quota acceptance; no generation requests or raw responses.
+    #[test]
+    #[ignore]
+    fn real_antigravity_usage() {
+        let readings = read_all(&[], crate::usage::now()).unwrap();
+        assert!(!readings.is_empty(), "no running local Antigravity server");
+        for (_, result) in readings {
+            let snapshot = result.unwrap();
+            assert!(!snapshot.windows.is_empty(), "no quota returned");
+            println!(
+                "LIVE_ANTIGRAVITY_USAGE: ok, {} quota windows, identity={}, plan={}",
+                snapshot.windows.len(),
+                snapshot.email.is_some(),
+                snapshot.plan.is_some()
+            );
+        }
+    }
 
     const LS_MAC: &str = "/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm --enable_lsp --csrf_token 1f2e-aa --extension_server_port 53110 --extension_server_csrf_token 9c9c --app_data_dir antigravity";
 
@@ -689,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_user_status_gemini_first_and_hides_untouched_families() {
+    fn parses_user_status_gemini_first_and_keeps_untouched_families() {
         let body = r#"{"userStatus":{"email":"a@b.com","userTier":{"name":"Google AI Pro"},
           "planStatus":{"planInfo":{"planDisplayName":"Pro"}},
           "cascadeModelConfigData":{"clientModelConfigs":[
@@ -702,7 +821,10 @@ mod tests {
         assert_eq!(s.email.as_deref(), Some("a@b.com"));
         assert_eq!(s.plan.as_deref(), Some("Google AI Pro"));
         let titles: Vec<_> = s.windows.iter().map(|w| w.title.as_str()).collect();
-        assert_eq!(titles, ["Gemini 3 Pro", "Gemini 3 Flash"]);
+        assert_eq!(
+            titles,
+            ["Gemini 3 Pro", "Gemini 3 Flash", "Claude Sonnet 4.5"]
+        );
         assert!((s.windows[0].used - 75.0).abs() < 1e-9);
         assert_eq!(s.windows[0].resets_at, Some(1_796_101_200));
         assert!(parse_user_status(r#"{"code":"permission_denied"}"#, 0).is_err());
@@ -737,5 +859,36 @@ mod tests {
         assert_eq!(parse_lsof_ports(lsof), [53120, 53121]);
         let ns = "  TCP    127.0.0.1:53120   0.0.0.0:0   LISTENING   102\n  TCP    127.0.0.1:9   0.0.0.0:0   LISTENING   7\n  TCP    127.0.0.1:53999   127.0.0.1:1   ESTABLISHED   102\n";
         assert_eq!(parse_netstat_ports(ns, 102), [53120]);
+    }
+
+    #[test]
+    fn procargs_reads_only_environment_and_rejects_malformed_records() {
+        let mut bytes = 3i32.to_ne_bytes().to_vec();
+        bytes.extend_from_slice(b"/Applications/Antigravity.app/Contents/Resources/bin/language_server\0\0\0language_server\0--standalone\0\0PATH=/bin\0ANTIGRAVITY_SERVER_CSRF_TOKEN=local-test-token\0\0");
+        assert_eq!(
+            csrf_from_procargs(&bytes).as_deref(),
+            Some("local-test-token")
+        );
+        assert!(csrf_from_procargs(&bytes[..20]).is_none());
+        let mut arg_only = 2i32.to_ne_bytes().to_vec();
+        arg_only.extend_from_slice(
+            b"/bin/app\0app\0ANTIGRAVITY_SERVER_CSRF_TOKEN=argument-not-env\0PATH=/bin\0",
+        );
+        assert!(csrf_from_procargs(&arg_only).is_none());
+        let mut bad = bytes.clone();
+        bad[..4].copy_from_slice(&(-1i32).to_ne_bytes());
+        assert!(csrf_from_procargs(&bad).is_none());
+        assert!(
+            !format!(
+                "{:?}",
+                Server {
+                    pid: 1,
+                    csrf: "secret".into(),
+                    ext_port: None,
+                    ext_csrf: Some("private".into())
+                }
+            )
+            .contains("secret")
+        );
     }
 }

@@ -357,6 +357,33 @@ pub(crate) fn candidate_config_paths_for_homes(homes: &[PathBuf]) -> Vec<PathBuf
     paths
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn mac_config_paths(home: &Path) -> Vec<PathBuf> {
+    // Official macOS app-data location: https://www.clashverge.dev/privacy
+    let app = home.join("Library/Application Support/io.github.clash-verge-rev.clash-verge-rev");
+    let mut paths: Vec<_> = ["clash-verge.yaml", "verge.yaml", "config.yaml"]
+        .into_iter()
+        .map(|name| app.join(name))
+        .collect();
+    paths.extend(
+        ["mihomo", "clash"]
+            .into_iter()
+            .map(|name| home.join(".config").join(name).join("config.yaml")),
+    );
+    paths
+}
+
+#[cfg(target_os = "macos")]
+fn candidate_config_paths() -> Vec<PathBuf> {
+    // Mac's per-user helper must not look for Windows profiles or other users' secrets.
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|home| mac_config_paths(&home))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn candidate_config_paths() -> Vec<PathBuf> {
     candidate_config_paths_for_homes(&crate::process_win::user_home_dirs())
 }
@@ -1270,6 +1297,20 @@ pub fn parse_yaml_file(path: &Path) -> Option<ControllerEndpoint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_controller_discovery_uses_only_the_current_home() {
+        let home = Path::new("/Users/test-owner");
+        let paths = mac_config_paths(home);
+        assert!(paths.contains(&home.join(
+            "Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml"
+        )));
+        assert!(paths.contains(&home.join(".config/mihomo/config.yaml")));
+        assert!(paths.iter().all(|p| p.starts_with(home)));
+        assert!(paths
+            .iter()
+            .all(|p| !p.to_string_lossy().contains("AppData")));
+    }
 
     #[test]
     fn parses_loopback_controller_yaml_and_rejects_remote_hosts() {

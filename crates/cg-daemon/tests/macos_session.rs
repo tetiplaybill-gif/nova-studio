@@ -69,6 +69,55 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
 fn legacy() -> serde_json::Value {
     serde_json::json!({"version":1,"armed":true,"locked":false,"rules":["US"],"notify":false,"profiles":[{"id":"personal","name":"个人","archived":false}]})
 }
+
+#[test]
+fn claude_switch_rejects_invalid_requests_before_touching_clients() {
+    use cg_protocol::VaultAppTarget::*;
+    let (_dir, data) = setup();
+    let session = Session::start(&data);
+    let vault: cg_protocol::AccountVault = serde_json::from_value(serde_json::json!({
+        "id":"switch-fixture", "name":"Isolated switch fixture", "enabled":true,
+        "pinned_ips":["192.0.2.30"]
+    }))
+    .unwrap();
+    assert!(matches!(
+        session.call(PipeRequest::UpsertVault { vault }),
+        PipeResponse::Ack { .. }
+    ));
+    for (id, app, confirmed, expected) in [
+        ("missing", ClaudeCodeCli, true, "找不到"),
+        ("switch-fixture", ClaudeCodeCli, false, "确认"),
+        ("switch-fixture", CodexCli, true, "只能"),
+        ("switch-fixture", ClaudeCodeCli, true, "守护未放行"),
+        ("switch-fixture", ClaudeDesktop, true, "已停用"),
+    ] {
+        let result = session.call(PipeRequest::SwitchClaudeAccount {
+            vault_id: id.into(),
+            app,
+            confirmed,
+        });
+        assert!(
+            matches!(result, PipeResponse::Error { message, .. } if message.contains(expected))
+        );
+    }
+    for action in [
+        cg_protocol::desktop_accounts::DesktopAccountAction::Switch,
+        cg_protocol::desktop_accounts::DesktopAccountAction::RegisterCurrent,
+    ] {
+        assert!(matches!(session.call(PipeRequest::ClaudeDesktopAccount{
+            vault_id:"switch-fixture".into(),action,confirmed:false
+        }),PipeResponse::Error{message,..} if message.contains("确认")));
+        assert!(!data.join("DesktopAccounts").exists());
+    }
+    assert!(matches!(session.call(PipeRequest::LaunchVault{
+        vault_id:"switch-fixture".into(),app:ClaudeDesktop,extra_args:vec![]
+    }),PipeResponse::Error{message,..} if message.contains("已停用")));
+    assert!(!data
+        .parent()
+        .unwrap()
+        .join("Workspaces/switch-fixture/Claude Desktop")
+        .exists());
+}
 #[test]
 fn shared_actor_accepts_fragmented_requests_and_returns_entire_snapshot() {
     let (_dir, data) = setup();

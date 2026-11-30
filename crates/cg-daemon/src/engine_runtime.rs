@@ -2939,7 +2939,27 @@ impl RealEngineActor {
                 return;
             }
         }
+        let switching_claude = matches!(&req, PipeRequest::SwitchClaudeAccount { .. });
+        let switch_confirmed = matches!(
+            &req,
+            PipeRequest::SwitchClaudeAccount {
+                confirmed: true,
+                ..
+            }
+        );
+        let launch_args = match &req {
+            PipeRequest::LaunchVault { extra_args, .. } => extra_args.clone(),
+            _ => Vec::new(),
+        };
         match req {
+            PipeRequest::ClaudeDesktopAccount { .. } => {
+                let _ = reply.send(PipeResponse::Error {
+                    code: ErrorCode::Unsupported,
+                    message: "完整桌面资料切换需要本机用户的 NOVA 服务；当前平台尚未验收此入口"
+                        .into(),
+                    receipt: None,
+                });
+            }
             PipeRequest::GetSnapshot => {
                 let snap = snapshot_store.read();
                 let _ = reply.send(PipeResponse::Snapshot {
@@ -4592,11 +4612,9 @@ impl RealEngineActor {
                 let snap = self.publish_snapshot(snapshot_store, now);
                 self.send_mutation_reply(reply, snap);
             }
-            PipeRequest::LaunchVault {
-                vault_id,
-                app,
-                extra_args,
-            } => {
+            PipeRequest::LaunchVault { vault_id, app, .. }
+            | PipeRequest::SwitchClaudeAccount { vault_id, app, .. } => {
+                let extra_args = launch_args;
                 self.sync_monotonic_pause(now);
                 let norm_id = vault_id.trim().to_ascii_lowercase();
                 let Some(vault) = self
@@ -4621,6 +4639,18 @@ impl RealEngineActor {
                         receipt: None,
                     });
                     return;
+                }
+                if switching_claude {
+                    if let Err(message) =
+                        cg_protocol::accounts::validate_claude_switch(&vault, app, switch_confirmed)
+                    {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::ValidationFailed,
+                            message: message.into(),
+                            receipt: None,
+                        });
+                        return;
+                    }
                 }
                 // Enforce core GuardEngine lifecycle, pause, lockdown, Degraded, and AntigravityProxy invariants (`#43 [CRIT-5]`).
                 if app == VaultAppTarget::AntigravityIde
@@ -4714,7 +4744,7 @@ impl RealEngineActor {
                     .dedicated_proxy_port
                     .filter(|&p| p > 0 && p != self.engine.config.proxy_port);
 
-                let mut needs_live_global_probe = false;
+                let mut needs_live_global_probe = switching_claude;
                 if dedicated_port.is_none() {
                     let gate = GuardEngine::evaluate_launch_gate_for_agent(
                         &self.engine,
@@ -4760,6 +4790,17 @@ impl RealEngineActor {
                 };
 
                 let snap = self.build_snapshot(now);
+                let tracked_claude: Vec<_> = if switching_claude {
+                    self.vault_sessions
+                        .iter()
+                        .filter(|(id, _)| snap.config.vaults.iter().any(|v| &v.id == *id))
+                        .flat_map(|(_, entries)| entries.iter())
+                        .filter(|(_, label)| label == app.agent_id())
+                        .map(|(id, _)| id.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 let user_home = self.effective_user_home();
                 let ag_healthy = self.engine.antigravity_proxy.dll_present
                     && self.engine.antigravity_proxy.dll_valid;
@@ -4781,21 +4822,41 @@ impl RealEngineActor {
                 if std::thread::Builder::new()
                     .name("cg-vault-launch".to_string())
                     .spawn(move || {
-                        let outcome = execute_vault_launch_off_thread(
-                            &*driver,
-                            &*probe_runner,
-                            &scanner,
-                            &snap,
-                            &vault_for_worker,
-                            app,
-                            &extra_args,
-                            &vaults_root,
-                            user_home.as_deref(),
-                            ag_healthy,
-                            ag_dir_opt.as_deref(),
-                            dedicated_port,
-                            needs_live_global_probe,
-                        );
+                        let preflight = if switching_claude {
+                            prepare_claude_switch_windows(
+                                &*driver,
+                                &*probe_runner,
+                                &scanner,
+                                &snap,
+                                &vault_for_worker,
+                                app,
+                                &vaults_root,
+                                &tracked_claude,
+                            )
+                        } else {
+                            Ok(())
+                        };
+                        let outcome = match preflight {
+                            Err(message) => VaultLaunchWorkerOutcome::Failed {
+                                code: ErrorCode::IllegalState,
+                                message,
+                            },
+                            Ok(()) => execute_vault_launch_off_thread(
+                                &*driver,
+                                &*probe_runner,
+                                &scanner,
+                                &snap,
+                                &vault_for_worker,
+                                app,
+                                &extra_args,
+                                &vaults_root,
+                                user_home.as_deref(),
+                                ag_healthy,
+                                ag_dir_opt.as_deref(),
+                                dedicated_port,
+                                needs_live_global_probe,
+                            ),
+                        };
                         if let Some(tx) = worker_reply.lock().ok().and_then(|mut g| g.take()) {
                             let _ = event_tx.send(CoordinatorEvent::VaultLaunchFinished {
                                 vault: vault_box,
@@ -5670,6 +5731,113 @@ fn probe_dedicated_proxy_port(proxy_host: &str, port: u16, now_secs: u64) -> Por
 }
 
 #[allow(clippy::too_many_arguments)]
+fn prepare_claude_switch_windows(
+    driver: &dyn PlatformDriver,
+    probes: &dyn ProbeRunner,
+    scanner: &ProcessScanner,
+    snap: &GuardSnapshot,
+    vault: &cg_protocol::AccountVault,
+    app: VaultAppTarget,
+    root: &std::path::Path,
+    tracked: &[ProcessIdentity],
+) -> Result<(), String> {
+    let procs = scanner.refresh();
+    let needs_alignment = if let Some(port) = vault.dedicated_proxy_port.filter(|p| *p > 0) {
+        let p = probe_dedicated_proxy_port(&snap.config.proxy_host, port, now_unix_secs());
+        check_vault_egress_contract(vault, p.ip.as_deref(), p.country.as_deref(), p.asn).is_err()
+    } else {
+        let (access, results) = probes.inspect_and_probe(
+            driver,
+            &snap.config,
+            snap.cfg_rev,
+            &snap.config.targets,
+            snap.config.enforce_access_path,
+            false,
+            now_unix_secs(),
+        );
+        if snap.config.enforce_access_path && !access.is_known() {
+            return Err("未确认当前代理路径，未关闭 Claude".into());
+        }
+        let observed = results.iter().filter_map(|(_, p)| p.ip.as_deref()).next();
+        if observed.is_none() {
+            return Err("本次出口探测未返回有效 IP，未关闭 Claude".into());
+        }
+        let first = results
+            .iter()
+            .map(|(_, p)| p)
+            .find(|p| p.ip.is_some())
+            .unwrap();
+        check_vault_egress_contract(
+            vault,
+            first.ip.as_deref(),
+            first.country.as_deref(),
+            snap.risk_assessment.ip_purity.asn,
+        )
+        .is_err()
+    };
+    if needs_alignment
+        && !(vault.auto_align_mihomo_on_vault_launch
+            && vault
+                .preferred_mihomo_group
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            && vault
+                .preferred_mihomo_node
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()))
+    {
+        return Err("目标账号绑定 IP 尚未通过，请先连接对应出口；当前 Claude 保持运行".into());
+    }
+    let mut targets: Vec<ProcessIdentity> = tracked
+        .iter()
+        .filter(|p| is_identity_alive(p))
+        .cloned()
+        .collect();
+    for v in &snap.config.vaults {
+        let found = discover_live_vault_identities(&procs, root, &v.id);
+        for (id, label) in found {
+            if label == app.agent_id() && !targets.iter().any(|p| p.pid == id.pid) {
+                targets.push(id);
+            }
+        }
+    }
+    // The service may see sessions owned by other Windows users. Only stop verified
+    // processes attributed to this configuration's managed vaults, never a name-only match.
+    for p in &procs.procs {
+        let label = infer_vault_proc_app_label(p, &p.cmd_l, &procs);
+        if label == app.agent_id() && !targets.iter().any(|t| t.pid == p.pid) {
+            return Err(
+                "请先退出未由 NOVA 账号仓启动的 Claude 客户端，再点击切换；其他程序不会被关闭"
+                    .into(),
+            );
+        }
+        if needs_alignment
+            && label != app.agent_id()
+            && ["claude", "claude-code", "chatgpt", "codex", "antigravity"]
+                .contains(&label.as_str())
+        {
+            return Err("仍有其他 AI 客户端使用当前通道，请先退出或给账号配置独立代理端口".into());
+        }
+    }
+    for id in &targets {
+        if is_identity_alive(id) && !terminate_verified_vault_identity(id) {
+            return Err("旧 Claude 尚未退出，未切换账号或出口".into());
+        }
+    }
+    for _ in 0..30 {
+        if targets.iter().all(|id| !is_identity_alive(id)) {
+            if app == VaultAppTarget::ClaudeDesktop {
+                for v in &snap.config.vaults {
+                    let _ = vault_win::release_msix_exclusive_lock(root, "claude", &v.id);
+                }
+            }
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("等待旧 Claude 退出超时，未启动新账号".into())
+}
+
 fn execute_vault_launch_off_thread(
     driver: &dyn PlatformDriver,
     probe_runner: &dyn ProbeRunner,
@@ -5766,7 +5934,7 @@ fn execute_vault_launch_off_thread(
                 vault.preferred_mihomo_group.as_deref(),
                 vault.preferred_mihomo_node.as_deref(),
             ) {
-                match mihomo_win::switch_mihomo_node(group, node, true) {
+                match mihomo_win::switch_mihomo_node(group, node, false) {
                     Ok(_msg) => {
                         std::thread::sleep(Duration::from_millis(350));
                         let ts_after = now_unix_secs();

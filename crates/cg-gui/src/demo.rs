@@ -1509,10 +1509,11 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
     GuardSnapshot {
         schema_version: SNAPSHOT_SCHEMA_VERSION,
         version: env!("CARGO_PKG_VERSION").into(),
-        platform: "windows".into(),
+        platform: std::env::var("NOVA_DEMO_PLATFORM").unwrap_or_else(|_| "windows".into()),
         network_isolation_supported: true,
         #[cfg(target_os = "macos")]
         local_launch_hold: false,
+        desktop_accounts: Default::default(),
         lifecycle,
         protection,
         cfg_rev: 3,

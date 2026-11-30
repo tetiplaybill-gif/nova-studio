@@ -112,6 +112,7 @@ pub enum ActionScope {
     SwitchNode,
     PauseGuard,
     VaultOp(String),
+    ClaudeAccountSwitch,
     CleanRoomScan,
     CleanRoomExecute,
     CleanRoomRestore(String),
@@ -134,6 +135,7 @@ impl ActionScope {
                 | Self::Flow
                 | Self::CleanRoomExecute
                 | Self::CleanRoomRestore(_)
+                | Self::ClaudeAccountSwitch
         )
     }
 }
@@ -2059,6 +2061,9 @@ impl AppController {
             PipeRequest::SwitchProxyNode { .. } => Some(ActionScope::SwitchNode),
             PipeRequest::Pause { .. } => Some(ActionScope::PauseGuard),
             PipeRequest::UpsertVault { vault } => Some(ActionScope::VaultOp(vault.id.clone())),
+            PipeRequest::SwitchClaudeAccount { .. } | PipeRequest::ClaudeDesktopAccount { .. } => {
+                Some(ActionScope::ClaudeAccountSwitch)
+            }
             PipeRequest::DeleteVault { vault_id, .. }
             | PipeRequest::LaunchVault { vault_id, .. }
             | PipeRequest::StopVault { vault_id }
@@ -2126,6 +2131,24 @@ impl AppController {
             clear_feishu_inputs_on_ok,
         } = opts;
         let is_export = matches!(req, PipeRequest::ExportDiagnostics);
+        let claude_selection = match &req {
+            PipeRequest::SwitchClaudeAccount { vault_id, app, .. } => {
+                Some(crate::usage_ui::ClaudeAccount {
+                    vault_id: vault_id.clone(),
+                    app: *app,
+                })
+            }
+            PipeRequest::ClaudeDesktopAccount { vault_id, .. } => {
+                Some(crate::usage_ui::ClaudeAccount {
+                    vault_id: vault_id.clone(),
+                    app: cg_protocol::VaultAppTarget::ClaudeDesktop,
+                })
+            }
+            _ => None,
+        };
+        if claude_selection.is_some() {
+            self.begin_claude_account_switch();
+        }
         let is_cleanroom_exec = matches!(req, PipeRequest::ExecuteCleanRoom { .. });
         let is_shortcuts = matches!(req, PipeRequest::GenerateVaultShortcuts { .. });
         let is_hud_vault_launch = match &req {
@@ -2170,6 +2193,12 @@ impl AppController {
                     ctrl.pending_ui_prefs_ops = ctrl.pending_ui_prefs_ops.saturating_sub(1);
                 }
                 ctrl.refresh_busy_action();
+                if claude_selection.is_some() {
+                    ctrl.usage.claude_switching = false;
+                    ctrl.usage.claude.loading = false;
+                    ctrl.usage.claude.error =
+                        Some("账号切换尚未确认完成，请查看操作提示后重试".into());
+                }
                 match res {
                     Ok(PipeResponse::Snapshot { snapshot }) => {
                         if clear_targets_dirty_on_ok {
@@ -2202,6 +2231,14 @@ impl AppController {
                         }
                         if let Some(snap) = snapshot {
                             ctrl.apply_snapshot(*snap, cx);
+                        }
+                        if !hard_failed
+                            && receipt
+                                .as_ref()
+                                .is_some_and(|r| r.status == OperationStatus::Verified)
+                            && let Some(selected) = claude_selection
+                        {
+                            ctrl.select_claude_account(Some(selected), cx);
                         }
                         if is_hud_vault_launch {
                             ctrl.hud_pending_vault_close = None;
@@ -4725,7 +4762,9 @@ impl Render for ConsoleWindowView {
             .relative()
             .flex()
             .flex_col()
-            .flex_1()
+            // Keep the page's natural height inside the scroll view. Shrinking this
+            // wrapper clips long usage/account panels before the parent can scroll.
+            .flex_shrink_0()
             .w_full()
             .min_w(px(0.))
             .pt(px(1.))

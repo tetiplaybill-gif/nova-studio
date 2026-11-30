@@ -504,7 +504,9 @@ mod tests {
     use super::*;
     #[test]
     fn reads_proxy_enable_pac_and_exceptions() {
-        let raw=proxy("HTTPEnable : 1\nHTTPProxy : 127.0.0.1\nHTTPPort : 8123\nProxyAutoConfigEnable : 0\nExceptionsList : <array> {\n  0 : localhost\n}");
+        let raw = proxy(
+            "HTTPEnable : 1\nHTTPProxy : 127.0.0.1\nHTTPPort : 8123\nProxyAutoConfigEnable : 0\nExceptionsList : <array> {\n  0 : localhost\n}",
+        );
         assert!(raw.enable);
         assert_eq!(raw.server.as_deref(), Some("http=127.0.0.1:8123"));
         assert_eq!(raw.overrides.as_deref(), Some("localhost"));
@@ -621,6 +623,10 @@ pub fn stop_selected(id: &str, cli: bool) -> PlatformResult<Vec<ProcessIdentity>
         .into_iter()
         .filter_map(|p| fs::canonicalize(p).ok())
         .collect();
+    stop_exact_executables(&targets)
+}
+
+fn stop_exact_executables(targets: &[PathBuf]) -> PlatformResult<Vec<ProcessIdentity>> {
     if targets.is_empty() {
         return Ok(vec![]);
     }
@@ -634,6 +640,39 @@ pub fn stop_selected(id: &str, cli: bool) -> PlatformResult<Vec<ProcessIdentity>
         }
     }
     Ok(stopped)
+}
+
+/// A successful signal is not a completed account switch. Include desktop renderer helpers;
+/// do not kill an orphan or a new process just to make this check pass.
+pub fn ensure_selected_stopped(id: &str, cli: bool) -> PlatformResult<()> {
+    let paths = if cli {
+        MacPlatformDriver.discover_cli_exes(id)?
+    } else {
+        MacPlatformDriver.discover_agent_exes(id)?
+    };
+    let paths: Vec<_> = paths
+        .into_iter()
+        .filter_map(|p| fs::canonicalize(p).ok())
+        .collect();
+    for _ in 0..25 {
+        let active = user_processes()?.iter().any(|p| {
+            paths.iter().any(|exe| {
+                p.exe == *exe
+                    || (!cli
+                        && exe
+                            .ancestors()
+                            .find(|dir| dir.extension().is_some_and(|e| e == "app"))
+                            .is_some_and(|app| is_renderer_helper(&p.exe, app)))
+            })
+        });
+        if !active {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    Err(PlatformError::Io(
+        "旧 Claude 仍在运行，请保存任务并退出后重试；未切换出口或启动新账号".into(),
+    ))
 }
 
 fn sweep_registered_orphans() -> PlatformResult<SweepReport> {
@@ -682,6 +721,32 @@ fn sweep_registered_orphans() -> PlatformResult<SweepReport> {
 #[cfg(test)]
 mod process_tests {
     use super::*;
+    #[test]
+    fn claude_switch_stop_scope_preserves_other_clients() {
+        let root = std::env::temp_dir().join(format!(
+            "nova-switch-process-{}",
+            crate::crypto_win::random_hex(8).unwrap()
+        ));
+        fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let chosen = root.join("chosen-client");
+        let unrelated = root.join("other-client");
+        fs::copy("/bin/sleep", &chosen).unwrap();
+        fs::copy("/bin/sleep", &unrelated).unwrap();
+        let mut old = Command::new(&chosen).arg("15").spawn().unwrap();
+        let mut other = Command::new(&unrelated).arg("15").spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let outcome = stop_exact_executables(&[chosen]);
+        let old_exited = old.try_wait().unwrap().is_some();
+        let other_alive = other.try_wait().unwrap().is_none();
+        let _ = old.kill();
+        let _ = old.wait();
+        let _ = other.kill();
+        let _ = other.wait();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(outcome.unwrap().len(), 1);
+        assert!(old_exited && other_alive);
+    }
     #[test]
     fn stops_only_the_owned_fixture_with_verified_path() {
         // This executable and process belong to this test; installed clients are never stopped.

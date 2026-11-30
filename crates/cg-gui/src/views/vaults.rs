@@ -94,6 +94,10 @@ pub fn render_vaults_page(
     let validation_err = ctrl_r.drafts.vault_validation_error.clone();
     let mihomo = snap.as_ref().map(|s| s.mihomo.clone()).unwrap_or_default();
     let native_mac = snap.as_ref().is_some_and(|s| s.platform == "macos");
+    let desktop = snap
+        .as_ref()
+        .map(|s| s.desktop_accounts.clone())
+        .unwrap_or_default();
     let can_act = connected && !busy;
     let now = now_unix_secs();
 
@@ -134,12 +138,12 @@ pub fn render_vaults_page(
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text_primary))
-                                .child("多账号独立防封空间"),
+                                .child("账号与固定出口"),
                         )
-                        .child(tone_tag("数据独立防串号", BadgeTone::Pass, p)),
+                        .child(tone_tag("按指定 IP 核验", BadgeTone::Muted, p)),
                 )
                 .child(
-                    mono_tabular(format!("账号数据互不串号，节点不符自动拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"))
+                    mono_tabular(format!("只按手动设置的公网 IP 放行，未知出口拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"))
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(p.text_secondary)),
@@ -816,6 +820,7 @@ pub fn render_vaults_page(
             };
 
             let mihomo_can_align = v.auto_align_mihomo_on_vault_launch
+                && v.preferred_mihomo_group.as_deref().is_some_and(|g| !g.trim().is_empty())
                 && v.preferred_mihomo_node
                     .as_deref()
                     .is_some_and(|n| !n.trim().is_empty());
@@ -831,7 +836,72 @@ pub fn render_vaults_page(
                 && rt.state != VaultRuntimeState::CoolingDown
                 && (rt.state != VaultRuntimeState::EgressMismatch || mihomo_can_align);
 
-            let launch_btns = launch_targets.into_iter().map(|(target, label)| {
+            let switch_buttons = [
+                (VaultAppTarget::ClaudeDesktop, "切换 Claude 账号", "Claude 桌面窗口"),
+                (VaultAppTarget::ClaudeCodeCli, "切换 Claude Code", "Claude Code 终端任务"),
+            ].into_iter().filter(|(target, _, _)| !native_mac || *target != VaultAppTarget::ClaudeDesktop).map(|(target, label, closing)| {
+                let ctl = ctrl.clone();
+                let id = v.id.clone();
+                let name = v.name.clone();
+                let key = format!("claude-switch-{}-{target:?}", v.id);
+                let armed = ctrl.read(cx).is_confirm_armed(&key);
+                let available = can_launch_vault && !v.pinned_ips.is_empty();
+                action_button(
+                    gpui::ElementId::Name(key.clone().into()),
+                    if armed { "确认退出并切换" } else { label },
+                    if armed { ButtonKind::Danger } else { ButtonKind::Secondary },
+                    available, p,
+                ).h(px(34.)).px(px(12.)).text_size(px(11.5))
+                    .when(available, |b| b.on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        ctl.update(cx, |c, cx| {
+                            if c.arm_or_consume_confirm(&key, cx) {
+                                c.send_request_msg(PipeRequest::SwitchClaudeAccount {
+                                    vault_id: id.clone(), app: target, confirmed: true,
+                                }, Some(format!("已核验出口并打开「{name}」；首次使用请在 Claude 中完成登录")), cx);
+                            } else {
+                                c.set_toast(format!("先保存任务：再次点击会退出所有已打开的{closing}（含其他账号仓），核验绑定 IP 后打开「{name}」。其他类型客户端不会被关闭；若配置了共享代理自动对齐，其他软件的出口也可能随节点改变。"), false, cx);
+                            }
+                        });
+                    })))
+            });
+
+            let desktop_controls = native_mac.then(|| {
+                use cg_protocol::desktop_accounts::DesktopAccountAction as Act;
+                let active=desktop.active_vault_id.as_deref()==Some(v.id.as_str());
+                let registered=desktop.accounts.iter().any(|a|a.vault_id==v.id && a.registered);
+                let mut actions=Vec::new();
+                if desktop.active_vault_id.is_none() { actions.push((Act::RegisterCurrent,"登记当前 Claude")); }
+                else { actions.push((Act::Switch,if active {"核验并打开桌面账号"} else {"切换桌面账号"})); }
+                if active && desktop.pending_vault_id.is_some() { actions.push((Act::ConfirmLogin,"确认已登录")); }
+                if registered && desktop.pending_vault_id.is_some() { actions.push((Act::RestorePrevious,"恢复原账号")); }
+                let buttons=actions.into_iter().map(|(action,label)| {
+                    let ctl=ctrl.clone(); let id=v.id.clone();
+                    let key=format!("native-claude-{}-{action:?}",v.id);
+                    let armed=ctrl.read(cx).is_confirm_armed(&key);
+                    let enabled=can_act && v.enabled && !v.pinned_ips.is_empty();
+                    action_button(gpui::ElementId::Name(key.clone().into()),if armed {"确认关闭窗口并核验"} else {label},
+                        if armed {ButtonKind::Danger} else {ButtonKind::Secondary},enabled,p)
+                        .min_h(px(36.)).px(px(12.)).text_size(px(11.5))
+                        .when(enabled,|b| b.on_mouse_up(MouseButton::Left,cx.listener(move |_,_,_,cx| {
+                            ctl.update(cx,|c,cx| {
+                                if c.arm_or_consume_confirm(&key,cx) {
+                                    c.send_request_msg(PipeRequest::ClaudeDesktopAccount{vault_id:id.clone(),action,confirmed:true},None,cx);
+                                } else {
+                                    c.set_toast("请先保存任务：再次点击将关闭 Claude 的全部桌面窗口。只有实际公网出口与本仓设置的 IP 一致，才会登记或恢复资料并打开客户端。首次登录请在 Claude 完成，随后确认。",false,cx);
+                                }
+                            });
+                        })))
+                });
+                inset_box(p).gap(px(8.)).child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+                    .child(if active {"Claude 桌面 · 当前资料"} else if registered {"Claude 桌面 · 资料已封存"} else {"Claude 桌面 · 尚未登记"}))
+                    .when(active || desktop.pending_vault_id.as_deref()==Some(v.id.as_str()),|c| c.child(
+                        div().text_size(px(11.)).text_color(rgb(if desktop.blocked {p.badge_warn.text} else {p.text_secondary})).child(desktop.message.clone())))
+                    .child(div().flex().flex_wrap().gap(px(6.)).children(buttons))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child("先登记当前账号。切换时先点按钮关闭 Claude，再在现有 VPN 切到此仓的固定 IP 后重试；只有核验通过才恢复资料并更新 Claude 白名单。"))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child("切换期间请勿从 Dock 另开 Claude。此功能核验受管启动；未安装系统网络扩展时，外部手动启动仅能由轮询发现后关闭。"))
+            });
+
+            let launch_btns = launch_targets.into_iter().filter(|(target, _)| !native_mac || *target != VaultAppTarget::ClaudeDesktop).map(|(target, label)| {
                 let ctrl_l = ctrl.clone();
                 let vid = v.id.clone();
                 let btn_lbl = if rt.state == VaultRuntimeState::EgressMismatch
@@ -1186,6 +1256,15 @@ pub fn render_vaults_page(
                             )
                         })
                         // 1-click safe launch row (core managed GUI & CLI clients)
+                        .when_some(desktop_controls, |col, controls| col.child(controls))
+                        .child(div().flex().flex_wrap().gap(px(6.)).children(switch_buttons))
+                        .child(div().text_size(px(10.5)).text_color(rgb(p.text_muted)).child(
+                            if v.pinned_ips.is_empty() {
+                                "先编辑账号仓并填写绑定 IP，才能切换 Claude 账号。"
+                            } else {
+                                "Claude Code 首次需登录；会话有效时可再次使用。以下入口用于其他受管应用。"
+                            }
+                        ))
                         .child(div().flex().flex_wrap().gap(px(5.5)).children(launch_btns)),
                 )
                 // Footer operations
@@ -1405,25 +1484,25 @@ pub fn render_vaults_page(
                 div()
                     .text_size(px(11.))
                     .text_color(rgb(p.text_muted))
-                    .child("点击右上角「新建主权账号仓」，10 秒一键采纳当前出口基线并隔离工作号/个人号。"),
+                    .child("点击右上角「新建账号空间」，给每个 Claude 账号分别创建空间并绑定出口 IP。无需复制密码或登录凭据。"),
             )
     });
 
     let guide = page_guide_card(
-        "主权多账号物理隔离原理",
-        "一仓一目录 · 一仓一机器码 · 一仓一出口契约",
+        "Claude 账号切换怎么用",
+        "选择账号 · 核验绑定 IP · 打开对应登录空间",
         &[
             (
-                "1. 物理目录与配置隔离",
-                "为每个账号仓分配独立 --user-data-dir、CLAUDE_CONFIG_DIR 与 CODEX_HOME，彻底杜绝 Cookies 串号。",
+                "1. 创建账号空间并绑定 IP",
+                "先连接这个账号的出口，再新建空间并选择严格绑定当前静态 IP。不同账号分别保存，可配置独立代理端口。",
             ),
             (
-                "2. 出口契约与独立冷却",
-                "同仓跨洲换 IP 自动触发防瞬移冷却，但不同主权仓跨国交替使用互不误报。",
+                "2. 每个空间首次登录一次",
+                "点切换后在 Claude 官方窗口完成登录。桌面版和 Claude Code 分别保存登录，不复制其他空间的凭据。",
             ),
             (
-                "3. 桌面快捷方式直启",
-                "一键生成桌面 .lnk，点击即可自动完成 6 步安全门禁校验并注入对应仓的隔离环境。",
+                "3. 保存任务后点选切换",
+                "确认后退出所选 Claude 客户端，重新核验目标 IP 后打开对应空间。IP 不符且无法自动对齐时拒绝切换；不会代替你选择未知节点。",
             ),
         ],
         p,

@@ -1,5 +1,102 @@
 # NOVA Guard
 
+## 最新接续（2026-11-30，Codex，Claude 账号选择与切换）
+
+用户已选择：**在 NOVA Guard 选择账号，由软件自动切换并核验绑定 IP**。这是用户选择后触发的切换，不是额度耗尽后的自动轮换。本轮没有新依赖、第三方软件、真实账号退出、VPN 切换或收费模型调用，网站未修改。源码仍基于 `c3d55dd`，本轮及下方上一轮审计改动都未提交。
+
+### 已安装与实际状态
+
+- 已安装并打开 `/Applications/NOVA Guard.app` 的账号仓页面。候选验收包为 `../../outputs/NOVA-Guard-v5.0.2-claude-switch-final/NOVA Guard.app`；替换前包完整保留为同目录 `before-switch.app`。两个应用内可执行文件与验收包哈希一致，深度签名检查通过。不要使用较早的 `claude-switch` 或 `claude-switch-verified` 包，它们尚无最后的终端延迟启动修复。
+- 只重启了 NOVA 的用户进程，root 系统组件未更换。旧用户 helper 忽略了 SIGTERM，核对 PID、UID 和完整执行路径后将其终止再启动新版。正式只读复验：Armed/Monitoring、4 个目标 Pass、系统协议 2、pf 启用、QUIC/DNS/IPv6 原开关保留，`cut=false`、`boot_cut=false`。`Engine/config.json` 升级前后 SHA-256 相同。
+- 正式请求一个不存在的账号仓返回 `not_found`，确认新版 IPC 已被实际加载；没有关闭客户客户端。当前账号仓仍为 **0**，代理控制器 `available=false`，因此**不能声称真实双账号登录和出口切换已经验收**。
+
+### 本轮改动
+
+- `cg-protocol/src/{pipe,accounts,local_socket}.rs`：独立 `SwitchClaudeAccount` 请求，默认未确认，要求明确确认、已启用账号、绑定 IP，限定 Claude Desktop/Claude Code。统一沿用旧的每仓数据目录，不迁移或复制真实凭据；更新 CLI 的对应结构初始化。
+- `cg-daemon/src/{mac_service,mac_vault,engine_runtime}.rs`：串行化切换。检查安装、保护状态和目标出口后才退出所选类型的 Claude；退出未完成、复检失败、配置变化都拒绝后续启动。Windows 使用最新探测及已登记的进程身份，Mac 用本用户精确路径匹配；切共享节点时拒绝干扰其他 AI 客户端，不清空所有代理连接。没有可控代理时要求用户先连到对应 IP。
+- Mac 桌面使用应用自身读取的 `CLAUDE_USER_DATA_DIR` 和原 `--user-data-dir` 隔离目录；Code 使用官方 `CLAUDE_CONFIG_DIR`。首次登录每个新空间仍由用户完成。Code 必须确认该账号的真实 CLI 进程出现，不能只凭 Terminal 已打开返回成功。
+- `cg-protocol/src/mac_launch.rs`、`cg-gui/src/mac_guard/terminal.rs`：切换专用一次性启动票据，不含登录信息。过期、取消、重放或被新切换取代均拒绝。终端 wrapper 持文件锁直到 exec（close-on-exec），避免旧命令延迟启动覆盖新账号；核验超时后不能继续执行。普通可重复双击的启动器保留。
+- `cg-gui/src/{app,ipc,usage_ui,usage,claude_desktop}.rs`、`views/vaults.rs`：每仓「切换 Claude 账号／切换 Claude Code」按钮，两次点击确认，明确退出该产品所有窗口或任务（含其他仓），提示共享代理影响。仅 Verified 回执后切换额度读取来源；切换中停止旧来源刷新。额度与 Cookie 只读所选仓，缺凭据不回退到默认账号，避免显示另一个账号额度；默认本机额度仍有独立入口。Claude Code 配置目录对应钥匙串项目按安装版规则定位，尚无真实新仓登录验收。
+- `cg-platform/src/macos.rs`：等待指定客户端与其助手安全退出，失败即中止；隔离进程验收确认其他执行路径进程继续运行。
+
+### 验证
+
+使用现有工具链，测试必须设置 `NOVA_SYSTEM_COMPONENT=off`，避免碰正式系统过滤；`TMPDIR=/private/tmp` 避开 `/var` 符号链接夹具问题。
+
+```sh
+export CARGO_HOME="$PWD/../toolchain/cargo" RUSTUP_HOME="$PWD/../toolchain/rustup"
+export PATH="$CARGO_HOME/bin:$PATH" CARGO_NET_OFFLINE=true NOVA_SYSTEM_COMPONENT=off TMPDIR=/private/tmp
+cargo test --offline --locked -p cg-protocol --lib
+cargo test --offline --locked -p cg-protocol --lib mac_launch::
+cargo test --offline --locked -p cg-daemon --lib mac_service::
+cargo test --offline --locked -p cg-daemon --test macos_session
+cargo test --offline --locked -p cg-platform --lib claude_switch_stop_scope
+cargo test --offline --locked --manifest-path crates/cg-gui/Cargo.toml --features gpui_platform/runtime_shaders --lib
+cargo test --offline --locked --manifest-path crates/cg-gui/Cargo.toml --features gpui_platform/runtime_shaders --test macos_managed_terminal
+```
+
+- 协议全量在加入启动票据前 34 项通过；新增票据定向 3 项通过。守护切换 5 项、Mac IPC 8 项、真实隔离进程 1 项通过。GUI 库 109 项通过/3 忽略；最终受管终端 3 项通过，包括启动取消、重放拒绝、账号路径、exec 后锁释放及不传递启动票据给 CLI。
+- 全工作区回归已执行一次：core 116 通过，daemon 70 通过/1 个 Windows OneDrive 路径夹具失败，CLI 2 通过/1 个 Windows named-pipe 失败，Mac 会话 8 通过，platform 113 通过/9 个 Windows 路径/发现夹具失败，protocol 34 通过；两项忽略。这 11 个 Windows 特有失败与先前 Mac 审计基线一致，不是全平台全绿。
+- 后端工作区及独立 GUI 的 `cargo check --offline --locked ... --target x86_64-pc-windows-gnullvm` 均通过，使用已有 LLVM/MinGW 工具链。尚无这轮 Windows 真机验收。
+- 已安装的官方 Claude Code 在隔离空 `CLAUDE_CONFIG_DIR` 下 `auth status --json` 返回未登录，确认不会继承默认账号；仅记录登录布尔值，无凭据输出。未做收费对话。
+- 最终 `scripts/package-macos-preview.sh --native ../../outputs/NOVA-Guard-v5.0.2-claude-switch-final`、`codesign --verify --strict --deep`、`git diff --check` 通过。打包 demo 实点确认提示和拒绝路径，正式包账号仓页面可见。脱敏测试日志在 `/private/tmp/nova-switch-*.log`，截图仅本机保留，不入 Git。
+
+### 下一步
+
+1. 用户建立两个账号仓并填写各自绑定 IP，在各自空间分别完成一次官方 Claude / Claude Code 登录；不能代填或复制密码、Cookie。每仓首次登录和跨仓实际切换仍待验收。
+2. 当前 365VPN 没有已检测到的可控节点 API，IP 不匹配会拒绝切换。需要先由用户连接目标出口；只有明确配置了独立端口或已有兼容节点控制接口，才验收自动对齐，不安装额外代理。
+3. 验证两账号切换、错误 IP 拒绝、未退出任务拒绝、当前账号额度来源；这些会影响正在运行的 Claude，须由用户在应用确认后执行。Windows 继续保留真机验收项。
+4. 下面上一轮的系统过滤、真实断网/恢复及 Windows 待验收仍有效。未提交或对外发版。
+
+## 上一轮接续（2026-11-30，Codex，额度及系统组件审计）
+
+当前源码基线为 `c3d55dd`（v5.0.2），本轮修改未提交。用户要求核对 Claude 写的新版、账号切换与 Claude/Antigravity 额度。没有增加依赖、安装第三方软件、调用收费模型、切换真实代理或修改账号仓配置；网站和 Windows 发布包未更新。下方较早的版本和验收记录保留作历史，不代表当前状态。
+
+### 本轮结果与实际安装
+
+- 已更新并打开 `/Applications/NOVA Guard.app`，同一验收包在 `../../outputs/NOVA-Guard-v5.0.2-usage-audit/NOVA Guard.app`，替换前应用包保留为该目录的 `before-audit.app`。两包通过 `codesign --verify --strict --deep`。最后一次仅更新界面时，先使用 `KeepMonitoring` 保留后台监测，再重开 GUI。
+- 用户在官方流程登录了已安装的 Claude Code。真实只读 OAuth 用量接口成功返回 **2 个额度窗口**及账号/套餐；真实 Antigravity 本地语言服务成功返回 **4 个额度窗口**及账号/套餐。实际应用已显示 Claude、Codex、Antigravity 卡片，滚动可看到完整卡片。没有发模型消息。Claude 桌面 Cookie 能解密，但网页接口仍遇到 HTTP 403/503 HTML 安全验证；未将此误判为失效登录，也没有绕过验证。
+- 用户亲自在 macOS 系统弹窗授权更新**原有 NOVA 系统组件**。只读状态确认 protocol **2**、v5.0.2、pf 启用，已安装 root helper 与应用包内 helper 的 SHA-256 一致。原 QUIC/DNS/IPv6 开关仍开启，`cut=false`、`boot_cut=false`；守护 Armed/Monitoring，四个目标 Pass。没有做真实断网或退出客户应用的破坏性验收。
+- **账号切换不能声称已实机通过**：现有配置的账号仓数量为 0，当前本地代理没有检测到兼容的节点控制接口。只在 Claude 中换登录账号不会自动换 IP。账号仓启动支持已明确配置的节点切换、复检后放行；仍需真实账号仓、独立出口/端口或兼容控制器配置才能实测两账号切换。
+
+### 代码改动
+
+- `cg-gui/src/antigravity.rs`：支持 Antigravity 2.36 将 CSRF 放入语言服务进程环境的方式。限定当前 UID、内核确认的应用可执行路径，仅访问 loopback，不打印凭据；解析缓冲区用后清零。补全真实额度组，拒绝无额度的空成功，修复 Windows PowerShell 制表符和调试信息脱敏。
+- `cg-gui/src/claude_desktop.rs`、`usage.rs`、`usage_ui.rs`：Cookie 缓存随数据库/WAL 变动失效；区分网页验证、登录失效和无有效额度；失败保留的旧结果显示时间，提供官方用量页入口，区分 Code 与桌面来源。刷新忙碌状态包含 Antigravity。新增显式忽略的真实 OAuth 验收，必须设置 `NOVA_USAGE_LIVE_AUDIT=1`，只打印计数和存在性。
+- `cg-gui/src/app.rs`：可滚动内容不再被 flex 压缩，实点滚动确认额度卡片能完整展开。最后复查也修正 `usage.rs` 在额度已经耗尽时仍显示「即将耗尽」的提示；`pace_follows_codexbar_rules` 边界回归 1 项通过，release 重编译后已更新同一本机应用。
+- `cg-daemon/src/mac_service.rs`、`cg-gui/src/views/vaults.rs`：补齐 Mac 账号仓切节点流程；必须配置 group/node、明确开启自动对齐，切换后重新探测并通过每仓门禁才启动。串行化仓启动，保护仍在使用共享路线的其他仓，不自动清空所有代理连接。恢复失败/未完成时不清除 trip 锁；Mac 自行锁存而核心仍为 Monitoring 时也必须新探测通过才恢复。
+- `cg-platform/src/mihomo_win.rs`：Mac 控制器发现改为当前 HOME 下实际 Mac 配置路径，不再只查 Windows 用户目录；按官方目录识别现有客户端，未安装代理软件。`mac_service.rs` 定时刷新控制接口状态。参考 https://www.clashverge.dev/privacy 。
+- `cg-daemon/src/mac_system.rs`、`cg-protocol/src/mac_system.rs`：pf 查询或操作失败不再报告成功，不因读取失败覆盖主规则；令牌在成功释放后才清除。组件协议提升为 2，以提示同应用版本内的组件更新。
+- `cg-gui/src/views/environment.rs`、`breaker.rs`：纠正 Mac 包过滤被描述成“仅限制 AI、不影响其他软件”的错误。Mac 的 pf 是系统流量规则，DNS/DoT 与全部 DoH 区分，公网全局切断可能影响其他软件。没有改变实际过滤范围。
+
+### 验证和边界
+
+现有工具链环境（不要运行带 `cargo update` 的完整 `Claude-构建.command`）：
+
+```sh
+export CARGO_HOME="$PWD/../toolchain/cargo" RUSTUP_HOME="$PWD/../toolchain/rustup"
+export PATH="$CARGO_HOME/bin:$PATH" CARGO_NET_OFFLINE=true NOVA_SYSTEM_COMPONENT=off TMPDIR=/private/tmp
+cargo test --offline --locked --manifest-path crates/cg-gui/Cargo.toml --features gpui_platform/runtime_shaders --lib
+cargo test --offline --locked -p cg-daemon --lib mac_service::
+cargo test --offline --locked -p cg-daemon --lib mac_system::
+cargo test --offline --locked -p cg-platform --lib mac_controller_discovery_uses_only_the_current_home
+cargo test --offline --locked -p cg-protocol --lib mac_system::
+cargo test --offline --locked -p cg-daemon --test macos_session
+```
+
+- 以上分别 **107 通过/3 忽略、4 通过、3 通过、1 通过、2 通过、7 通过**。GUI 全量还通过 2 项 `macos_managed_terminal`；两个 Windows named-pipe 用例在 Mac 失败，不能说完整跨平台全绿。
+- 用户授权后的真实只读检查：同 GUI 测试命令加 `NOVA_USAGE_LIVE_AUDIT=1`，过滤 `real_claude_oauth_usage -- --ignored --nocapture`；Antigravity 过滤 `real_antigravity_usage -- --ignored --nocapture`，各 1 项通过。桌面 Cookie 解密 1 项通过，但网页额度验证失败已保留为外部限制。
+- 全工作区 `cargo test --offline --locked --workspace --no-fail-fast` 首次出现 `/var` 符号链接夹具错误；改用 `TMPDIR=/private/tmp` 后守护库 69 通过/1 个 Windows OneDrive 路径断言失败，平台库 111 通过/9 个 Windows 路径断言失败，CLI 集成 2 通过/1 个 Windows named-pipe 失败。没有放宽安全路径检查或跳过失败以宣称全绿。
+- Windows 交叉检查（后端工作区及独立 GUI）均通过。使用已有 `../toolchain/llvm-mingw-20260908-ucrt-macos-universal/bin` 设置 `CC_x86_64_pc_windows_gnullvm`、`AR_x86_64_pc_windows_gnullvm`，运行 `cargo check --offline --locked --workspace --target x86_64-pc-windows-gnullvm` 与 GUI `--manifest-path crates/cg-gui/Cargo.toml` 的相同目标检查；不等于 Windows 真机验收。
+- Mac release 构建、应用深度签名和 `git diff --check` 通过。脱敏日志在 `/private/tmp/nova-guard-{claude-oauth-audit,live-usage,targeted-final,gui-final-lib,gui-final,platform-physical-tmp,windows-final}.log`。截图含本机账号/IP，只留本地，不加入 Git。
+
+### 下一步
+
+1. 以当前安装包继续验证，不要回到旧输出目录。用户可直接看总览真实额度；默认每 5 分钟刷新，也可手动刷新。用户切换桌面账号时，应注意当前 Claude 额度标注的 Code/桌面来源。
+2. 用户配置好两个账号仓及真实可控出口后，验证逐仓启动/停止、切换拒绝/放行、独立代理端口及账号数据隔离。当前没有这样的配置，不要代为创建凭据或切换用户当前 VPN。
+3. Windows 原生环境复跑 named-pipe 和路径用例，再决定是否发版。真实断网/恢复与全局 pf 规则必须另做在场验收；本轮不宣称 Mac 已有 Windows 的每应用内核隔离。
+4. 本轮没有 commit/push 或网站发布；提交前仅选择本轮源码和本记录，排除输出包、诊断、用户配置与凭据。
+
 ## 当前交付
 
 本目录是 ClaudeGuard v5.0.0（`96ce9cce7528d6667f1e7002c8514cc5d2e5559d`）的独立派生版。界面和交互沿用上游原生 Rust GPUI 实现，产品名、托盘图标、安装器、Windows 服务、管道和网络规则使用 NOVA 的标识。发布说明在 `NOVA.md`，版权及许可在 `NOTICE`、`LICENSE` 和 `LICENSES/Apache-2.0.txt`。

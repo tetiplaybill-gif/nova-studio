@@ -98,23 +98,26 @@ pub(crate) fn render_rules(plan: &FilterPlan) -> String {
 }
 
 fn pf_enabled() -> bool {
-    run("/sbin/pfctl", &["-s", "info"], None).is_ok_and(|(_, t)| t.contains("Status: Enabled"))
+    run("/sbin/pfctl", &["-s", "info"], None)
+        .is_ok_and(|(ok, t)| ok && t.contains("Status: Enabled"))
+}
+
+fn checked_pf(args: &[&str]) -> io::Result<String> {
+    let (ok, output) = run("/sbin/pfctl", args, None)?;
+    if !ok {
+        return Err(io::Error::other(
+            "macOS 未完成防火墙操作，保护状态未更新，请检查系统组件",
+        ));
+    }
+    Ok(output)
 }
 
 /// The stock /etc/pf.conf evaluates `anchor "com.apple/*"`. Load it only when no main
 /// ruleset is present at all, so rules installed by other software are never replaced.
 fn ensure_main_ruleset() -> io::Result<()> {
-    let (_, rules) = run("/sbin/pfctl", &["-s", "rules"], None)?;
-    if rules.contains("anchor \"com.apple/*\"") {
+    let (ok, rules) = run("/sbin/pfctl", &["-s", "rules"], None)?;
+    if !needs_default_ruleset(ok, &rules)? {
         return Ok(());
-    }
-    let has_rules = rules
-        .lines()
-        .any(|l| !l.trim().is_empty() && !l.contains("ALTQ"));
-    if has_rules {
-        return Err(io::Error::other(
-            "pf 的主规则已被其他软件接管（缺少 com.apple 锚点），为避免覆盖其规则未加载 NOVA 规则",
-        ));
     }
     let (ok, out) = run("/sbin/pfctl", &["-f", "/etc/pf.conf"], None)?;
     if ok {
@@ -127,11 +130,32 @@ fn ensure_main_ruleset() -> io::Result<()> {
     }
 }
 
+fn needs_default_ruleset(query_ok: bool, rules: &str) -> io::Result<bool> {
+    if !query_ok {
+        return Err(io::Error::other(
+            "无法读取现有 pf 规则，已保留原规则并停止加载",
+        ));
+    }
+    if rules.contains("anchor \"com.apple/*\"") {
+        return Ok(false);
+    }
+    let has_rules = rules
+        .lines()
+        .any(|l| !l.trim().is_empty() && !l.contains("ALTQ"));
+    if has_rules {
+        return Err(io::Error::other(
+            "pf 的主规则已被其他软件接管（缺少 com.apple 锚点），为避免覆盖其规则未加载 NOVA 规则",
+        ));
+    }
+    Ok(true)
+}
+
 fn apply(state: &mut State, plan: FilterPlan) -> io::Result<()> {
     if plan.is_empty() {
-        let _ = run("/sbin/pfctl", &["-a", ANCHOR, "-F", "all"], None);
-        if let Some(token) = state.token.take() {
-            let _ = run("/sbin/pfctl", &["-X", &token], None);
+        checked_pf(&["-a", ANCHOR, "-F", "all"])?;
+        if let Some(token) = state.token.as_deref() {
+            checked_pf(&["-X", token])?;
+            state.token = None;
         }
     } else {
         ensure_main_ruleset()?;
@@ -144,7 +168,7 @@ fn apply(state: &mut State, plan: FilterPlan) -> io::Result<()> {
             return Err(io::Error::other(format!("pf 规则加载失败：{}", out.trim())));
         }
         if state.token.is_none() || !pf_enabled() {
-            let (_, out) = run("/sbin/pfctl", &["-E"], None)?;
+            let out = checked_pf(&["-E"])?;
             state.token = out
                 .lines()
                 .find_map(|l| l.split_once("Token :").map(|(_, t)| t.trim().to_owned()))
@@ -155,7 +179,7 @@ fn apply(state: &mut State, plan: FilterPlan) -> io::Result<()> {
         }
         if plan.cut && !state.plan.cut {
             // Connections already tracked by pf would otherwise survive the kill switch.
-            let _ = run("/sbin/pfctl", &["-F", "states"], None);
+            checked_pf(&["-F", "states"])?;
         }
     }
     state.plan = plan;
@@ -333,6 +357,14 @@ pub fn run_system() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_pf_query_never_allows_loading_the_main_ruleset() {
+        assert!(super::needs_default_ruleset(false, "").is_err());
+        assert!(super::needs_default_ruleset(false, "anchor \"com.apple/*\"").is_err());
+        assert!(super::needs_default_ruleset(true, "block drop all").is_err());
+        assert!(!super::needs_default_ruleset(true, "anchor \"com.apple/*\"").unwrap());
+        assert!(super::needs_default_ruleset(true, "").unwrap());
+    }
     use super::*;
     #[test]
     fn rules_follow_the_plan() {

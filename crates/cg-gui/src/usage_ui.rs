@@ -45,7 +45,13 @@ pub struct CardState {
     pub desktop_denied: bool,
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeAccount {
+    pub vault_id: String,
+    pub app: cg_protocol::VaultAppTarget,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Prefs {
     #[serde(default)]
     show_used: bool,
@@ -53,6 +59,8 @@ struct Prefs {
     claude_keychain_ok: bool,
     #[serde(default)]
     claude_desktop_ok: bool,
+    #[serde(default)]
+    claude_account: Option<ClaudeAccount>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -84,6 +92,8 @@ pub struct UsageCards {
     pub antigravity_loading: bool,
     pub antigravity_error: Option<String>,
     pub show_used: bool,
+    pub claude_account: Option<ClaudeAccount>,
+    pub claude_switching: bool,
     claude_keychain_ok: bool,
     claude_desktop_ok: bool,
     generation: u64,
@@ -112,6 +122,8 @@ impl UsageCards {
             antigravity_loading: false,
             antigravity_error: None,
             show_used: prefs.show_used,
+            claude_account: prefs.claude_account,
+            claude_switching: false,
             claude_keychain_ok: prefs.claude_keychain_ok,
             claude_desktop_ok: prefs.claude_desktop_ok,
             generation: 0,
@@ -125,6 +137,7 @@ impl UsageCards {
             show_used: self.show_used,
             claude_keychain_ok: self.claude_keychain_ok,
             claude_desktop_ok: self.claude_desktop_ok,
+            claude_account: self.claude_account.clone(),
         };
         if let (Some(p), Ok(t)) = (prefs_path(), serde_json::to_string(&prefs)) {
             let _ = std::fs::write(p, t);
@@ -237,6 +250,30 @@ fn should_auto_refresh(
 }
 
 impl AppController {
+    pub fn begin_claude_account_switch(&mut self) {
+        self.usage.generation += 1;
+        self.usage.claude_switching = true;
+        self.usage.claude = CardState {
+            loading: true,
+            ..Default::default()
+        };
+        crate::claude_desktop::forget();
+    }
+
+    /// Called only after a successful daemon receipt. Clear old measurements before refresh,
+    /// so a first-login profile can never display the previous account's quota.
+    pub fn select_claude_account(
+        &mut self,
+        account: Option<ClaudeAccount>,
+        cx: &mut Context<Self>,
+    ) {
+        self.usage.claude_account = account;
+        self.usage.claude = CardState::default();
+        crate::claude_desktop::forget();
+        self.usage.save();
+        self.usage_refresh(cx);
+    }
+
     /// Start periodic refresh once unlocked, and re-refresh when the first snapshot arrives,
     /// the vault list changes, or the guard route becomes ready.
     pub fn usage_ensure_started(&mut self, cx: &mut Context<Self>) {
@@ -277,20 +314,92 @@ impl AppController {
         let keychain_ok = self.usage.claude_keychain_ok;
         let desktop_ok = self.usage.claude_desktop_ok;
         for provider in [Provider::Claude, Provider::Codex] {
+            if provider == Provider::Claude && self.usage.claude_switching {
+                continue;
+            }
             self.usage.card_mut(provider).loading = true;
             let route = route.clone();
+            let selected = self.usage.claude_account.clone();
+            let account_route = selected.as_ref().map(|selected| {
+                let s = self.snapshot.as_deref().ok_or("等待守护连接")?;
+                if s.platform == "macos"
+                    && selected.app == cg_protocol::VaultAppTarget::ClaudeDesktop
+                    && (s.desktop_accounts.active_vault_id.as_deref()
+                        != Some(selected.vault_id.as_str())
+                        || s.desktop_accounts.blocked)
+                {
+                    return Err("桌面账号尚未通过资料与 IP 核验，暂不读取额度".into());
+                }
+                let vault = s
+                    .config
+                    .vaults
+                    .iter()
+                    .find(|v| v.id == selected.vault_id && v.enabled)
+                    .ok_or("所选 Claude 账号仓已停用或移除，请重新选择账号")?;
+                // Dedicated-port accounts are checked by their own daemon gate below;
+                // an unrelated global proxy failure must not force another account's route.
+                let base = if vault.dedicated_proxy_port.is_some_and(|p| p > 0) {
+                    Ok(None)
+                } else {
+                    route.clone()
+                };
+                account_route(s, vault, &base).map(|(proxy, _)| proxy)
+            });
+            let client = self.client.clone();
             cx.spawn(async move |this, cx| {
                 let (fetched, cost) = cx
                     .background_executor()
                     .spawn(async move {
-                        let fetched = route.and_then(|proxy| match provider {
+                        let fetch_route = if provider == Provider::Claude && selected.is_some() {
+                            account_route.unwrap_or_else(|| Err("等待账号出口核验".into()))
+                        } else {
+                            route
+                        };
+                        let fetched = fetch_route.and_then(|proxy| match provider {
                             Provider::Claude => {
-                                usage::fetch_claude(proxy.as_deref(), keychain_ok, desktop_ok)
+                                if let Some(selected) = &selected {
+                                    match client
+                                        .exchange(cg_protocol::PipeRequest::FastHookGate {
+                                            agent_id: selected.app.agent_id().into(),
+                                            vault_id: Some(selected.vault_id.clone()),
+                                            hook_event: None,
+                                        })
+                                        .map_err(|_| "暂时无法核验所选账号的出口 IP".to_string())?
+                                    {
+                                        cg_protocol::PipeResponse::FastGateVerdict {
+                                            allowed: true,
+                                            ..
+                                        } => {}
+                                        cg_protocol::PipeResponse::FastGateVerdict {
+                                            reason,
+                                            ..
+                                        }
+                                        | cg_protocol::PipeResponse::Error {
+                                            message: reason,
+                                            ..
+                                        } => return Err(reason),
+                                        _ => return Err("等待所选账号的出口 IP 通过核验".into()),
+                                    }
+                                    usage::fetch_claude_account(
+                                        &selected.vault_id,
+                                        selected.app,
+                                        proxy.as_deref(),
+                                        keychain_ok,
+                                        desktop_ok,
+                                    )
+                                } else {
+                                    usage::fetch_claude(proxy.as_deref(), keychain_ok, desktop_ok)
+                                }
                             }
                             Provider::Codex => usage::fetch_codex(proxy.as_deref()),
                             Provider::Antigravity => Err(String::new()),
                         });
-                        (fetched, usage::scan_costs(provider))
+                        let cost = if provider == Provider::Claude && selected.is_some() {
+                            None // System-wide logs cannot be attributed to this account.
+                        } else {
+                            Some(usage::scan_costs(provider))
+                        };
+                        (fetched, cost)
                     })
                     .await;
                 let _ = this.update(cx, |c, cx| {
@@ -300,7 +409,7 @@ impl AppController {
                     let mut stop_desktop = false;
                     let card = c.usage.card_mut(provider);
                     card.loading = false;
-                    card.cost = Some(cost);
+                    card.cost = cost;
                     card.needs_keychain = false;
                     card.needs_desktop = false;
                     match fetched {
@@ -682,7 +791,17 @@ fn render_card(
     let (subtitle, tone_err) = if state.loading && snap.is_none() {
         ("正在读取…".to_string(), false)
     } else if let Some(err) = &state.error {
-        (err.clone(), true)
+        (
+            if let Some(s) = snap {
+                format!(
+                    "{err} · 保留上次读取：{}",
+                    usage::updated_text(s.fetched_at, now)
+                )
+            } else {
+                err.clone()
+            },
+            true,
+        )
     } else if let Some(s) = snap {
         (usage::updated_text(s.fetched_at, now), false)
     } else if state.needs_keychain {
@@ -841,6 +960,26 @@ fn render_card(
                 card = card.child(muted("尚无额度数据", p));
             }
         }
+    }
+
+    if provider == Provider::Claude && state.error.is_some() {
+        card = card.child(
+            div().flex().child(
+                action_button(
+                    "usage-claude-official",
+                    "打开 Claude 官方用量页",
+                    ButtonKind::Secondary,
+                    true,
+                    p,
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| {
+                        cx.open_url("https://claude.ai/settings/usage");
+                    }),
+                ),
+            ),
+        );
     }
 
     if let Some(s) = snap {
@@ -1014,19 +1153,68 @@ pub fn render_usage_section(
             r.usage.show_used,
             r.usage.claude.loading
                 || r.usage.codex.loading
+                || r.usage.antigravity_loading
                 || r.usage.accounts.iter().any(|a| a.state.loading),
         )
     };
     let multi = !accounts.is_empty() || !unsigned.is_empty();
     let ctrl_refresh = ctrl.clone();
     let ctrl_toggle = ctrl.clone();
+    let selected_claude = ctrl.read(cx).usage.claude_account.clone();
+    let selected_claude_title = selected_claude.as_ref().map(|selected| {
+        let name = ctrl
+            .read(cx)
+            .snapshot
+            .as_deref()
+            .and_then(|s| s.config.vaults.iter().find(|v| v.id == selected.vault_id))
+            .map(|v| v.name.clone())
+            .unwrap_or_else(|| "账号仓已移除".into());
+        format!(
+            "Claude · {name} · {}",
+            if selected.app.is_cli() {
+                "Code"
+            } else {
+                "桌面"
+            }
+        )
+    });
+    let claude_footer = selected_claude.map(|_| {
+        let ctl = ctrl.clone();
+        div().child(
+            action_button(
+                "claude-default-usage",
+                "查看本机默认登录额度",
+                ButtonKind::Ghost,
+                !ctrl.read(cx).usage.claude_switching,
+                p,
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| {
+                    ctl.update(cx, |c, cx| {
+                        if !c.usage.claude_switching {
+                            c.select_claude_account(None, cx);
+                        }
+                    });
+                }),
+            ),
+        )
+    });
     let claude_card = render_card(
         Provider::Claude,
-        Provider::Claude.name().into(),
+        if let Some(title) = selected_claude_title {
+            title
+        } else if claude.snap.as_ref().is_some_and(|s| s.via_desktop) {
+            "Claude · 桌面端".into()
+        } else if claude.snap.is_some() {
+            "Claude · Code 登录".into()
+        } else {
+            Provider::Claude.name().into()
+        },
         "claude",
         &claude,
         show_used,
-        None,
+        claude_footer,
         &ctrl,
         p,
         cx,
@@ -1299,6 +1487,21 @@ fn render_antigravity(
 mod tests {
     use super::*;
     use cg_protocol::{AccountVault, MsixIsolationMode};
+
+    #[test]
+    fn claude_account_selection_migrates_without_changing_other_preferences() {
+        let mut old: Prefs =
+            serde_json::from_str(r#"{"show_used":true,"claude_keychain_ok":true}"#).unwrap();
+        assert!(old.claude_account.is_none());
+        old.claude_account = Some(ClaudeAccount {
+            vault_id: "work".into(),
+            app: cg_protocol::VaultAppTarget::ClaudeCodeCli,
+        });
+        let restored: Prefs = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        assert_eq!(restored.claude_account, old.claude_account);
+        assert!(restored.show_used && restored.claude_keychain_ok);
+        assert!(!restored.claude_desktop_ok);
+    }
 
     fn sample_vault(id: &str, enabled: bool) -> AccountVault {
         AccountVault {

@@ -1,5 +1,7 @@
 //! Account workspaces ("账号仓") on macOS: each workspace gets its own data directories
-//! for the desktop apps and CLIs, so accounts never share a login, cache or device id.
+//! for supported apps and CLIs. Native Claude uses an exclusive official profile instead;
+//! signed Claude builds may ignore arbitrary user-data environment overrides.
+use cg_platform::{macos::MacPlatformDriver, PlatformDriver};
 use cg_protocol::{AccountVault, VaultAppTarget};
 use std::{
     fs, io,
@@ -97,16 +99,158 @@ fn console_executable() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("只能从 NOVA Guard.app 启动账号仓"))
 }
 
+/// Check install and profile permissions before the old account is asked to exit.
+pub(crate) fn preflight_claude(
+    data: &Path,
+    vault: &AccountVault,
+    app: VaultAppTarget,
+) -> io::Result<()> {
+    let paths = if app == VaultAppTarget::ClaudeCodeCli {
+        console_executable()?;
+        MacPlatformDriver.discover_cli_exes("claude-code")
+    } else {
+        MacPlatformDriver.discover_agent_exes("claude")
+    }
+    .map_err(|e| io::Error::other(e.to_string()))?;
+    if paths.is_empty() {
+        return Err(io::Error::other(
+            "未找到所选 Claude 客户端，请先安装后再切换",
+        ));
+    }
+    let ws = workspace(data, &vault.id)?;
+    sub(
+        &ws,
+        if app.is_cli() {
+            "Claude Code"
+        } else {
+            "Claude Desktop"
+        },
+    )?;
+    if app == VaultAppTarget::ClaudeCodeCli {
+        cg_protocol::mac_launch::cancel_pending(data)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn stop_claude(app: VaultAppTarget) -> io::Result<()> {
+    // Native code verifies UID, executable and PID generation, sends SIGTERM only, and
+    // waits for exit. A refused exit aborts the switch before any proxy change.
+    cg_platform::macos::stop_selected(app.agent_id(), app.is_cli())
+        .map_err(|e| io::Error::other(format!("旧 Claude 尚未安全退出，未切换账号：{e}")))?;
+    cg_platform::macos::ensure_selected_stopped(app.agent_id(), app.is_cli())
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    if let Ok(mut slot) = CACHE.lock() {
+        *slot = None;
+    }
+    Ok(())
+}
+
+/// Launch only the official default profile after the exclusive directory transaction.
+/// No user-data override: signed desktop releases ignore those overrides.
+pub(crate) fn launch_native_claude(vault_id: &str) -> io::Result<()> {
+    if !cg_protocol::is_valid_vault_id(vault_id) {
+        return Err(io::Error::other("账号编号无效"));
+    }
+    cg_platform::macos::ensure_selected_stopped("claude", false)
+        .map_err(|_| io::Error::other("Claude 仍在运行，禁止并行打开另一个账号"))?;
+    let bundle = bundle(&["Claude"]).ok_or_else(|| io::Error::other("未找到 Claude 桌面应用"))?;
+    let mut command = Command::new(executable(&bundle)?);
+    // Do not let the caller's CLI credentials, proxy environment or developer options
+    // redirect the native client away from the verified system route/profile.
+    for key in [
+        "CLAUDE_USER_DATA_DIR",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CDP_AUTH",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "SSLKEYLOGFILE",
+    ] {
+        command.env_remove(key);
+    }
+    let mut child = command
+        .env("CG_VAULT_ID", vault_id)
+        .current_dir(&bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(100));
+        if child.try_wait()?.is_some() {
+            return Err(io::Error::other(
+                "Claude 提前退出，未确认账号窗口打开；资料保持原位",
+            ));
+        }
+    }
+    // Reap this child without blocking subsequent switches.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    if let Ok(mut slot) = CACHE.lock() {
+        *slot = None;
+    }
+    Ok(())
+}
+
+fn claude_code_started(vault_id: &str) -> io::Result<bool> {
+    let paths = MacPlatformDriver
+        .discover_cli_exes("claude-code")
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let agent = cg_protocol::AgentRuntimeStatus {
+        id: "claude-code".into(),
+        kind: cg_protocol::AgentKind::Cli,
+        install_paths: paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+        ..Default::default()
+    };
+    let verified = cg_platform::macos::running_clients(&[agent])
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(scan()
+        .into_iter()
+        .any(|(pid, id, _)| id == vault_id && verified.contains_key(&(pid as u32))))
+}
+
 /// Starts `app` inside the workspace. The caller has already checked the gates.
 pub(crate) fn launch(
     data: &Path,
     vault: &AccountVault,
     app: VaultAppTarget,
     proxy_host: &str,
+    switching: bool,
 ) -> io::Result<String> {
+    if app == VaultAppTarget::ClaudeDesktop {
+        return Err(io::Error::other("Claude 桌面请使用「登记当前账号／切换桌面账号」；旧独立目录启动方式已停用，避免误用原账号"));
+    }
     let ws = workspace(data, &vault.id)?;
     let mut env = proxy_env(vault, proxy_host);
     env.push(("CG_VAULT_ID".into(), vault.id.clone()));
+    let ticket = if switching && app == VaultAppTarget::ClaudeCodeCli {
+        Some(cg_protocol::mac_launch::PendingLaunch::issue(
+            data,
+            &vault.id,
+            Duration::from_secs(12),
+        )?)
+    } else {
+        None
+    };
+    if let Some(ticket) = &ticket {
+        env.push((
+            cg_protocol::mac_launch::TICKET_ENV.into(),
+            ticket.id().into(),
+        ));
+    }
     match app {
         VaultAppTarget::ClaudeCodeCli | VaultAppTarget::CodexCli => {
             let (client, title) = if app == VaultAppTarget::ClaudeCodeCli {
@@ -126,9 +270,15 @@ pub(crate) fn launch(
                 ("codex", "Codex")
             };
             let mut script = format!(
-                "#!/bin/zsh\n# NOVA Guard 账号仓「{}」· {title}。由 NOVA 生成，可重复双击使用。\n",
-                vault.name.replace(['\n', '\r'], " ")
+                "#!/bin/zsh\n# NOVA Guard 账号仓「{}」· {title}。{}\n",
+                vault.name.replace(['\n', '\r'], " "),
+                if ticket.is_some() {
+                    "本次切换专用，超时后请回到 NOVA Guard 重试。"
+                } else {
+                    "由 NOVA 生成，可重复双击使用。"
+                }
             );
+            script.push_str(&format!("unset {}\n", cg_protocol::mac_launch::TICKET_ENV));
             for (k, v) in &env {
                 script.push_str(&format!("export {k}={}\n", quote(Path::new(v))?));
             }
@@ -137,7 +287,10 @@ pub(crate) fn launch(
                 quote(&ws)?,
                 quote(&console_executable()?)?
             ));
-            let file = ws.join(format!("启动 {title}.command"));
+            let file = ws.join(format!(
+                "{} {title}.command",
+                if ticket.is_some() { "切换" } else { "启动" }
+            ));
             fs::write(&file, script)?;
             fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
             let ok = Command::new("/usr/bin/open")
@@ -147,6 +300,22 @@ pub(crate) fn launch(
                 .success();
             if !ok {
                 return Err(io::Error::other("macOS 未能打开终端"));
+            }
+            if app == VaultAppTarget::ClaudeCodeCli {
+                let deadline = Instant::now() + Duration::from_secs(12);
+                loop {
+                    if claude_code_started(&vault.id)? {
+                        break;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(io::Error::other(if ticket.is_some() {
+                            "终端已打开，但本次账号切换未及时完成。请查看终端提示后重试；过期的切换命令不会继续启动"
+                        } else {
+                            "终端已打开，但尚未确认此账号的 Claude Code 进程启动。请查看终端提示；未报告启动成功"
+                        }));
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                }
             }
             Ok(format!("已在账号仓「{}」打开 {title} 终端", vault.name))
         }
@@ -184,7 +353,7 @@ pub(crate) fn launch(
                     sub(&ws, "Codex")?.to_string_lossy().into_owned(),
                 ));
             }
-            Command::new(exe)
+            let mut child = Command::new(exe)
                 .args(&args)
                 .envs(env)
                 .current_dir(&ws)
@@ -193,6 +362,17 @@ pub(crate) fn launch(
                 .stderr(Stdio::null())
                 .process_group(0)
                 .spawn()?;
+            for _ in 0..5 {
+                std::thread::sleep(Duration::from_millis(100));
+                if child.try_wait()?.is_some() {
+                    return Err(io::Error::other(
+                        "客户端启动后提前退出，未确认账号空间打开；请检查安装版本与已有窗口",
+                    ));
+                }
+            }
+            if let Ok(mut slot) = CACHE.lock() {
+                *slot = None;
+            }
             Ok(format!(
                 "已在账号仓「{}」启动 {title}（独立数据目录）",
                 vault.name

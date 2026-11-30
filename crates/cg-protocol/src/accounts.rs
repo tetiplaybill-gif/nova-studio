@@ -12,6 +12,7 @@ pub struct AccountHomes {
     pub codex: PathBuf,
     pub codex_sqlite: PathBuf,
     pub claude_code: PathBuf,
+    pub claude_desktop: PathBuf,
     pub antigravity: PathBuf,
 }
 
@@ -23,6 +24,7 @@ pub fn homes_in(vault_root: &Path, macos: bool) -> AccountHomes {
             codex: vault_root.join("Codex"),
             codex_sqlite: vault_root.join("Codex"),
             claude_code: vault_root.join("Claude Code"),
+            claude_desktop: vault_root.join("Claude Desktop"),
             antigravity: vault_root.join("Antigravity"),
         }
     } else {
@@ -30,9 +32,34 @@ pub fn homes_in(vault_root: &Path, macos: bool) -> AccountHomes {
             codex: vault_root.join("codex_home"),
             codex_sqlite: vault_root.join("codex_home").join("sqlite"),
             claude_code: vault_root.join("claude_code_home"),
+            claude_desktop: vault_root.join("claude_desktop"),
             antigravity: vault_root.join("antigravity_ide"),
         }
     }
+}
+
+/// Reject before stopping any process. A region alone is not a bound account IP.
+pub fn validate_claude_switch(
+    vault: &AccountVault,
+    app: crate::VaultAppTarget,
+    confirmed: bool,
+) -> Result<(), &'static str> {
+    if !matches!(
+        app,
+        crate::VaultAppTarget::ClaudeDesktop | crate::VaultAppTarget::ClaudeCodeCli
+    ) {
+        return Err("此入口只能切换 Claude 桌面版或 Claude Code");
+    }
+    if !confirmed {
+        return Err("请先保存任务，并确认关闭所选 Claude 客户端后切换账号");
+    }
+    if !crate::is_valid_vault_id(&vault.id) || !vault.enabled {
+        return Err("账号仓不存在或已停用");
+    }
+    if vault.pinned_ips.is_empty() {
+        return Err("请先编辑账号仓，填写该账号绑定的出口 IP");
+    }
+    Ok(())
 }
 
 /// The enabled default Codex account, if one is set.
@@ -111,6 +138,36 @@ mod tests {
         assert_eq!(win.codex, Path::new("/v/acc/codex_home"));
         assert_eq!(win.codex_sqlite, Path::new("/v/acc/codex_home/sqlite"));
         assert_eq!(win.claude_code, Path::new("/v/acc/claude_code_home"));
+        assert_eq!(mac.claude_desktop, Path::new("/w/acc/Claude Desktop"));
+        assert_eq!(win.claude_desktop, Path::new("/v/acc/claude_desktop"));
+    }
+
+    #[test]
+    fn claude_switch_requires_consent_bound_ip_and_claude_target() {
+        use crate::VaultAppTarget::*;
+        let mut v = vault("work", None);
+        assert!(validate_claude_switch(&v, ClaudeDesktop, true).is_err());
+        v.pinned_ips = vec!["192.0.2.10".into()];
+        assert!(validate_claude_switch(&v, ClaudeDesktop, false).is_err());
+        for app in [ChatgptDesktop, AntigravityIde, CodexCli] {
+            assert!(validate_claude_switch(&v, app, true).is_err());
+        }
+        for app in [ClaudeDesktop, ClaudeCodeCli] {
+            assert!(validate_claude_switch(&v, app, true).is_ok());
+        }
+        v.enabled = false;
+        assert!(validate_claude_switch(&v, ClaudeCodeCli, true).is_err());
+        let req: crate::PipeRequest = serde_json::from_str(
+            r#"{"op":"switch_claude_account","vault_id":"work","app":"claude_desktop"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            req,
+            crate::PipeRequest::SwitchClaudeAccount {
+                confirmed: false,
+                ..
+            }
+        ));
     }
 
     #[test]

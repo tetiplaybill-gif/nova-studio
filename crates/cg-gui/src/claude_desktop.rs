@@ -2,7 +2,7 @@
 //! source CodexBar calls "Claude Desktop" (MIT). Used when this computer has no Claude Code login.
 //!
 //! Everything stays on this computer. The session cookie is decrypted in memory, sent only to
-//! claude.ai over the guard-verified route, kept in memory for the life of the app, and never
+//! claude.ai over the guard-verified route, cached until the cookie database changes, and never
 //! logged or written to disk. Reading needs the user's explicit consent in the usage card.
 
 use serde_json::Value;
@@ -16,7 +16,19 @@ pub const CONSENT: &str = "DESKTOP_CONSENT";
 pub const DENIED: &str = "DESKTOP_DENIED";
 
 /// Decrypted session, memory only. Locked briefly, so the UI thread may touch it.
-static SESSION: Mutex<Option<String>> = Mutex::new(None);
+struct CachedSession {
+    key: String,
+    revision: Vec<CookieRevision>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct CookieRevision {
+    path: PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+}
+
+static SESSION: Mutex<Option<CachedSession>> = Mutex::new(None);
 /// Serializes slow reads (they may wait on a macOS prompt); background threads only.
 static READING: Mutex<()> = Mutex::new(());
 /// Set when the user declines the system prompt, so periodic refreshes never ask again.
@@ -24,8 +36,33 @@ static DENIED_LATCH: AtomicBool = AtomicBool::new(false);
 /// Bumped by `forget`; a read that started earlier is not cached.
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
-fn cached() -> Option<String> {
-    SESSION.lock().ok().and_then(|s| s.clone())
+fn cookie_revision(dirs: &[PathBuf]) -> Option<Vec<CookieRevision>> {
+    let mut revision = Vec::new();
+    for db in dirs.iter().filter_map(|dir| cookie_db_in(dir)) {
+        let mut wal = db.as_os_str().to_owned();
+        wal.push("-wal");
+        for path in [db, PathBuf::from(wal)] {
+            match std::fs::metadata(&path) {
+                Ok(m) => revision.push(CookieRevision {
+                    path,
+                    len: m.len(),
+                    modified: m.modified().ok()?,
+                }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return None,
+            }
+        }
+    }
+    (!revision.is_empty()).then_some(revision)
+}
+
+fn cached(revision: &Option<Vec<CookieRevision>>) -> Option<String> {
+    let revision = revision.as_ref()?;
+    SESSION.lock().ok().and_then(|s| {
+        s.as_ref()
+            .filter(|s| &s.revision == revision)
+            .map(|s| s.key.clone())
+    })
 }
 
 /// Drop the in-memory session and any earlier refusal (consent given again, consent withdrawn,
@@ -86,22 +123,32 @@ pub fn installed() -> bool {
 /// The decrypted session key, from memory when this run already read it. At most one read
 /// runs at a time, and after a refusal no read (and so no system prompt) happens until `forget`.
 pub fn session_key() -> Result<String, String> {
-    if let Some(k) = cached() {
+    session_key_in(&profile_dirs())
+}
+
+/// Only the requested account's directories are eligible. No default-profile fallback.
+pub fn session_key_in(dirs: &[PathBuf]) -> Result<String, String> {
+    let revision = cookie_revision(dirs);
+    if let Some(k) = cached(&revision) {
         return Ok(k);
     }
     let _reading = READING.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(k) = cached() {
+    let revision = cookie_revision(dirs);
+    if let Some(k) = cached(&revision) {
         return Ok(k);
     }
     if DENIED_LATCH.load(Ordering::SeqCst) {
         return Err(DENIED.into());
     }
     let epoch = EPOCH.load(Ordering::SeqCst);
-    let res = read_session_key();
+    let res = read_session_key_in(dirs);
     match &res {
-        Ok(k) if EPOCH.load(Ordering::SeqCst) == epoch => {
+        Ok(k) if EPOCH.load(Ordering::SeqCst) == epoch && cookie_revision(dirs) == revision => {
             if let Ok(mut s) = SESSION.lock() {
-                *s = Some(k.clone());
+                *s = revision.map(|revision| CachedSession {
+                    key: k.clone(),
+                    revision,
+                });
             }
         }
         Err(e) if e == DENIED => DENIED_LATCH.store(true, Ordering::SeqCst),
@@ -110,17 +157,14 @@ pub fn session_key() -> Result<String, String> {
     res
 }
 
-fn read_session_key() -> Result<String, String> {
-    let dirs: Vec<PathBuf> = profile_dirs()
-        .into_iter()
-        .filter(|d| cookie_db_in(d).is_some())
-        .collect();
+fn read_session_key_in(dirs: &[PathBuf]) -> Result<String, String> {
+    let dirs: Vec<&PathBuf> = dirs.iter().filter(|d| cookie_db_in(d).is_some()).collect();
     if dirs.is_empty() {
         return Err("未找到 Claude 桌面端的登录数据，请安装并登录 Claude 桌面端".into());
     }
     let mut last = String::new();
     for dir in dirs {
-        match platform::read(&dir) {
+        match platform::read(dir) {
             Ok(k) => return Ok(k),
             Err(e) if e == DENIED => return Err(e),
             Err(e) => last = e,
@@ -1027,6 +1071,59 @@ mod tests {
             "REAL_DESKTOP_OK: session decrypted locally ({} chars)",
             key.len()
         );
+        if std::env::var("NOVA_USAGE_LIVE_AUDIT").as_deref() == Ok("1") {
+            let data = PathBuf::from(std::env::var_os("HOME").unwrap())
+                .join("Library/Application Support/NOVA Guard/Engine");
+            let socket = cg_protocol::local_socket::path_for(&data).unwrap();
+            let stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+            let reply = cg_protocol::local_socket::call(
+                stream,
+                &cg_protocol::PipeRequest::GetSnapshot,
+                std::time::Duration::from_secs(5),
+            )
+            .unwrap();
+            let cg_protocol::PipeResponse::Snapshot { snapshot } = reply else {
+                panic!("no guard snapshot")
+            };
+            let route =
+                crate::usage_ui::usage_route(&snapshot, crate::usage::now() as u64).unwrap();
+            let result = crate::usage::fetch_claude_desktop_with_key(&key, route.as_deref());
+            match result {
+                Ok(s) => println!(
+                    "LIVE_CLAUDE_USAGE: ok, {} quota windows, identity={}, plan={}",
+                    s.windows.len(),
+                    s.email.is_some(),
+                    s.plan.is_some()
+                ),
+                Err(e) => panic!("LIVE_CLAUDE_USAGE: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn cookie_revision_observes_login_changes_and_wal_updates() {
+        let dir = std::env::temp_dir().join(format!(
+            "nova-cookie-revision-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let dirs = vec![dir.clone()];
+        assert!(cookie_revision(&dirs).is_none());
+        std::fs::write(dir.join("Cookies"), b"fixture-a").unwrap();
+        let a = cookie_revision(&dirs);
+        assert!(a.is_some());
+        assert!(a == cookie_revision(&dirs));
+        std::fs::write(dir.join("Cookies-wal"), b"new-account-fixture").unwrap();
+        let b = cookie_revision(&dirs);
+        assert!(a != b);
+        std::fs::write(dir.join("Cookies-wal"), b"new-account-fixture-longer").unwrap();
+        assert!(b != cookie_revision(&dirs));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(cookie_revision(&dirs).is_none());
     }
 
     #[cfg(windows)]

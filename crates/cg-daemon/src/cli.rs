@@ -501,6 +501,7 @@ fn run_account_env(
                 codex: p.codex_home,
                 codex_sqlite: p.codex_sqlite_home,
                 claude_code: p.claude_code_home,
+                claude_desktop: p.claude_desktop,
                 antigravity: p.antigravity_ide,
             }
         })
@@ -1357,6 +1358,7 @@ mod tests {
                     codex: p.codex_home,
                     codex_sqlite: p.codex_sqlite_home,
                     claude_code: p.claude_code_home,
+                    claude_desktop: p.claude_desktop,
                     antigravity: p.antigravity_ide,
                 }
             })

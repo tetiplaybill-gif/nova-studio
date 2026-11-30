@@ -40,7 +40,7 @@ fn same_user(s: &UnixStream) -> bool {
 fn err(msg: impl Into<String>) -> io::Error {
     io::Error::other(msg.into())
 }
-fn rejected(code: ErrorCode, msg: &str) -> Resp {
+pub(crate) fn rejected(code: ErrorCode, msg: &str) -> Resp {
     Resp::Error {
         code,
         message: msg.into(),
@@ -276,6 +276,14 @@ fn with_local_state(mut reply: Resp, data: &Path) -> Resp {
         _ => None,
     };
     if let Some(s) = snapshot {
+        s.desktop_accounts = crate::mac_desktop_accounts::DesktopAccounts::production(data)
+            .map(|a| a.status())
+            .unwrap_or_else(|_| cg_protocol::desktop_accounts::DesktopAccountsStatus {
+                blocked: true,
+                phase: "recovery_required".into(),
+                message: "无法核验本机账号资料路径".into(),
+                ..Default::default()
+            });
         s.local_launch_hold = launch_held(data);
         let manual = marker(data, LOCKDOWN_MARKER);
         let tripped = marker(data, TRIP_MARKER);
@@ -333,7 +341,9 @@ fn unsupported_preference(old: &Config, new: &Config) -> Option<&'static str> {
         || (!old.leak_shield_ipv6 && new.leak_shield_ipv6)
         || (!old.env_align_tz && new.env_align_tz);
     if needs_system && !cg_protocol::mac_system::installed() {
-        return Some("这项保护需要 NOVA 系统组件。请在「防泄露」页点「安装系统组件」，输入一次管理员密码即可。");
+        return Some(
+            "这项保护需要 NOVA 系统组件。请在「防泄露」页点「安装系统组件」，输入一次管理员密码即可。",
+        );
     }
     if new.cut_mode == CutMode::Nics && old.cut_mode != CutMode::Nics {
         return Some("Mac 使用防火墙全局断网，不停用网卡。请选择「防火墙断网」。");
@@ -457,11 +467,238 @@ pub(crate) fn stop_for_verified_mismatch(
         state.push_log(now, level, "mac_process_guard", &note);
     }
 }
-fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
+pub(crate) static VAULT_LAUNCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn local_snapshot(coord: &CoordinatorHandle, data: &Path) -> cg_protocol::GuardSnapshot {
+    match with_local_state(
+        Resp::Snapshot {
+            snapshot: Box::new(coord.snapshot()),
+        },
+        data,
+    ) {
+        Resp::Snapshot { snapshot } => *snapshot,
+        _ => unreachable!("snapshot projection preserves response kind"),
+    }
+}
+
+/// Order is part of the account isolation contract: no new route while the old client is
+/// alive; no new client until the fresh per-account gate passed. Never replay a failed launch.
+fn complete_claude_switch(
+    stop: impl FnOnce() -> Result<(), String>,
+    verify: impl FnOnce() -> Result<(), String>,
+    launch: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    stop()?;
+    verify()?;
+    launch()
+}
+
+/// Switching a selector is not evidence that the exit changed. Always ask the ordinary
+/// per-vault gate again after a fresh probe, and leave all application launches to the caller.
+fn prepare_vault_route(
+    snap: &cg_protocol::GuardSnapshot,
+    vault: &AccountVault,
+    app: cg_protocol::VaultAppTarget,
+    mut call: impl FnMut(Req) -> Resp,
+) -> Result<(), String> {
+    let gate = || Req::FastHookGate {
+        agent_id: app.agent_id().into(),
+        vault_id: Some(vault.id.clone()),
+        hook_event: None,
+    };
+    let verdict = |r: Resp| match r {
+        Resp::FastGateVerdict { allowed: true, .. } => Ok(()),
+        Resp::FastGateVerdict { reason, .. }
+        | Resp::Error {
+            message: reason, ..
+        } => Err(reason),
+        _ => Err("守护服务未返回账号仓许可".to_string()),
+    };
+    let first = verdict(call(gate()));
+    if first.is_ok() {
+        return first;
+    }
+    let mismatch = snap.vaults.iter().any(|v| {
+        v.id == vault.id
+            && v.state == cg_protocol::VaultRuntimeState::EgressMismatch
+            && v.cooldown_remaining_secs == 0
+    });
+    if !vault.auto_align_mihomo_on_vault_launch
+        || !mismatch
+        || snap.lifecycle != cg_protocol::Lifecycle::Armed
+        || snap.lockdown
+        || snap.is_tripped()
+        || snap.local_launch_hold
+        || snap.is_paused_at(now_secs())
+    {
+        return first;
+    }
+    let group = vault
+        .preferred_mihomo_group
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("请先为账号仓选择代理策略组")?;
+    let node = vault
+        .preferred_mihomo_node
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("请先为账号仓选择代理节点")?;
+    // A shared selector can also move other open accounts. Never silently reroute them.
+    if snap.vaults.iter().any(|v| {
+        !v.running_pids.is_empty()
+            && snap
+                .config
+                .vaults
+                .iter()
+                .find(|c| c.id == v.id)
+                .is_none_or(|c| {
+                    c.dedicated_proxy_port.is_none()
+                        || c.preferred_mihomo_group.as_deref() == Some(group)
+                })
+    }) {
+        return Err(
+            "仍有账号仓使用这条共享代理，请先停止这些账号仓，或为各账号配置独立代理端口".into(),
+        );
+    }
+    match call(Req::SwitchProxyNode {
+        group: group.into(),
+        node: node.into(),
+        close_connections: false,
+    }) {
+        Resp::Ack { .. } => {}
+        Resp::Error { message, .. } => return Err(format!("代理切换未完成：{message}")),
+        _ => return Err("代理没有确认切换，未启动客户端".into()),
+    }
+    match call(Req::RecheckNow { target_id: None }) {
+        Resp::Ack { .. } | Resp::Snapshot { .. } => {}
+        Resp::Error { message, .. } => return Err(format!("切换后的出口核验未完成：{message}")),
+        _ => return Err("切换后的出口核验未完成，未启动客户端".into()),
+    }
+    verdict(call(gate())).map_err(|e| format!("已请求切换代理，但账号出口仍未放行：{e}"))
+}
+
+fn recovery_confirmed(req: &Req, reply: &Resp) -> bool {
+    let s = match reply {
+        Resp::Ack {
+            snapshot: Some(s), ..
+        }
+        | Resp::Snapshot { snapshot: s } => s,
+        _ => return false,
+    };
+    if matches!(req, Req::DisarmAndRestoreFlowB { .. }) {
+        return s.lifecycle == cg_protocol::Lifecycle::Disarmed;
+    }
+    matches!(req, Req::RecoverSafeFlowA | Req::Rearm)
+        && s.lifecycle == cg_protocol::Lifecycle::Armed
+        && s.protection == cg_protocol::ProtectionState::Monitoring
+        && !s.checking
+        && !s.is_tripped()
+        && !s.lockdown
+        && s.checked_at.is_some_and(|at| {
+            now_secs().saturating_sub(at) <= s.config.hook_freshness_ttl_secs.clamp(10, 300)
+        })
+        && s.config.targets.iter().filter(|t| t.enabled).all(|t| {
+            s.targets
+                .iter()
+                .any(|st| st.id == t.id && st.state == cg_protocol::TargetState::Pass)
+        })
+}
+
+fn finish_recovery(data: &Path, req: &Req, reply: &Resp) -> io::Result<()> {
+    if recovery_confirmed(req, reply) {
+        set_marker(data, TRIP_MARKER, false)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
     use Req::*;
     let unsupported = |msg: &str| rejected(ErrorCode::Unsupported, msg);
+    // Configuration must not change halfway through an exclusive profile transaction.
+    let _config_lock = if matches!(
+        &req,
+        SaveConfig { .. } | CompleteOnboarding { .. } | UpsertVault { .. } | DeleteVault { .. }
+    ) {
+        match VAULT_LAUNCH.try_lock() {
+            Ok(lock) => Some(lock),
+            Err(_) => return rejected(ErrorCode::Busy, "账号正在切换，请待核验结束后修改设置"),
+        }
+    } else {
+        None
+    };
+    if let DeleteVault { vault_id, .. } = &req {
+        if crate::mac_desktop_accounts::DesktopAccounts::production(data)
+            .is_ok_and(|a| a.status().accounts.iter().any(|v| &v.vault_id == vault_id))
+        {
+            return rejected(
+                ErrorCode::IllegalState,
+                "此仓含已登记的 Claude 资料，不能删除；可停用并保留资料",
+            );
+        }
+    }
     match &req {
+        ClaudeDesktopAccount {
+            vault_id,
+            action,
+            confirmed,
+        } => {
+            let Ok(_lock) = VAULT_LAUNCH.try_lock() else {
+                return rejected(ErrorCode::Busy, "另一个账号正在启动或切换，请稍候");
+            };
+            return crate::mac_desktop_switch::execute(coord, data, vault_id, *action, *confirmed);
+        }
+        SwitchClaudeAccount {
+            app: cg_protocol::VaultAppTarget::ClaudeDesktop,
+            ..
+        }
+        | LaunchVault {
+            app: cg_protocol::VaultAppTarget::ClaudeDesktop,
+            ..
+        } => {
+            return rejected(ErrorCode::IllegalState,"旧的 Claude 独立目录启动已停用，请使用「登记当前账号／切换桌面账号」完成 IP 与资料核验");
+        }
+        CheckLaunchGate {
+            agent_id: Some(agent),
+        }
+        | FastHookGate {
+            agent_id: agent, ..
+        } if agent == "claude" && local_snapshot(coord, data).desktop_accounts.blocked => {
+            return rejected(
+                ErrorCode::IllegalState,
+                "Claude 桌面账号尚未通过指定 IP 与资料核验，已熔断启动",
+            );
+        }
+        RecoverSafeFlowA
+            if marker(data, TRIP_MARKER)
+                && coord.snapshot().protection == cg_protocol::ProtectionState::Monitoring =>
+        {
+            // The Mac reconciliation layer can latch a trip independently of the core
+            // engine. Recover that latch only after a new successful observation, never
+            // by clearing it ahead of the core operation (which would reject Monitoring).
+            let checked = coord.dispatch(Req::RecheckNow { target_id: None });
+            if !recovery_confirmed(&req, &checked) {
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "出口尚未重新核验通过，已保留熔断保护。请确认代理恢复后重试；全局断网可由你选择「解除防护并还原」。",
+                );
+            }
+            return match finish_recovery(data, &req, &checked) {
+                Ok(()) => checked,
+                Err(_) => rejected(ErrorCode::IoFailed, "核验通过，但本机熔断锁未能清除"),
+            };
+        }
         SaveConfig { config } | CompleteOnboarding { config } => {
+            if crate::mac_desktop_accounts::DesktopAccounts::production(data).is_ok_and(|a| {
+                a.status()
+                    .accounts
+                    .iter()
+                    .any(|a| !config.vaults.iter().any(|v| v.id == a.vault_id))
+            }) {
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "新设置不能移除已经登记 Claude 资料的账号仓；可先停用并保留资料",
+                );
+            }
             if let Some(reason) = unsupported_preference(&coord.snapshot().config, config) {
                 return unsupported(reason);
             }
@@ -481,8 +718,151 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
                 ),
             };
         }
+        SwitchClaudeAccount {
+            vault_id,
+            app,
+            confirmed,
+        } => {
+            let Ok(_switch) = VAULT_LAUNCH.try_lock() else {
+                return rejected(ErrorCode::Busy, "另一个账号正在切换或启动，请稍候");
+            };
+            let snap = local_snapshot(coord, data);
+            let Some(vault) = snap
+                .config
+                .vaults
+                .iter()
+                .find(|v| &v.id == vault_id)
+                .cloned()
+            else {
+                return rejected(ErrorCode::NotFound, "找不到这个账号仓");
+            };
+            if let Err(e) = cg_protocol::accounts::validate_claude_switch(&vault, *app, *confirmed)
+            {
+                return rejected(ErrorCode::ValidationFailed, e);
+            }
+            if snap.lifecycle != cg_protocol::Lifecycle::Armed
+                || snap.lockdown
+                || snap.local_launch_hold
+                || snap.is_tripped()
+                || snap.is_paused_at(now_secs())
+                || snap.protection == cg_protocol::ProtectionState::Degraded
+                || snap
+                    .vaults
+                    .iter()
+                    .any(|v| v.id == vault.id && v.cooldown_remaining_secs > 0)
+            {
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "守护未放行或账号仍在冷静期，未关闭当前 Claude",
+                );
+            }
+            if let Err(e) = crate::mac_vault::preflight_claude(data, &vault, *app) {
+                return rejected(ErrorCode::IoFailed, &e.to_string());
+            }
+            let first = dispatch(
+                coord,
+                data,
+                FastHookGate {
+                    agent_id: app.agent_id().into(),
+                    vault_id: Some(vault_id.clone()),
+                    hook_event: None,
+                },
+            );
+            // A non-controllable VPN must be aligned by the user, never guessed or silently
+            // replaced. Do this check before closing their working client.
+            let can_align = vault.auto_align_mihomo_on_vault_launch
+                && vault
+                    .preferred_mihomo_group
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                && vault
+                    .preferred_mihomo_node
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty());
+            if !matches!(first, Resp::FastGateVerdict { allowed: true, .. }) && !can_align {
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "目标账号的绑定 IP 尚未通过。请先连接对应出口，或配置独立端口／可控节点；当前 Claude 保持运行",
+                );
+            }
+            if !matches!(first, Resp::FastGateVerdict { allowed: true, .. }) {
+                if !snap.mihomo.available {
+                    return rejected(
+                        ErrorCode::IllegalState,
+                        "未检测到可用的代理节点控制接口，请先连接目标账号绑定的 IP；当前 Claude 保持运行",
+                    );
+                }
+                match cg_platform::macos::running_clients(&snap.agents) {
+                    Ok(running) if running.values().all(|id| id == app.agent_id()) => {}
+                    Ok(_) => {
+                        return rejected(
+                            ErrorCode::IllegalState,
+                            "当前仍有其他 AI 客户端运行，自动切换共享出口可能影响它们。请先连接目标出口或停止这些客户端，再切换账号",
+                        );
+                    }
+                    Err(_) => {
+                        return rejected(
+                            ErrorCode::IoFailed,
+                            "暂时无法确认共享通道的使用情况，未关闭 Claude 或切换代理",
+                        );
+                    }
+                }
+            }
+            let result = complete_claude_switch(
+                || crate::mac_vault::stop_claude(*app).map_err(|e| e.to_string()),
+                || {
+                    match dispatch(coord, data, RecheckNow { target_id: None }) {
+                        Resp::Ack { .. } | Resp::Snapshot { .. } => {}
+                        _ => return Err("旧 Claude 已退出，但出口复检未完成；未启动新账号".into()),
+                    }
+                    let current = local_snapshot(coord, data);
+                    if current.cfg_rev != snap.cfg_rev {
+                        return Err("切换期间账号配置已改变，请重新核验".into());
+                    }
+                    prepare_vault_route(&current, &vault, *app, |r| dispatch(coord, data, r))
+                },
+                || {
+                    let current = local_snapshot(coord, data);
+                    if current.cfg_rev != snap.cfg_rev
+                        || current.local_launch_hold
+                        || current.lockdown
+                        || current.is_tripped()
+                        || current.is_paused_at(now_secs())
+                        || current.lifecycle != cg_protocol::Lifecycle::Armed
+                    {
+                        return Err("切换期间守护状态改变，未启动新账号".into());
+                    }
+                    crate::mac_vault::launch(data, &vault, *app, &current.config.proxy_host, true)
+                        .map_err(|e| e.to_string())
+                },
+            );
+            return match result {
+                Ok(message) => {
+                    let mut receipt = cg_protocol::OperationReceipt::new(
+                        format!("claude-switch-{}-{}", vault.id, now_secs()),
+                        cg_protocol::OperationStatus::Verified,
+                    );
+                    receipt.verified_scope = format!("{}:{}", vault.id, app.agent_id());
+                    receipt.push_item(
+                        "account_switch",
+                        cg_protocol::OperationStatus::Verified,
+                        message,
+                    );
+                    Resp::Ack {
+                        receipt: Some(receipt),
+                        snapshot: Some(Box::new(coord.snapshot())),
+                    }
+                }
+                Err(e) => rejected(ErrorCode::IllegalState, &e),
+            };
+        }
         LaunchVault { vault_id, app, .. } => {
-            let snap = coord.snapshot();
+            let Ok(_launch) = VAULT_LAUNCH.try_lock() else {
+                return rejected(ErrorCode::Busy, "另一个账号仓正在核验或启动，请稍候");
+            };
+            let mut snap = coord.snapshot();
+            snap.local_launch_hold |= launch_held(data);
+            snap.lockdown |= marker(data, LOCKDOWN_MARKER) || marker(data, TRIP_MARKER);
             let Some(vault) = snap
                 .config
                 .vaults
@@ -495,26 +875,29 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
             if !vault.enabled {
                 return rejected(ErrorCode::IllegalState, "这个账号仓已停用");
             }
-            // Same gate as every managed launch, plus the workspace's own pinned exit rules.
-            match dispatch(
-                coord,
-                data,
-                Req::FastHookGate {
-                    agent_id: app.agent_id().into(),
-                    vault_id: Some(vault_id.clone()),
-                    hook_event: None,
-                },
-            ) {
-                Resp::FastGateVerdict { allowed: true, .. } => {}
-                Resp::FastGateVerdict { reason, .. }
-                | Resp::Error {
-                    message: reason, ..
-                } => {
-                    return rejected(ErrorCode::IllegalState, &format!("账号仓未放行：{reason}"));
-                }
-                _ => return rejected(ErrorCode::IllegalState, "守护服务未返回账号仓许可"),
+            if let Err(reason) =
+                prepare_vault_route(&snap, &vault, *app, |r| dispatch(coord, data, r))
+            {
+                return rejected(ErrorCode::IllegalState, &format!("账号仓未放行：{reason}"));
             }
-            return match crate::mac_vault::launch(data, &vault, *app, &snap.config.proxy_host) {
+            let current = coord.snapshot();
+            if current.cfg_rev != snap.cfg_rev
+                || launch_held(data)
+                || marker(data, LOCKDOWN_MARKER)
+                || marker(data, TRIP_MARKER)
+            {
+                return rejected(
+                    ErrorCode::IllegalState,
+                    "核验期间策略已改变或启动被锁定，请重新核验",
+                );
+            }
+            return match crate::mac_vault::launch(
+                data,
+                &vault,
+                *app,
+                &snap.config.proxy_host,
+                false,
+            ) {
                 Ok(_) => Resp::Ack {
                     receipt: None,
                     snapshot: Some(Box::new(coord.snapshot())),
@@ -595,7 +978,10 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
             if !failed.is_empty() {
                 return rejected(
                     ErrorCode::IoFailed,
-                    &format!("已锁定受管启动，但未能确认以下客户端退出：{}。请在「熔断 → 防线与进程实况」查看。", failed.join("、")),
+                    &format!(
+                        "已锁定受管启动，但未能确认以下客户端退出：{}。请在「熔断 → 防线与进程实况」查看。",
+                        failed.join("、")
+                    ),
                 );
             }
             return Resp::Ack {
@@ -627,15 +1013,21 @@ fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp {
     if let Some(reason) = local_socket::unavailable_reason(&req) {
         return unsupported(reason);
     }
-    if matches!(
+    let recovery = matches!(
         req,
         Req::RecoverSafeFlowA | Req::Rearm | Req::DisarmAndRestoreFlowB { .. }
-    ) {
-        let _ = set_marker(data, TRIP_MARKER, false);
-    }
+    );
     let gate = matches!(req, Req::CheckLaunchGate { .. } | Req::FastHookGate { .. });
     let disarm = matches!(req, Req::DisarmAndRestoreFlowB { .. });
-    let reply = coord.dispatch(req);
+    let reply = coord.dispatch(req.clone());
+    if recovery {
+        if finish_recovery(data, &req, &reply).is_err() {
+            return rejected(
+                ErrorCode::IoFailed,
+                "出口已核验，但未能清除本机熔断锁，请检查数据目录权限",
+            );
+        }
+    }
     if disarm && matches!(reply, Resp::Ack { .. } | Resp::Snapshot { .. }) {
         let _ = set_marker(data, LOCKDOWN_MARKER, false);
     }
@@ -785,7 +1177,7 @@ struct SystemSync {
     ag_repaired: bool,
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -1022,7 +1414,7 @@ fn observe(coord: &CoordinatorHandle, driver: &dyn PlatformDriver) {
         leak,
         env,
         leak_shield: snap.leak_shield,
-        mihomo: snap.mihomo,
+        mihomo: cg_platform::mihomo_win::inspect_mihomo(),
         antigravity_proxy: cg_platform::macos_antigravity::status(
             &snap.config.proxy_host,
             snap.config.proxy_port,
@@ -1062,6 +1454,10 @@ pub fn run() -> io::Result<()> {
     let (_lock, listener, socket) = bind(&data)?;
     mark("socket bound");
     initialize(&data)?;
+    // A crash/restart must not treat a persisted 'opened' flag as a fresh IP check.
+    if let Ok(accounts) = crate::mac_desktop_accounts::DesktopAccounts::production(&data) {
+        accounts.startup_lock()?;
+    }
     mark("settings ready");
     let driver: Arc<dyn PlatformDriver> = Arc::new(default_platform_driver());
     let (coord, ()) = start_coordinator_with(|tx| {
@@ -1096,9 +1492,12 @@ pub fn run() -> io::Result<()> {
         while observing.load(Ordering::Acquire) {
             observe(&observing_coord, &*driver);
             reconcile_system(&observing_coord, &observing_data, &mut sync);
-            for _ in 0..75 {
+            for tick in 0..75 {
                 if !observing.load(Ordering::Acquire) {
                     return;
+                }
+                if tick % 10 == 0 {
+                    crate::mac_desktop_switch::reconcile(&observing_coord, &observing_data);
                 }
                 thread::sleep(Duration::from_millis(200));
             }
@@ -1147,8 +1546,36 @@ pub fn run() -> io::Result<()> {
 
 #[cfg(test)]
 mod breaker_tests {
-    use super::verified_mismatch;
+    use super::*;
     use cg_protocol::{default_builtin_targets, AnchorKind, TargetState, TargetStatus};
+
+    #[test]
+    fn claude_switch_stops_before_verifying_and_never_launches_after_failure() {
+        use std::cell::RefCell;
+        for failure in [None, Some("stop"), Some("verify"), Some("launch")] {
+            let events = RefCell::new(Vec::new());
+            let step = |name| {
+                events.borrow_mut().push(name);
+                if failure == Some(name) {
+                    Err(name.to_owned())
+                } else {
+                    Ok(())
+                }
+            };
+            let result = complete_claude_switch(
+                || step("stop"),
+                || step("verify"),
+                || step("launch").map(|_| "opened".into()),
+            );
+            assert_eq!(result.is_ok(), failure.is_none());
+            let expected = match failure {
+                Some("stop") => vec!["stop"],
+                Some("verify") => vec!["stop", "verify"],
+                _ => vec!["stop", "verify", "launch"],
+            };
+            assert_eq!(*events.borrow(), expected);
+        }
+    }
 
     #[test]
     fn process_policy_requires_an_observed_violation() {
@@ -1170,5 +1597,163 @@ mod breaker_tests {
         sample.state = TargetState::Fail;
         sample.anchor_kind = AnchorKind::Reachability;
         assert!(!verified_mismatch(&sample));
+    }
+
+    fn vault_fixture() -> (cg_protocol::GuardSnapshot, AccountVault) {
+        let vault: AccountVault = serde_json::from_value(serde_json::json!({
+            "id":"claude-work", "name":"Work", "enabled":true,
+            "pinned_ips":["192.0.2.2"], "preferred_mihomo_group":"Work",
+            "preferred_mihomo_node":"US-work", "auto_align_mihomo_on_vault_launch":true
+        }))
+        .unwrap();
+        let mut snap = cg_protocol::GuardSnapshot::default();
+        snap.lifecycle = cg_protocol::Lifecycle::Armed;
+        snap.protection = cg_protocol::ProtectionState::Monitoring;
+        snap.config.vaults = vec![vault.clone()];
+        snap.vaults = vec![cg_protocol::VaultRuntimeStatus {
+            id: vault.id.clone(),
+            state: cg_protocol::VaultRuntimeState::EgressMismatch,
+            ..Default::default()
+        }];
+        (snap, vault)
+    }
+
+    fn gate_reply(allowed: bool) -> Resp {
+        Resp::FastGateVerdict {
+            allowed,
+            decision: if allowed {
+                cg_protocol::HookDecision::Allow
+            } else {
+                cg_protocol::HookDecision::Block
+            },
+            reason: "fixture gate".into(),
+            safety_score: 95,
+            latency_path: "fixture".into(),
+        }
+    }
+
+    #[test]
+    fn vault_switch_requires_fresh_post_switch_gate() {
+        let (snap, vault) = vault_fixture();
+        for final_allowed in [true, false] {
+            let mut requests = Vec::new();
+            let result = prepare_vault_route(
+                &snap,
+                &vault,
+                cg_protocol::VaultAppTarget::ClaudeDesktop,
+                |r| {
+                    requests.push(r.clone());
+                    match r {
+                        Req::FastHookGate { .. } => gate_reply(requests.len() > 1 && final_allowed),
+                        Req::SwitchProxyNode {
+                            close_connections,
+                            group,
+                            node,
+                        } => {
+                            assert!(!close_connections);
+                            assert_eq!((group.as_str(), node.as_str()), ("Work", "US-work"));
+                            Resp::Ack {
+                                receipt: None,
+                                snapshot: None,
+                            }
+                        }
+                        Req::RecheckNow { .. } => Resp::Ack {
+                            receipt: None,
+                            snapshot: None,
+                        },
+                        _ => panic!("unexpected request"),
+                    }
+                },
+            );
+            assert_eq!(result.is_ok(), final_allowed);
+            assert_eq!(requests.len(), 4);
+            assert!(matches!(requests[2], Req::RecheckNow { .. }));
+        }
+    }
+
+    #[test]
+    fn vault_switch_stops_on_failure_and_preserves_other_active_accounts() {
+        let (mut snap, vault) = vault_fixture();
+        let mut n = 0;
+        let res = prepare_vault_route(
+            &snap,
+            &vault,
+            cg_protocol::VaultAppTarget::ClaudeDesktop,
+            |r| {
+                n += 1;
+                match r {
+                    Req::FastHookGate { .. } => gate_reply(false),
+                    Req::SwitchProxyNode { .. } => rejected(ErrorCode::IoFailed, "offline"),
+                    _ => panic!("must not probe or launch after a failed switch"),
+                }
+            },
+        );
+        assert!(res.is_err());
+        assert_eq!(n, 2);
+        snap.vaults[0].running_pids = vec![123];
+        let mut n = 0;
+        assert!(prepare_vault_route(
+            &snap,
+            &vault,
+            cg_protocol::VaultAppTarget::ClaudeDesktop,
+            |_| {
+                n += 1;
+                gate_reply(false)
+            }
+        )
+        .is_err());
+        assert_eq!(n, 1);
+        snap.local_launch_hold = true;
+        snap.vaults[0].running_pids.clear();
+        assert!(prepare_vault_route(
+            &snap,
+            &vault,
+            cg_protocol::VaultAppTarget::ClaudeDesktop,
+            |_| gate_reply(false)
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejected_or_pending_recovery_keeps_filter_latched() {
+        let dir = std::env::temp_dir().join(format!(
+            "nova-recovery-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        set_marker(&dir, TRIP_MARKER, true).unwrap();
+        let (mut snap, _) = vault_fixture();
+        snap.config.cut_mode = cg_protocol::CutMode::Firewall;
+        for reply in [
+            rejected(ErrorCode::Busy, "busy"),
+            rejected(ErrorCode::IoFailed, "timeout"),
+            Resp::Ack {
+                receipt: None,
+                snapshot: Some(Box::new(snap.clone())),
+            },
+        ] {
+            finish_recovery(&dir, &Req::RecoverSafeFlowA, &reply).unwrap();
+            assert!(desired_plan(&snap, &dir).cut);
+        }
+        snap.checked_at = Some(now_secs());
+        for target in snap.config.targets.iter().filter(|t| t.enabled) {
+            snap.targets
+                .push(TargetStatus::from_target(target, TargetState::Pass));
+        }
+        finish_recovery(
+            &dir,
+            &Req::RecoverSafeFlowA,
+            &Resp::Ack {
+                receipt: None,
+                snapshot: Some(Box::new(snap.clone())),
+            },
+        )
+        .unwrap();
+        assert!(!marker(&dir, TRIP_MARKER));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

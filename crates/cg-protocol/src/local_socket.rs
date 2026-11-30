@@ -124,6 +124,8 @@ pub fn unavailable_reason(request: &PipeRequest) -> Option<&'static str> {
         | ExecuteCleanRoom { .. }
         | RestoreCleanRoomBackup { .. }
         | LaunchVault { .. }
+        | SwitchClaudeAccount { .. }
+        | ClaudeDesktopAccount { .. }
         | StopVault { .. }
         | ApplyEnvAlignment { .. }
         | RollbackEnvAlignment => return None,
