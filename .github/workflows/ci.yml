@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   verify:
@@ -41,9 +42,14 @@ jobs:
         id: build
         shell: pwsh
         run: ./make-release.ps1
-      - name: Test installed service and uninstall on clean runner
+      - name: Verify the previous 5.0.2 upgrade baseline
         shell: pwsh
-        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.3-setup.exe'
+        env:
+          NOVA_CI_TOKEN: ${{ github.token }}
+        run: ./scripts/get-windows-upgrade-baseline.ps1
+      - name: Test 5.0.2 to 5.0.3 upgrade, retained data and uninstall
+        shell: pwsh
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.3-setup.exe' -BaselineInstaller (Get-Content 'windows-upgrade-baseline/installer-path.txt' -Raw).Trim()
       - name: Test service, CLI and platform layer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
