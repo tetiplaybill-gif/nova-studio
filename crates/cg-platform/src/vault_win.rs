@@ -1397,6 +1397,394 @@ fn escape_ps_single_quoted(raw: &str) -> String {
     raw.replace('\'', "''")
 }
 
+// =========================================================================
+// Windows Official Claude Desktop Exclusive Profile Swapping
+// =========================================================================
+
+const CLAUDE_DESKTOP_STATE_FILE: &str = ".claude_desktop_accounts.json";
+const CLAUDE_DESKTOP_OWNER_FILE: &str = ".nova-desktop-owner.json";
+const CLAUDE_DESKTOP_ARCHIVE_DIR: &str = "claude_desktop_profile";
+
+/// Tracks which vault currently owns the official Windows Claude Desktop profile directory
+/// (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` for MSIX or `%APPDATA%\Claude`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeDesktopProfileState {
+    #[serde(default)]
+    pub active_vault_id: Option<String>,
+    #[serde(default)]
+    pub registered_vaults: Vec<String>,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeProfileSwapReport {
+    pub previous_vault_id: Option<String>,
+    pub active_vault_id: String,
+    pub restored_existing_profile: bool,
+    pub adopted_existing_login: bool,
+    pub live_dir: PathBuf,
+}
+
+pub fn read_claude_desktop_profile_state(vaults_root: &Path) -> ClaudeDesktopProfileState {
+    let path = vaults_root.join(CLAUDE_DESKTOP_STATE_FILE);
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ClaudeDesktopProfileState>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_claude_desktop_profile_state(
+    vaults_root: &Path,
+    state: &ClaudeDesktopProfileState,
+) -> Result<(), String> {
+    safe_create_dir_all_no_reparse(vaults_root)?;
+    let path = vaults_root.join(CLAUDE_DESKTOP_STATE_FILE);
+    let payload = serde_json::to_vec_pretty(state)
+        .map_err(|e| format!("序列化 Claude 桌面资料状态失败：{e}"))?;
+    atomic_write_no_reparse(&path, &payload)
+}
+
+fn read_owner_marker(live_dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(live_dir.join(CLAUDE_DESKTOP_OWNER_FILE)).ok()?;
+    let id = serde_json::from_str::<String>(&raw).ok()?;
+    is_valid_vault_id(&id).then_some(id)
+}
+
+fn write_owner_marker(live_dir: &Path, vault_id: &str) -> Result<(), String> {
+    let payload =
+        serde_json::to_vec(vault_id).map_err(|e| format!("序列化 Claude 资料归属标记失败：{e}"))?;
+    atomic_write_no_reparse(&live_dir.join(CLAUDE_DESKTOP_OWNER_FILE), &payload)
+}
+
+/// Returns true when `dir` contains meaningful Claude Desktop profile data
+/// (more than just our own `.nova-desktop-owner.json` marker).
+fn dir_has_profile_data(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n != CLAUDE_DESKTOP_OWNER_FILE)
+    })
+}
+
+fn copy_dir_recursive_no_symlink(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst)
+        .map_err(|e| format!("创建目标资料目录 `{}` 失败：{e}", dst.display()))?;
+    let entries = std::fs::read_dir(src)
+        .map_err(|e| format!("读取原资料目录 `{}` 失败：{e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("遍历资料条目失败：{e}"))?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        let meta = std::fs::symlink_metadata(&src_path)
+            .map_err(|e| format!("检查资料条目 `{}` 失败：{e}", src_path.display()))?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            copy_dir_recursive_no_symlink(&src_path, &dst_path)?;
+        } else if meta.is_file() {
+            std::fs::copy(&src_path, &dst_path).map_err(|e| {
+                format!(
+                    "复制资料文件 `{}` -> `{}` 失败：{e}",
+                    src_path.display(),
+                    dst_path.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves directory `src` to `dst` (which must not exist yet), trying atomic same-volume `rename`
+/// first and falling back cleanly to recursive copy + remove across volumes (e.g. `C:` <-> `D:`).
+fn move_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("创建资料父目录 `{}` 失败：{e}", parent.display()))?;
+    }
+    match std::fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(rename_err) => {
+            // Retry briefly in case Windows Defender / Electron just released a file handle.
+            for _ in 0..8 {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                if std::fs::rename(src, dst).is_ok() {
+                    return Ok(());
+                }
+            }
+            // Cross-volume move fallback: copy to staging sibling, atomically rename into `dst`,
+            // then remove `src`.
+            let stage = dst.with_extension(format!("stage_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&stage);
+            if let Err(copy_err) = copy_dir_recursive_no_symlink(src, &stage) {
+                let _ = std::fs::remove_dir_all(&stage);
+                return Err(format!(
+                    "迁移 Claude 资料目录失败（rename: {rename_err}; copy: {copy_err}），请确认 Claude 桌面端已完全退出"
+                ));
+            }
+            if let Err(stage_err) = std::fs::rename(&stage, dst) {
+                let _ = std::fs::remove_dir_all(&stage);
+                return Err(format!("提交 Claude 资料目录失败：{stage_err}"));
+            }
+            if let Err(rm_err) = std::fs::remove_dir_all(src) {
+                // Retry removing source after brief wait (Windows file lock settling).
+                let mut removed = false;
+                for _ in 0..8 {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if std::fs::remove_dir_all(src).is_ok() {
+                        removed = true;
+                        break;
+                    }
+                }
+                if !removed {
+                    return Err(format!(
+                        "新资料已保存，但清理旧路径 `{}` 失败：{rm_err}；请关闭残留 Claude 进程后重试",
+                        src.display()
+                    ));
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Locates the live Windows Claude Desktop profile directory that official `Claude.exe` actually
+/// reads (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` for MSIX installs, or
+/// `%APPDATA%\Claude` for classic Squirrel/Electron installs).
+pub fn resolve_claude_desktop_live_dir(
+    user_home: &Path,
+    exe_path: Option<&Path>,
+) -> Option<PathBuf> {
+    let classic_dir = user_home.join("AppData").join("Roaming").join("Claude");
+    let packages_dir = user_home.join("AppData").join("Local").join("Packages");
+    let mut msix_candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&packages_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.to_ascii_lowercase().starts_with("claude_") && entry.path().is_dir() {
+                msix_candidates.push(
+                    entry
+                        .path()
+                        .join("LocalCache")
+                        .join("Roaming")
+                        .join("Claude"),
+                );
+            }
+        }
+    }
+    msix_candidates.sort();
+
+    if let Some(exe) = exe_path {
+        if detect_msix_install_path(exe) {
+            if let Some(existing_msix) = msix_candidates.iter().find(|p| p.is_dir()) {
+                return Some(existing_msix.clone());
+            }
+            if let Some(first_msix) = msix_candidates.into_iter().next() {
+                return Some(first_msix);
+            }
+            return Some(classic_dir);
+        }
+        return Some(classic_dir);
+    }
+
+    if let Some(existing_msix) = msix_candidates.iter().find(|p| p.is_dir()) {
+        return Some(existing_msix.clone());
+    }
+    if classic_dir.is_dir() {
+        return Some(classic_dir);
+    }
+    if let Some(first_msix) = msix_candidates.into_iter().next() {
+        return Some(first_msix);
+    }
+    Some(classic_dir)
+}
+
+/// Atomically archives the currently active Windows Claude Desktop profile and swaps in
+/// `target_vault_id`'s isolated profile before launching `Claude.exe`.
+///
+/// Caller MUST ensure all `Claude.exe` processes have exited before calling this function.
+pub fn swap_claude_desktop_profile_in(
+    vaults_root: &Path,
+    live_dir: &Path,
+    target_vault_id: &str,
+    now_secs: u64,
+) -> Result<ClaudeProfileSwapReport, String> {
+    validate_vault_id(target_vault_id)?;
+    safe_create_dir_all_no_reparse(vaults_root)?;
+    if let Some(parent) = live_dir.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("无法准备 Claude 资料父目录 `{}`：{e}", parent.display()))?;
+    }
+
+    let mut state = read_claude_desktop_profile_state(vaults_root);
+    let marker_owner = read_owner_marker(live_dir);
+    let current_owner = marker_owner.or_else(|| state.active_vault_id.clone());
+
+    let target_vault_root = resolve_vault_root_under(vaults_root, target_vault_id)?;
+    let target_archive = target_vault_root.join(CLAUDE_DESKTOP_ARCHIVE_DIR);
+
+    // Case 1: The live directory already belongs to `target_vault_id`.
+    if current_owner.as_deref() == Some(target_vault_id) {
+        if !live_dir.exists() {
+            if target_archive.is_dir() {
+                move_dir_safe(&target_archive, live_dir)?;
+            } else {
+                std::fs::create_dir_all(live_dir)
+                    .map_err(|e| format!("创建 Claude 资料目录失败：{e}"))?;
+            }
+        }
+        write_owner_marker(live_dir, target_vault_id)?;
+        state.active_vault_id = Some(target_vault_id.to_string());
+        if !state.registered_vaults.iter().any(|v| v == target_vault_id) {
+            state.registered_vaults.push(target_vault_id.to_string());
+        }
+        state.updated_at = now_secs;
+        save_claude_desktop_profile_state(vaults_root, &state)?;
+        return Ok(ClaudeProfileSwapReport {
+            previous_vault_id: Some(target_vault_id.to_string()),
+            active_vault_id: target_vault_id.to_string(),
+            restored_existing_profile: true,
+            adopted_existing_login: false,
+            live_dir: live_dir.to_path_buf(),
+        });
+    }
+
+    // Case 2: First-time adoption — `live_dir` has an existing unowned login and no vault has
+    // registered a Claude Desktop profile yet. Claim it for `target_vault_id` so the user's
+    // original Account 1 stays intact inside Space 1!
+    if current_owner.is_none()
+        && state.registered_vaults.is_empty()
+        && !target_archive.exists()
+        && dir_has_profile_data(live_dir)
+    {
+        write_owner_marker(live_dir, target_vault_id)?;
+        state.active_vault_id = Some(target_vault_id.to_string());
+        state.registered_vaults.push(target_vault_id.to_string());
+        state.updated_at = now_secs;
+        save_claude_desktop_profile_state(vaults_root, &state)?;
+        return Ok(ClaudeProfileSwapReport {
+            previous_vault_id: None,
+            active_vault_id: target_vault_id.to_string(),
+            restored_existing_profile: true,
+            adopted_existing_login: true,
+            live_dir: live_dir.to_path_buf(),
+        });
+    }
+
+    // Case 3: Archive whatever is currently in `live_dir` before switching to `target_vault_id`.
+    if live_dir.exists() {
+        if let Some(ref prev_id) = current_owner {
+            if is_valid_vault_id(prev_id) {
+                let prev_root = resolve_vault_root_under(vaults_root, prev_id)?;
+                let prev_archive = prev_root.join(CLAUDE_DESKTOP_ARCHIVE_DIR);
+                let prev_backup =
+                    prev_root.join(format!("{CLAUDE_DESKTOP_ARCHIVE_DIR}.bak_{now_secs}"));
+                let had_old_archive = prev_archive.exists();
+                if had_old_archive {
+                    move_dir_safe(&prev_archive, &prev_backup)?;
+                }
+                if let Err(err) = move_dir_safe(live_dir, &prev_archive) {
+                    if had_old_archive && !prev_archive.exists() && prev_backup.exists() {
+                        let _ = move_dir_safe(&prev_backup, &prev_archive);
+                    }
+                    return Err(format!(
+                        "封存上一个账号「{prev_id}」的 Claude 资料失败：{err}"
+                    ));
+                }
+                if had_old_archive {
+                    let _ = std::fs::remove_dir_all(&prev_backup);
+                }
+                if !state.registered_vaults.iter().any(|v| v == prev_id) {
+                    state.registered_vaults.push(prev_id.clone());
+                }
+            }
+        } else if dir_has_profile_data(live_dir) {
+            let unowned_backup = vaults_root
+                .join(ARCHIVED_VAULTS_DIR)
+                .join(format!("claude_desktop_unowned_{now_secs}"));
+            move_dir_safe(live_dir, &unowned_backup)?;
+        } else {
+            let _ = std::fs::remove_dir_all(live_dir);
+        }
+    }
+
+    // Restore `target_vault_id`'s archived profile if present, else start a clean isolated profile.
+    let restored_existing_profile = if target_archive.is_dir() {
+        move_dir_safe(&target_archive, live_dir)?;
+        true
+    } else {
+        std::fs::create_dir_all(live_dir)
+            .map_err(|e| format!("初始化新账号 Claude 资料目录失败：{e}"))?;
+        false
+    };
+
+    write_owner_marker(live_dir, target_vault_id)?;
+    state.active_vault_id = Some(target_vault_id.to_string());
+    if !state.registered_vaults.iter().any(|v| v == target_vault_id) {
+        state.registered_vaults.push(target_vault_id.to_string());
+    }
+    state.updated_at = now_secs;
+    save_claude_desktop_profile_state(vaults_root, &state)?;
+
+    Ok(ClaudeProfileSwapReport {
+        previous_vault_id: current_owner,
+        active_vault_id: target_vault_id.to_string(),
+        restored_existing_profile,
+        adopted_existing_login: false,
+        live_dir: live_dir.to_path_buf(),
+    })
+}
+
+/// Builds a unified `DesktopAccountsStatus` projection on Windows so the GUI can clearly display
+/// which vault is currently the active Claude Desktop account vs archived vaults.
+pub fn build_desktop_accounts_status(
+    vaults_root: &Path,
+    vaults: &[AccountVault],
+) -> cg_protocol::desktop_accounts::DesktopAccountsStatus {
+    let state = read_claude_desktop_profile_state(vaults_root);
+    let accounts = vaults
+        .iter()
+        .map(|v| {
+            let archive_exists = resolve_vault_root_under(vaults_root, &v.id)
+                .map(|r| r.join(CLAUDE_DESKTOP_ARCHIVE_DIR).is_dir())
+                .unwrap_or(false);
+            let is_active = state.active_vault_id.as_deref() == Some(v.id.as_str());
+            let registered =
+                is_active || archive_exists || state.registered_vaults.iter().any(|r| r == &v.id);
+            cg_protocol::desktop_accounts::DesktopAccountSummary {
+                vault_id: v.id.clone(),
+                registered,
+                active: is_active,
+            }
+        })
+        .collect();
+    let message = match state.active_vault_id.as_deref() {
+        Some(active_id) => {
+            let name = vaults
+                .iter()
+                .find(|v| v.id == active_id)
+                .map(|v| v.name.as_str())
+                .unwrap_or(active_id);
+            format!("当前 Claude 桌面资料归属「{name}」")
+        }
+        None => "尚未切入 Claude 桌面账号，点击任一空间「切换 Claude 账号」即可自动隔离".into(),
+    };
+    cg_protocol::desktop_accounts::DesktopAccountsStatus {
+        active_vault_id: state.active_vault_id,
+        pending_vault_id: None,
+        blocked: false,
+        phase: "ready".into(),
+        message,
+        accounts,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1757,6 +2145,160 @@ mod tests {
         );
         acquire_msix_exclusive_lock_with_liveness(&root, "claude", "vault-b", 1020, |_| false)
             .expect("stale lock >= 15s with no live process must auto-expire");
+
+        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn resolve_claude_desktop_live_dir_distinguishes_msix_and_classic() {
+        let sandbox = temp_test_dir("claude-live-dir");
+        let home = sandbox.join("home");
+        let classic = home.join("AppData").join("Roaming").join("Claude");
+        let msix_pkg = home
+            .join("AppData")
+            .join("Local")
+            .join("Packages")
+            .join("Claude_pzs8sxrjxfjjc");
+        let msix_live = msix_pkg.join("LocalCache").join("Roaming").join("Claude");
+        std::fs::create_dir_all(&classic).unwrap();
+        std::fs::create_dir_all(&msix_pkg).unwrap();
+
+        let msix_exe = PathBuf::from(r"C:\Program Files\WindowsApps\Claude_1.0\app\Claude.exe");
+        let squirrel_exe =
+            PathBuf::from(r"C:\Users\Alice\AppData\Local\AnthropicClaude\app-1.0\Claude.exe");
+
+        // Explicit MSIX exe picks MSIX LocalCache path even before first launch creates it.
+        assert_eq!(
+            resolve_claude_desktop_live_dir(&home, Some(&msix_exe)),
+            Some(msix_live.clone())
+        );
+        // Explicit Squirrel exe picks classic %APPDATA%\Claude.
+        assert_eq!(
+            resolve_claude_desktop_live_dir(&home, Some(&squirrel_exe)),
+            Some(classic.clone())
+        );
+        // With exe=None and no existing MSIX profile dir yet, prefers existing classic dir.
+        assert_eq!(
+            resolve_claude_desktop_live_dir(&home, None),
+            Some(classic.clone())
+        );
+        // Once MSIX profile dir exists, exe=None prefers MSIX.
+        std::fs::create_dir_all(&msix_live).unwrap();
+        assert_eq!(
+            resolve_claude_desktop_live_dir(&home, None),
+            Some(msix_live)
+        );
+        // Explicit Squirrel exe still picks classic.
+        assert_eq!(
+            resolve_claude_desktop_live_dir(&home, Some(&squirrel_exe)),
+            Some(classic)
+        );
+
+        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn swap_claude_desktop_profile_isolates_two_spaces_round_trip() {
+        let sandbox = temp_test_dir("claude-swap-roundtrip");
+        let vaults_root = sandbox.join("Vaults");
+        let live_dir = sandbox
+            .join("Packages")
+            .join("Claude_pzs8sxrjxfjjc")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Claude");
+        std::fs::create_dir_all(&live_dir).unwrap();
+        // Original pre-existing Account 1 profile before NOVA Guard managed it.
+        std::fs::write(live_dir.join("config.json"), r#"{"account":"acct-1"}"#).unwrap();
+        std::fs::write(live_dir.join("Cookies"), "cookie-1").unwrap();
+
+        let v1 = sample_vault("space-1", "空间一");
+        let v2 = sample_vault("space-2", "空间二");
+        ensure_vault_layout_in(&vaults_root, &v1).unwrap();
+        ensure_vault_layout_in(&vaults_root, &v2).unwrap();
+
+        // 1. Space 1 adopts the pre-existing original Account 1 login.
+        let r1 = swap_claude_desktop_profile_in(&vaults_root, &live_dir, "space-1", 1000)
+            .expect("adopt space-1");
+        assert!(r1.adopted_existing_login);
+        assert!(r1.restored_existing_profile);
+        assert_eq!(r1.active_vault_id, "space-1");
+        assert_eq!(
+            std::fs::read_to_string(live_dir.join("Cookies")).unwrap(),
+            "cookie-1"
+        );
+
+        // 2. Switch Space 1 -> Space 2 archives Account 1 and opens a clean profile for Account 2.
+        let r2 = swap_claude_desktop_profile_in(&vaults_root, &live_dir, "space-2", 1010)
+            .expect("switch to space-2");
+        assert!(!r2.adopted_existing_login);
+        assert!(!r2.restored_existing_profile);
+        assert_eq!(r2.previous_vault_id.as_deref(), Some("space-1"));
+        assert_eq!(r2.active_vault_id, "space-2");
+        assert!(
+            !live_dir.join("Cookies").exists(),
+            "space-2 must start clean"
+        );
+        assert_eq!(
+            std::fs::read_to_string(
+                vaults_root
+                    .join("space-1")
+                    .join("claude_desktop_profile")
+                    .join("Cookies")
+            )
+            .unwrap(),
+            "cookie-1"
+        );
+
+        // Simulate user logging into Account 2 in Space 2.
+        std::fs::write(live_dir.join("config.json"), r#"{"account":"acct-2"}"#).unwrap();
+        std::fs::write(live_dir.join("Cookies"), "cookie-2").unwrap();
+
+        // 3. Switch Space 2 -> Space 1 archives Account 2 and restores Account 1 verbatim.
+        let r3 = swap_claude_desktop_profile_in(&vaults_root, &live_dir, "space-1", 1020)
+            .expect("switch back to space-1");
+        assert!(r3.restored_existing_profile);
+        assert_eq!(r3.previous_vault_id.as_deref(), Some("space-2"));
+        assert_eq!(
+            std::fs::read_to_string(live_dir.join("Cookies")).unwrap(),
+            "cookie-1"
+        );
+        assert_eq!(
+            std::fs::read_to_string(
+                vaults_root
+                    .join("space-2")
+                    .join("claude_desktop_profile")
+                    .join("Cookies")
+            )
+            .unwrap(),
+            "cookie-2"
+        );
+
+        // 4. Switch Space 1 -> Space 2 restores Account 2 verbatim.
+        let r4 = swap_claude_desktop_profile_in(&vaults_root, &live_dir, "space-2", 1030)
+            .expect("switch back to space-2");
+        assert!(r4.restored_existing_profile);
+        assert_eq!(
+            std::fs::read_to_string(live_dir.join("Cookies")).unwrap(),
+            "cookie-2"
+        );
+
+        // 5. Re-launching already active Space 2 keeps Account 2 intact.
+        let r5 = swap_claude_desktop_profile_in(&vaults_root, &live_dir, "space-2", 1040)
+            .expect("reopen space-2");
+        assert!(r5.restored_existing_profile);
+        assert_eq!(r5.previous_vault_id.as_deref(), Some("space-2"));
+        assert_eq!(
+            std::fs::read_to_string(live_dir.join("Cookies")).unwrap(),
+            "cookie-2"
+        );
+
+        // 6. Status projection reports space-2 active and both vaults registered.
+        let status = build_desktop_accounts_status(&vaults_root, &[v1, v2]);
+        assert_eq!(status.active_vault_id.as_deref(), Some("space-2"));
+        assert_eq!(status.accounts.len(), 2);
+        assert!(status.accounts[0].registered && !status.accounts[0].active);
+        assert!(status.accounts[1].registered && status.accounts[1].active);
 
         let _ = std::fs::remove_dir_all(&sandbox);
     }

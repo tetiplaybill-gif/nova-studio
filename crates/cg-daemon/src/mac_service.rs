@@ -294,8 +294,38 @@ fn with_local_state(mut reply: Resp, data: &Path) -> Resp {
                 "出口未通过规则，已触发熔断。确认出口恢复后在「熔断」页恢复保护。".into();
         }
         s.network_isolation_supported = cg_protocol::mac_system::installed();
+        let active_claude_pids: Vec<u32> = if s.desktop_accounts.active_vault_id.is_some()
+            && s.agents
+                .iter()
+                .any(|a| a.id == "claude" && a.running_count > 0)
+        {
+            cg_platform::macos::running_clients(&s.agents)
+                .map(|map| {
+                    let mut pids: Vec<u32> = map
+                        .into_iter()
+                        .filter_map(|(pid, id)| (id == "claude").then_some(pid))
+                        .collect();
+                    pids.sort_unstable();
+                    pids
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         for v in &mut s.vaults {
-            let (pids, apps) = crate::mac_vault::running(&v.id);
+            let (mut pids, mut apps) = crate::mac_vault::running(&v.id);
+            if s.desktop_accounts.active_vault_id.as_deref() == Some(v.id.as_str())
+                && !active_claude_pids.is_empty()
+            {
+                for &pid in &active_claude_pids {
+                    if !pids.contains(&pid) {
+                        pids.push(pid);
+                    }
+                }
+                if !apps.iter().any(|a| a == "Claude") {
+                    apps.push("Claude".into());
+                }
+            }
             if let Ok(ws) = crate::mac_vault::workspace(data, &v.id) {
                 v.vault_dir = ws.to_string_lossy().into_owned();
             }
@@ -303,6 +333,11 @@ fn with_local_state(mut reply: Resp, data: &Path) -> Resp {
                 v.state = cg_protocol::VaultRuntimeState::ActiveRunning;
                 v.running_pids = pids;
                 v.running_apps = apps;
+                v.summary = format!(
+                    "运行中（{} 个进程：{}）",
+                    v.running_pids.len(),
+                    v.running_apps.join(", ")
+                );
             }
         }
         if let Some(plan) = APPLIED.lock().ok().and_then(|p| *p) {
@@ -917,9 +952,17 @@ pub(crate) fn dispatch(coord: &CoordinatorHandle, data: &Path, req: Req) -> Resp
         }
         StopVault { vault_id } => {
             crate::mac_vault::stop(vault_id);
+            if crate::mac_desktop_accounts::DesktopAccounts::production(data)
+                .ok()
+                .and_then(|a| a.status().active_vault_id)
+                .as_deref()
+                == Some(vault_id.as_str())
+            {
+                let _ = crate::mac_vault::stop_claude(cg_protocol::VaultAppTarget::ClaudeDesktop);
+            }
             return Resp::Ack {
                 receipt: None,
-                snapshot: Some(Box::new(coord.snapshot())),
+                snapshot: Some(Box::new(local_snapshot(coord, data))),
             };
         }
         SyncLeakShield if cg_protocol::mac_system::installed() => {

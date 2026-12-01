@@ -113,6 +113,13 @@ pub fn render_vaults_page(
         .iter()
         .filter(|v| v.state == VaultRuntimeState::ActiveRunning)
         .count();
+    let active_claude_name = desktop.active_vault_id.as_deref().map(|aid| {
+        cfg_vaults
+            .iter()
+            .find(|v| v.id == aid)
+            .map(|v| v.name.clone())
+            .unwrap_or_else(|| aid.to_string())
+    });
 
     let ctrl_new = ctrl.clone();
     let header_card = bento_card_bloom(p, 17.0, 13.0, choreo.tile(0, 0))
@@ -132,6 +139,7 @@ pub fn render_vaults_page(
                     div()
                         .flex()
                         .items_center()
+                        .flex_wrap()
                         .gap(px(8.))
                         .child(
                             div()
@@ -140,7 +148,14 @@ pub fn render_vaults_page(
                                 .text_color(rgb(p.text_primary))
                                 .child("账号与固定出口"),
                         )
-                        .child(tone_tag("按指定 IP 核验", BadgeTone::Muted, p)),
+                        .child(tone_tag("按指定 IP 核验", BadgeTone::Muted, p))
+                        .when_some(active_claude_name, |row, name| {
+                            row.child(tone_tag(
+                                format!("当前 Claude：{name}"),
+                                BadgeTone::Pass,
+                                p,
+                            ))
+                        }),
                 )
                 .child(
                     mono_tabular(format!("只按手动设置的公网 IP 放行，未知出口拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"))
@@ -782,10 +797,27 @@ pub fn render_vaults_page(
                     egress_matches_contract: true,
                     ..VaultRuntimeStatus::default()
                 });
-            let tone = vault_state_tone(rt.state);
-            let pill_txt = vault_state_label(&rt);
+            let is_desktop_active = desktop.active_vault_id.as_deref() == Some(v.id.as_str());
+            let is_desktop_registered = desktop
+                .accounts
+                .iter()
+                .any(|a| a.vault_id == v.id && a.registered);
             let is_running =
                 rt.state == VaultRuntimeState::ActiveRunning || !rt.running_pids.is_empty();
+            let (tone, pill_txt) = if is_desktop_active && is_running {
+                (
+                    BadgeTone::Pass,
+                    format!("当前账号 · 运行中 ({})", rt.running_pids.len().max(1)),
+                )
+            } else if is_desktop_active {
+                (BadgeTone::Pass, "当前已切入 · 未启动".into())
+            } else if is_running {
+                (BadgeTone::Pass, vault_state_label(&rt))
+            } else if is_desktop_registered && rt.state == VaultRuntimeState::Ready {
+                (BadgeTone::Muted, "资料已封存 · 可切换".into())
+            } else {
+                (vault_state_tone(rt.state), vault_state_label(&rt))
+            };
             let dot_col = vault_accent_dot_color(&v.accent_hex, p);
             let del_key = format!("vault-del-{}", v.id);
             let del_armed = ctrl.read(cx).is_confirm_armed(&del_key);
@@ -835,9 +867,23 @@ pub fn render_vaults_page(
                 && v.enabled
                 && rt.state != VaultRuntimeState::CoolingDown
                 && (rt.state != VaultRuntimeState::EgressMismatch || mihomo_can_align);
+            let can_switch_claude = can_act
+                && v.enabled
+                && rt.state != VaultRuntimeState::CoolingDown
+                && !v.pinned_ips.is_empty();
 
             let switch_buttons = [
-                (VaultAppTarget::ClaudeDesktop, "切换 Claude 账号", "Claude 桌面窗口"),
+                (
+                    VaultAppTarget::ClaudeDesktop,
+                    if is_desktop_active {
+                        "重新打开此 Claude 账号"
+                    } else if is_desktop_registered {
+                        "切换到此 Claude 账号"
+                    } else {
+                        "切入并登录此 Claude 账号"
+                    },
+                    "Claude 桌面窗口",
+                ),
                 (VaultAppTarget::ClaudeCodeCli, "切换 Claude Code", "Claude Code 终端任务"),
             ].into_iter().filter(|(target, _, _)| !native_mac || *target != VaultAppTarget::ClaudeDesktop).map(|(target, label, closing)| {
                 let ctl = ctrl.clone();
@@ -845,11 +891,22 @@ pub fn render_vaults_page(
                 let name = v.name.clone();
                 let key = format!("claude-switch-{}-{target:?}", v.id);
                 let armed = ctrl.read(cx).is_confirm_armed(&key);
-                let available = can_launch_vault && !v.pinned_ips.is_empty();
+                let available = if target == VaultAppTarget::ClaudeDesktop {
+                    can_switch_claude
+                } else {
+                    can_launch_vault && !v.pinned_ips.is_empty()
+                };
+                let btn_kind = if armed {
+                    ButtonKind::Danger
+                } else if target == VaultAppTarget::ClaudeDesktop && !is_desktop_active {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Secondary
+                };
                 action_button(
                     gpui::ElementId::Name(key.clone().into()),
-                    if armed { "确认退出并切换" } else { label },
-                    if armed { ButtonKind::Danger } else { ButtonKind::Secondary },
+                    if armed { "确认退出旧窗口并切换" } else { label },
+                    btn_kind,
                     available, p,
                 ).h(px(34.)).px(px(12.)).text_size(px(11.5))
                     .when(available, |b| b.on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
@@ -857,12 +914,57 @@ pub fn render_vaults_page(
                             if c.arm_or_consume_confirm(&key, cx) {
                                 c.send_request_msg(PipeRequest::SwitchClaudeAccount {
                                     vault_id: id.clone(), app: target, confirmed: true,
-                                }, Some(format!("已核验出口并打开「{name}」；首次使用请在 Claude 中完成登录")), cx);
+                                }, Some(format!("已核验出口并切入「{name}」；若为新空间请在 Claude 窗口中完成登录")), cx);
                             } else {
-                                c.set_toast(format!("先保存任务：再次点击会退出所有已打开的{closing}（含其他账号仓），核验绑定 IP 后打开「{name}」。其他类型客户端不会被关闭；若配置了共享代理自动对齐，其他软件的出口也可能随节点改变。"), false, cx);
+                                c.set_toast(format!("先保存任务：再次点击会退出所有已打开的{closing}，自动封存上一账号资料并核验绑定 IP 后打开「{name}」。其他类型客户端不会被关闭。"), false, cx);
                             }
                         });
                     })))
+            });
+
+            let win_desktop_strip = (!native_mac).then(|| {
+                let (title, hint, title_col) = if is_desktop_active && is_running {
+                    (
+                        "Claude 桌面 · 当前账号运行中（资料已隔离）",
+                        "当前打开的 Claude 桌面窗口归属此空间；切往其他空间时会自动封存本空间登录态。",
+                        p.badge_pass.text,
+                    )
+                } else if is_desktop_active {
+                    (
+                        "Claude 桌面 · 当前已切入此空间",
+                        "官方 Claude 资料目录当前归属此空间，点击下方按钮即可直接重新打开。",
+                        p.accent_soft_text,
+                    )
+                } else if is_desktop_registered {
+                    (
+                        "Claude 桌面 · 资料已安全封存",
+                        "切换至此空间时会自动关闭当前 Claude、封存旧资料并还原此空间登录态。",
+                        p.text_primary,
+                    )
+                } else {
+                    (
+                        "Claude 桌面 · 尚未切入",
+                        "首次切入时若尚未有其他空间接管，将保留本机原登录；否则自动创建干净资料供新号登录。",
+                        p.text_secondary,
+                    )
+                };
+                inset_box(p)
+                    .px(px(10.))
+                    .py(px(7.))
+                    .gap(px(2.5))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(title_col))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(rgb(p.text_muted))
+                            .child(hint),
+                    )
             });
 
             let desktop_controls = native_mac.then(|| {
@@ -901,7 +1003,9 @@ pub fn render_vaults_page(
                     .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child("切换期间请勿从 Dock 另开 Claude。此功能核验受管启动；未安装系统网络扩展时，外部手动启动仅能由轮询发现后关闭。"))
             });
 
-            let launch_btns = launch_targets.into_iter().filter(|(target, _)| !native_mac || *target != VaultAppTarget::ClaudeDesktop).map(|(target, label)| {
+            let launch_btns = launch_targets.into_iter().filter(|(target, _)| {
+                *target != VaultAppTarget::ClaudeDesktop || (!native_mac && v.pinned_ips.is_empty())
+            }).map(|(target, label)| {
                 let ctrl_l = ctrl.clone();
                 let vid = v.id.clone();
                 let btn_lbl = if rt.state == VaultRuntimeState::EgressMismatch
@@ -1101,6 +1205,9 @@ pub fn render_vaults_page(
                 .flex_1()
                 .justify_between()
                 .gap(px(10.))
+                .when(is_desktop_active, |c| {
+                    c.border_color(rgb(p.accent_soft_text))
+                })
                 .child(
                     div()
                         .flex()
@@ -1257,6 +1364,7 @@ pub fn render_vaults_page(
                         })
                         // 1-click safe launch row (core managed GUI & CLI clients)
                         .when_some(desktop_controls, |col, controls| col.child(controls))
+                        .when_some(win_desktop_strip, |col, strip| col.child(strip))
                         .child(div().flex().flex_wrap().gap(px(6.)).children(switch_buttons))
                         .child(div().text_size(px(10.5)).text_color(rgb(p.text_muted)).child(
                             if v.pinned_ips.is_empty() {

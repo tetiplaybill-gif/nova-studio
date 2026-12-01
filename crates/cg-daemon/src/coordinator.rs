@@ -118,6 +118,7 @@ pub enum VaultLaunchWorkerOutcome {
         port_obs: Option<PortEgressObservation>,
         global_probe_round: Option<(AccessEvidence, Vec<(String, ProbeResult)>)>,
         discovered_sessions: Vec<(ProcessIdentity, String)>,
+        claude_profile_note: Option<String>,
     },
     Failed {
         code: ErrorCode,
@@ -713,6 +714,7 @@ pub enum CoordinatorEvent {
     VaultLaunchFinished {
         vault: Box<AccountVault>,
         app: VaultAppTarget,
+        switching_claude: bool,
         outcome: Box<VaultLaunchWorkerOutcome>,
         now_secs: u64,
         in_flight: Option<InFlightGuard>,
