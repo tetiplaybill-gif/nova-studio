@@ -1812,6 +1812,41 @@ pub fn launch_agent_normal_user(
             return Ok(plan.toast_message);
         }
 
+        let exe_norm = exe.replace('/', "\\");
+        let exe_norm_l = exe_norm.to_ascii_lowercase();
+        if let Some(pos) = exe_norm_l.find("\\windowsapps\\")
+            && matches!(agent_id, "claude" | "chatgpt")
+        {
+            let aumid = exe_norm[pos + "\\windowsapps\\".len()..]
+                .split('\\')
+                .next()
+                .and_then(|pkg| {
+                    let (base_part, hash) = pkg.split_once("__")?;
+                    let base = base_part.split('_').next()?;
+                    if base.is_empty() || hash.is_empty() {
+                        return None;
+                    }
+                    let app_id = if agent_id == "claude" {
+                        "Claude"
+                    } else {
+                        "App"
+                    };
+                    Some(format!("shell:AppsFolder\\{base}_{hash}!{app_id}"))
+                })
+                .unwrap_or_else(|| {
+                    if agent_id == "claude" {
+                        r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude".to_string()
+                    } else {
+                        r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App".to_string()
+                    }
+                });
+            Command::new("explorer.exe")
+                .arg(aumid)
+                .spawn()
+                .map_err(|e| format!("通过系统启动 {display} 失败：{e}"))?;
+            return Ok(plan.toast_message);
+        }
+
         let mut cmd = Command::new(exe);
         cmd.args(&plan.hygiene_args);
         if let Some(cwd) = &plan.working_dir {

@@ -1342,6 +1342,88 @@ pub fn family_name_from_dir(dir: &Path) -> Option<String> {
     Some(format!("{base}_{hash}"))
 }
 
+/// Extract `<Application Id="...">` from an MSIX `AppxManifest.xml`.
+fn parse_appx_manifest_application_id(xml: &str) -> Option<String> {
+    let mut rest = xml;
+    while let Some(idx) = rest.find("<Application") {
+        let after = &rest[idx + "<Application".len()..];
+        let next = after.as_bytes().first().copied();
+        if !matches!(next, Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            rest = after;
+            continue;
+        }
+        let end = after.find('>')?;
+        let tag = &after[..end];
+        for needle in ["Id=\"", "Id='"] {
+            if let Some(pos) = tag.find(needle) {
+                let quote = needle.as_bytes()[needle.len() - 1] as char;
+                let val_start = pos + needle.len();
+                if let Some(val_end) = tag[val_start..].find(quote) {
+                    let id = tag[val_start..val_start + val_end].trim();
+                    if !id.is_empty()
+                        && id
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                    {
+                        return Some(id.to_string());
+                    }
+                }
+            }
+        }
+        rest = &after[end..];
+    }
+    None
+}
+
+/// Derive the MSIX AppUserModelId (`<PackageFamilyName>!<AppId>`) from an executable path
+/// inside `WindowsApps\<PackageFullName>\...`.
+///
+/// Launching an MSIX binary directly via `CreateProcessAsUserW` bypasses MSIX Package Identity
+/// and Desktop Bridge VFS redirection, causing Electron MSIX apps such as Claude Desktop to
+/// sit headless with no visible window. Activating via `shell:AppsFolder\<AUMID>` restores full
+/// MSIX identity, profile VFS mapping, and window activation.
+pub fn msix_aumid_from_exe_path(exe_path: &Path, default_app_id: &str) -> Option<String> {
+    let raw = strip_verbatim_win32_str(&exe_path.to_string_lossy()).replace('/', "\\");
+    let raw_l = raw.to_ascii_lowercase();
+    let marker = r"\windowsapps\";
+    let idx = raw_l.find(marker)?;
+    let after = &raw[idx + marker.len()..];
+    let pkg_name = after.split('\\').next()?.trim();
+    if pkg_name.is_empty() || !pkg_name.contains("__") {
+        return None;
+    }
+    let pkg_dir = PathBuf::from(&raw[..idx + marker.len()]).join(pkg_name);
+    let family = family_name_from_dir(&pkg_dir)?;
+    let manifest_app_id = std::fs::read_to_string(pkg_dir.join("AppxManifest.xml"))
+        .ok()
+        .and_then(|xml| parse_appx_manifest_application_id(&xml));
+    let app_id = manifest_app_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_app_id)
+        .trim();
+    if app_id.is_empty() {
+        return None;
+    }
+    Some(format!("{family}!{app_id}"))
+}
+
+/// Extract the lowercase MSIX package root (`...\windowsapps\<package_full_name>`) when `path`
+/// resides inside `WindowsApps`.
+pub fn msix_package_root_cmp_key(path: &Path) -> Option<String> {
+    let raw_l = strip_verbatim_win32_str(&path.to_string_lossy())
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    let marker = r"\windowsapps\";
+    let idx = raw_l.find(marker)?;
+    let after = &raw_l[idx + marker.len()..];
+    let pkg_name = after.split('\\').next()?.trim();
+    if pkg_name.is_empty() || !pkg_name.contains("__") {
+        return None;
+    }
+    Some(format!("{}{}", &raw_l[..idx + marker.len()], pkg_name))
+}
+
 /// Extract the numeric version segment (`"5.1231.2.0"`) from an MSIX package full name
 /// (e.g., `"Claude_5.1231.2.0_x64__pzs8sxrjxfjjc"`).
 pub fn msix_version_from_package_name(pkg_name: &str) -> Option<String> {
@@ -5354,8 +5436,9 @@ fn launch_from_session_zero(
     };
     use windows::Win32::System::Threading::{
         CreateProcessAsUserW, CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT,
-        PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
+        PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
     };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     struct WinHandleGuard(HANDLE);
     impl Drop for WinHandleGuard {
@@ -5416,6 +5499,8 @@ fn launch_from_session_zero(
     let si = STARTUPINFOW {
         cb: core::mem::size_of::<STARTUPINFOW>() as u32,
         lpDesktop: PWSTR(desktop_w.as_mut_ptr()),
+        dwFlags: STARTF_USESHOWWINDOW,
+        wShowWindow: SW_SHOWNORMAL.0 as u16,
         ..Default::default()
     };
     let mut pi = PROCESS_INFORMATION::default();
@@ -5508,9 +5593,11 @@ fn try_launch_via_shell_token(
     use windows::Win32::System::Threading::{
         CreateProcessWithTokenW, OpenProcess, OpenProcessToken, CREATE_NEW_CONSOLE,
         CREATE_UNICODE_ENVIRONMENT, LOGON_WITH_PROFILE, PROCESS_CREATION_FLAGS,
-        PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+        PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetShellWindow, GetWindowThreadProcessId, SW_SHOWNORMAL,
+    };
 
     struct WinHandleGuard(HANDLE);
     impl Drop for WinHandleGuard {
@@ -5584,6 +5671,8 @@ fn try_launch_via_shell_token(
         }
         let si = STARTUPINFOW {
             cb: core::mem::size_of::<STARTUPINFOW>() as u32,
+            dwFlags: STARTF_USESHOWWINDOW,
+            wShowWindow: SW_SHOWNORMAL.0 as u16,
             ..Default::default()
         };
         let mut pi = PROCESS_INFORMATION::default();
@@ -7692,5 +7781,40 @@ mod tests {
         let mut bad_eq = BTreeMap::new();
         bad_eq.insert("A=B".to_string(), "1".to_string());
         assert!(merge_windows_unicode_env_block(&base_block, &bad_eq).is_err());
+    }
+
+    #[test]
+    fn msix_aumid_from_exe_path_reads_manifest_and_falls_back() {
+        assert_eq!(
+            msix_aumid_from_exe_path(
+                Path::new(
+                    r"C:\Program Files\WindowsApps\Claude_1.1.381.0_x64__pzs8sxrjxfjjc\app\Claude.exe"
+                ),
+                "Claude",
+            )
+            .as_deref(),
+            Some("Claude_pzs8sxrjxfjjc!Claude")
+        );
+        assert_eq!(
+            msix_aumid_from_exe_path(
+                Path::new(r"C:\Users\Alice\AppData\Local\AnthropicClaude\app-0.9\claude.exe"),
+                "Claude",
+            ),
+            None
+        );
+        assert_eq!(
+            msix_package_root_cmp_key(Path::new(
+                r"\\?\C:\Program Files\WindowsApps\Claude_1.1.381.0_x64__pzs8sxrjxfjjc\app\Claude.exe"
+            ))
+            .as_deref(),
+            Some(r"c:\program files\windowsapps\claude_1.1.381.0_x64__pzs8sxrjxfjjc")
+        );
+        assert_eq!(
+            parse_appx_manifest_application_id(
+                r#"<Applications><Application Id="ClaudeDesktop" Executable="app\Claude.exe" /></Applications>"#
+            )
+            .as_deref(),
+            Some("ClaudeDesktop")
+        );
     }
 }

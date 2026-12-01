@@ -6358,13 +6358,19 @@ fn execute_vault_launch_off_thread(
         };
     }
 
+    let default_proxy_port_for_env =
+        if dedicated_port.is_some() || snap.access.level == AccessLevel::SystemProxy {
+            snap.config.proxy_port
+        } else {
+            0
+        };
     let mut spec = match vault_win::plan_vault_launch_env_and_args_in(
         vaults_root,
         user_home,
         vault,
         app,
         &snap.config.proxy_host,
-        snap.config.proxy_port,
+        default_proxy_port_for_env,
         extra_args,
     ) {
         Ok(s) => s,
@@ -6583,7 +6589,25 @@ fn execute_vault_launch_off_thread(
 
     let expected_exe = exe_path.clone();
     let launch_started_at = now_unix_secs();
-    let target = LaunchTarget::executable_with_env(exe_path, spec.args, spec.env, spec.working_dir);
+    let msix_apps_folder_target = if dedicated_port.is_none()
+        && matches!(
+            app,
+            VaultAppTarget::ClaudeDesktop | VaultAppTarget::ChatgptDesktop
+        )
+        && vault_win::detect_msix_install_path(&exe_path)
+    {
+        let default_app_id = match app {
+            VaultAppTarget::ClaudeDesktop => "Claude",
+            _ => "App",
+        };
+        process_win::msix_aumid_from_exe_path(&exe_path, default_app_id)
+            .map(|app_user_model_id| LaunchTarget::AppsFolder { app_user_model_id })
+    } else {
+        None
+    };
+    let target = msix_apps_folder_target.unwrap_or_else(|| {
+        LaunchTarget::executable_with_env(exe_path, spec.args, spec.env, spec.working_dir)
+    });
 
     // File operations can take seconds. Re-probe after them and commit the policy before launch,
     // otherwise the old account's whitelist can immediately kill the new process.
@@ -7202,9 +7226,16 @@ fn discover_launched_vault_identities(
             continue;
         }
         let matched = if app == VaultAppTarget::ClaudeDesktop {
-            normalize_identity_path_cmp(&p.path_l)
-                == normalize_identity_path_cmp(&expected_exe.to_string_lossy())
-                && p.start_time >= launch_started_at
+            let expected_norm = normalize_identity_path_cmp(&expected_exe.to_string_lossy());
+            let proc_norm = normalize_identity_path_cmp(&p.path_l);
+            let same_msix_pkg = p.name_l == "claude.exe"
+                && process_win::msix_package_root_cmp_key(expected_exe)
+                    .zip(process_win::msix_package_root_cmp_key(
+                        std::path::Path::new(&p.path_l),
+                    ))
+                    .is_some_and(|(a, b)| a == b);
+            (proc_norm == expected_norm || same_msix_pkg)
+                && p.start_time.saturating_add(2) >= launch_started_at
                 && !p.cmd_l.contains("--type=")
         } else if app.is_cli() {
             cg_core::agents::cli_agent_matches(agent_id, &p.name_l, &p.path_l, &p.cmd_l)
