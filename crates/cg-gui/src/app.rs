@@ -6573,13 +6573,13 @@ fn handle_tray_event(ctrl: Entity<AppController>, event: TrayEvent, cx: &mut App
                 if let Some(tray) = c.tray.as_ref() {
                     tray.show_balloon(
                         "NOVA Guard 紧急防封锁死",
-                        "已触发全局紧急防封锁死，所有 AI 客户端出站流量正在瞬间切断！",
+                        "已请求紧急封锁，正在等待守护服务确认。",
                         true,
                     );
                 }
                 c.send_request(
                     PipeRequest::TriggerPanicLockdown,
-                    Some("已触发紧急防封锁死，AI 出站流量已瞬间切断"),
+                    Some("守护服务已确认紧急封锁，请查看防线状态"),
                     cx,
                 );
             });

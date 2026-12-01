@@ -1518,38 +1518,8 @@ fn write_owner_marker(live_dir: &Path, vault_id: &str) -> Result<(), String> {
     atomic_write_no_reparse(&live_dir.join(CLAUDE_DESKTOP_OWNER_FILE), &payload)
 }
 
-fn is_disposable_chromium_cache(name_l: &str) -> bool {
-    matches!(
-        name_l,
-        "cache"
-            | "code cache"
-            | "gpucache"
-            | "dawncache"
-            | "dawngraphitecache"
-            | "dawnwebgpucache"
-            | "grshadercache"
-            | "shadercache"
-    )
-}
-
 fn is_non_auth_tolerated_dir(name_l: &str) -> bool {
     matches!(name_l, "logs" | "crashpad")
-}
-
-/// Returns true when `dir` contains meaningful Claude Desktop profile data
-/// (ignoring `.nova-desktop-owner.json`, diagnostic `logs`/`Crashpad`, and shader caches).
-fn dir_has_profile_data(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        entry.file_name().to_str().is_some_and(|n| {
-            let nl = n.to_ascii_lowercase();
-            n != CLAUDE_DESKTOP_OWNER_FILE
-                && !is_non_auth_tolerated_dir(&nl)
-                && !is_disposable_chromium_cache(&nl)
-        })
-    })
 }
 
 /// Logs/Crashpad can be held by the official background service. They remain in the live

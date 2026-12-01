@@ -2958,11 +2958,28 @@ impl RealEngineActor {
                     | PipeRequest::DeleteVault { .. }
                     | PipeRequest::ExecuteCleanRoom { .. }
                     | PipeRequest::RestoreCleanRoomBackup { .. }
+                    | PipeRequest::SaveConfig { .. }
+                    | PipeRequest::SetPolicyPreset { .. }
+                    | PipeRequest::CompleteOnboarding { .. }
+                    | PipeRequest::Pause { .. }
+                    | PipeRequest::DisarmAndRestoreFlowB { .. }
+                    | PipeRequest::RecoverSafeFlowA
+                    | PipeRequest::Rearm
+                    | PipeRequest::SetManualLockdown { on: false }
+                    | PipeRequest::SwitchProxyNode { .. }
+                    | PipeRequest::ApplyEnvAlignment { .. }
+                    | PipeRequest::RollbackEnvAlignment
+                    | PipeRequest::ConfigureCliHooks { .. }
+                    | PipeRequest::SyncWslBridge
+                    | PipeRequest::StopVault { .. }
+                    | PipeRequest::ForceKillAgent { .. }
+                    | PipeRequest::SweepOrphans
             )
         {
             let _ = reply.send(PipeResponse::Error {
                 code: ErrorCode::Busy,
-                message: "账号启动或切换尚未结束，暂不能编辑、删除账号仓或清理/还原登录资料".into(),
+                message: "账号启动或切换尚未结束，暂不能变更保护、出口或账号资料；紧急封锁仍可使用"
+                    .into(),
                 receipt: None,
             });
             return;
@@ -4769,6 +4786,15 @@ impl RealEngineActor {
                         return;
                     }
                 }
+                if self.engine.system_shutting_down {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: "系统正在关机或等待关机状态复核，未启动账号；请稍后重新核验"
+                            .into(),
+                        receipt: None,
+                    });
+                    return;
+                }
                 if self.engine.lifecycle != Lifecycle::Armed {
                     let _ = reply.send(PipeResponse::Error {
                         code: ErrorCode::IllegalState,
@@ -6555,6 +6581,10 @@ fn execute_vault_launch_off_thread(
         }
     }
 
+    let expected_exe = exe_path.clone();
+    let launch_started_at = now_unix_secs();
+    let target = LaunchTarget::executable_with_env(exe_path, spec.args, spec.env, spec.working_dir);
+
     // File operations can take seconds. Re-probe after them and commit the policy before launch,
     // otherwise the old account's whitelist can immediately kill the new process.
     if switching_claude {
@@ -6601,6 +6631,7 @@ fn execute_vault_launch_off_thread(
         let (tx, rx) = mpsc::sync_channel(1);
         if event_tx
             .send(CoordinatorEvent::ClaudeLaunchPrepared {
+                target: Box::new(target.clone()),
                 vault: Box::new(vault.clone()),
                 cfg_rev: snap.cfg_rev,
                 round: fresh_round,
@@ -6630,15 +6661,19 @@ fn execute_vault_launch_off_thread(
         global_probe_round = None;
     }
 
-    let expected_exe = exe_path.clone();
-    let launch_started_at = now_unix_secs();
-    let target = LaunchTarget::executable_with_env(exe_path, spec.args, spec.env, spec.working_dir);
     let before_pids: std::collections::HashSet<u32> = proc_snapshot
         .as_ref()
         .map(|s| s.procs.iter().map(|p| p.pid).collect())
         .unwrap_or_default();
 
-    match driver.launch_app_normal_privilege(&target) {
+    // Switch launches are already created by the serialized coordinator handoff.
+    // Slow process confirmation remains on this worker, never on the actor.
+    let launch_result = if switching_claude {
+        Ok(())
+    } else {
+        driver.launch_app_normal_privilege(&target)
+    };
+    match launch_result {
         Ok(()) => {
             if let Some(ref mut g) = msix_lock_guard {
                 g.armed = false;
@@ -8561,6 +8596,7 @@ impl CoordinatorActor for RealEngineActor {
                 }
             },
             CoordinatorEvent::ClaudeLaunchPrepared {
+                target,
                 vault,
                 cfg_rev,
                 round,
@@ -8569,6 +8605,7 @@ impl CoordinatorActor for RealEngineActor {
             } => {
                 let now_secs = now_unix_secs();
                 let valid = self.engine.cfg_rev == cfg_rev
+                    && !self.engine.system_shutting_down
                     && self.engine.lifecycle == Lifecycle::Armed
                     && !self.engine.lockdown_manual
                     && !self.engine.is_paused(now_secs)
@@ -8634,16 +8671,34 @@ impl CoordinatorActor for RealEngineActor {
                     now_secs,
                 );
                 let _ = self.publish_snapshot(ctx.snapshot, now_secs);
-                let _ = reply.send(if gate.allowed {
-                    Ok(())
+                let result = if gate.allowed && !access_win::is_system_shutting_down() {
+                    // Linearize permission AND CreateProcess on the same actor: no queued
+                    // pause/disarm/shutdown event can commit between approval and creation.
+                    // Network probes, disk moves and process-start polling stay off-thread.
+                    self.driver
+                        .launch_app_normal_privilege(&target)
+                        .map_err(|e| format!("资料已就位，但创建客户端失败：{e}"))
                 } else {
-                    Err(format!("资料已就位，但保护策略仍未放行：{}", gate.reason))
-                });
+                    Err(format!(
+                        "资料已就位，但保护策略或系统关机状态未放行：{}",
+                        gate.reason
+                    ))
+                };
+                if let Err(ref message) = result {
+                    if let Ok(root) = self.effective_vaults_root() {
+                        let _ = vault_win::record_claude_desktop_launch(
+                            &root,
+                            &vault.id,
+                            Some(message),
+                        );
+                    }
+                }
+                let _ = reply.send(result);
             }
             CoordinatorEvent::VaultLaunchFinished {
                 vault,
                 app,
-                switching_claude: _,
+                switching_claude,
                 outcome,
                 now_secs,
                 in_flight: _in_flight,
@@ -8661,6 +8716,46 @@ impl CoordinatorActor for RealEngineActor {
                     claude_profile_note,
                     launch_verified,
                 } => {
+                    // Emergency lockdown and OS lifecycle events remain available during a
+                    // switch. A late launch reply must not turn them into a success receipt.
+                    let final_gate = GuardEngine::evaluate_launch_gate_for_agent(
+                        &self.engine,
+                        Some("claude"),
+                        now_unix_secs(),
+                    );
+                    if switching_claude && !final_gate.allowed {
+                        for (id, _) in &discovered_sessions {
+                            let _ = terminate_verified_vault_identity(id);
+                        }
+                        let message = format!(
+                            "切换期间保护状态已改变，已阻止本次启动确认；资料已保留：{}",
+                            final_gate.reason
+                        );
+                        if app == VaultAppTarget::ClaudeDesktop {
+                            if let Ok(root) = self.effective_vaults_root() {
+                                let _ = vault_win::record_claude_desktop_launch(
+                                    &root,
+                                    &vault.id,
+                                    Some(&message),
+                                );
+                            }
+                        }
+                        let mut receipt = OperationReceipt::new(
+                            format!("vault-launch-cancelled-{}-{now_secs}", vault.id),
+                            OperationStatus::Failed,
+                        );
+                        receipt.push_item("vault_launch", OperationStatus::Failed, message.clone());
+                        self.engine.last_receipt = Some(receipt.clone());
+                        self.engine
+                            .push_log(now_secs, LogLevel::Warn, "vault", &message);
+                        let _ = self.publish_snapshot(ctx.snapshot, now_unix_secs());
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::IllegalState,
+                            message,
+                            receipt: Some(receipt),
+                        });
+                        return ActorControl::Continue;
+                    }
                     if let Some(obs) = port_obs {
                         self.record_port_egress(obs);
                     }
@@ -12863,6 +12958,19 @@ mod tests {
             PipeRequest::RestoreCleanRoomBackup {
                 backup_id: "synthetic-backup".into(),
             },
+            PipeRequest::Pause {
+                duration_secs: Some(60),
+            },
+            PipeRequest::DisarmAndRestoreFlowB {
+                reason: Some("test".into()),
+            },
+            PipeRequest::SaveConfig {
+                config: Config::default(),
+            },
+            PipeRequest::SetPolicyPreset {
+                preset: PolicyPreset::StandardRegion,
+            },
+            PipeRequest::SetManualLockdown { on: false },
         ] {
             assert!(matches!(
                 coord.dispatch(request),
@@ -12872,7 +12980,101 @@ mod tests {
                 }
             ));
         }
+        assert!(
+            !matches!(
+                coord.dispatch(PipeRequest::TriggerPanicLockdown),
+                PipeResponse::Error {
+                    code: ErrorCode::Busy,
+                    ..
+                }
+            ),
+            "emergency lockdown remains available"
+        );
         coord.shutdown();
+    }
+
+    #[test]
+    fn interruptions_reject_a_late_successful_launch_reply() {
+        for interruption in [
+            PipeRequest::TriggerPanicLockdown,
+            PipeRequest::NotifySystemShutdown,
+        ] {
+            let is_panic = matches!(&interruption, PipeRequest::TriggerPanicLockdown);
+            let dir = tempfile::tempdir().unwrap();
+            let driver = Arc::new(ControllableDriver::new());
+            let runner = Arc::new(AccessAwareProbeRunner {
+                pass: Arc::new(AtomicBool::new(true)),
+            });
+            let recovery = Arc::new(PlatformRecoveryExecutor::new(driver.clone()));
+            let (coord, events) = start_coordinator_with(|tx| {
+                let events = tx.clone();
+                let mut boot = RealEngineActor::bootstrap(
+                    dir.path().join("data"),
+                    driver,
+                    runner,
+                    recovery,
+                    tx,
+                );
+                boot.actor = boot
+                    .actor
+                    .with_test_sandbox_dirs(dir.path().join("home"), dir.path().join("vaults"));
+                (boot.initial_snapshot, Box::new(boot.actor), events)
+            });
+            assert!(matches!(
+                coord.dispatch(PipeRequest::CompleteOnboarding {
+                    config: make_cfg("US")
+                }),
+                PipeResponse::Ack { .. }
+            ));
+            assert!(matches!(
+                coord.dispatch(PipeRequest::RecheckNow { target_id: None }),
+                PipeResponse::Ack { .. }
+            ));
+            assert_eq!(coord.snapshot().protection, ProtectionState::Monitoring);
+            let _ = coord.dispatch(interruption);
+            if is_panic {
+                assert!(coord.snapshot().lockdown);
+            }
+            let vault=serde_json::from_value(serde_json::json!({"id":"account-a","name":"A","enabled":true,"pinned_ips":["1.1.1.1"]})).unwrap();
+            let (reply, rx) = mpsc::sync_channel(1);
+            events
+                .send(CoordinatorEvent::VaultLaunchFinished {
+                    vault: Box::new(vault),
+                    app: VaultAppTarget::ClaudeDesktop,
+                    switching_claude: true,
+                    now_secs: now_unix_secs(),
+                    in_flight: None,
+                    reply,
+                    outcome: Box::new(VaultLaunchWorkerOutcome::Launched {
+                        obs_ip: Some("1.1.1.1".into()),
+                        obs_country: Some("US".into()),
+                        obs_city: None,
+                        lat_tenths: None,
+                        lon_tenths: None,
+                        port_obs: None,
+                        global_probe_round: None,
+                        discovered_sessions: Vec::new(),
+                        claude_profile_note: None,
+                        launch_verified: true,
+                    }),
+                })
+                .unwrap();
+            assert!(matches!(
+                rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+                PipeResponse::Error {
+                    code: ErrorCode::IllegalState,
+                    receipt: Some(OperationReceipt {
+                        status: OperationStatus::Failed,
+                        ..
+                    }),
+                    ..
+                }
+            ));
+            if is_panic {
+                assert!(coord.snapshot().lockdown);
+            }
+            coord.shutdown();
+        }
     }
 
     #[test]
@@ -13330,8 +13532,10 @@ mod tests {
 
     #[test]
     fn fresh_target_ip_does_not_authorize_moving_other_ai_sessions() {
-        let mut snap = GuardSnapshot::default();
-        snap.config = make_cfg("US");
+        let mut snap = GuardSnapshot {
+            config: make_cfg("US"),
+            ..Default::default()
+        };
         for t in &mut snap.config.targets {
             if t.id == "claude" {
                 t.enabled = true;

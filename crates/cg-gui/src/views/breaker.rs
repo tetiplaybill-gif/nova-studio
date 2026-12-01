@@ -985,7 +985,7 @@ pub fn render_breaker_page(
                                             .text_size(px(12.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(p.text_primary))
-                                            .child(if native_mac { "系统网络过滤" } else { "WFP 内核过滤引擎 (0ms 防抢跑)" }),
+                                            .child(if native_mac { "系统网络过滤" } else { "WFP 内核过滤引擎（系统级拦截）" }),
                                     )
                                     .child(tone_tag(
                                         if native_mac { "此安装包未含网络扩展".into() } else if wfp.sublayer_registered && wfp.dynamic_session_open {

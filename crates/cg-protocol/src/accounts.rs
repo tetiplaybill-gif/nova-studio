@@ -248,15 +248,20 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let selected = windows_desktop_usage_binding(&dir, "account-a", &[live.clone()]).unwrap();
+        let selected =
+            windows_desktop_usage_binding(&dir, "account-a", std::slice::from_ref(&live)).unwrap();
         assert_eq!(selected.profile_dir, live);
-        assert!(windows_desktop_usage_binding(&dir, "account-b", &[live.clone()]).is_err());
+        assert!(
+            windows_desktop_usage_binding(&dir, "account-b", std::slice::from_ref(&live)).is_err()
+        );
         std::fs::write(
             &state,
             br#"{"activeVaultId":"account-a","pending":{"target":"account-b"}}"#,
         )
         .unwrap();
-        assert!(windows_desktop_usage_binding(&dir, "account-a", &[live.clone()]).is_err());
+        assert!(
+            windows_desktop_usage_binding(&dir, "account-a", std::slice::from_ref(&live)).is_err()
+        );
         std::fs::write(&state, "corrupt").unwrap();
         assert!(windows_desktop_usage_binding(&dir, "account-a", &[live]).is_err());
     }

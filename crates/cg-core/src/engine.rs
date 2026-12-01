@@ -760,6 +760,13 @@ impl GuardEngine {
                 requires_recheck: false,
             };
         }
+        if state.system_shutting_down {
+            return LaunchDecision {
+                allowed: false,
+                reason: "系统正在关机或等待关机状态复核，禁止启动客户端，请稍后重新核验".into(),
+                requires_recheck: false,
+            };
+        }
         if state.lifecycle == Lifecycle::Unconfigured {
             return LaunchDecision {
                 allowed: false,
@@ -6084,6 +6091,12 @@ mod tests {
         );
         assert!(monitoring.checked_at.is_some());
         assert!(GuardEngine::evaluate_launch_gate(&monitoring, 106).allowed);
+        let mut shutting_down = monitoring.clone();
+        shutting_down.system_shutting_down = true;
+        let shutdown_gate = GuardEngine::evaluate_launch_gate(&shutting_down, 106);
+        assert!(!shutdown_gate.allowed);
+        assert!(!shutdown_gate.requires_recheck);
+        assert!(shutdown_gate.reason.contains("关机"));
 
         // Manual lockdown must block evaluate_launch_gate immediately without recheck.
         monitoring.lockdown_manual = true;

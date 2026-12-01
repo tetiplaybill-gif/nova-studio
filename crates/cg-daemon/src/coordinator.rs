@@ -714,6 +714,7 @@ pub enum CoordinatorEvent {
     },
     /// Commit the verified target IP policy BEFORE the restored profile can connect.
     ClaudeLaunchPrepared {
+        target: Box<cg_platform::process_win::LaunchTarget>,
         vault: Box<AccountVault>,
         cfg_rev: u64,
         round: (AccessEvidence, Vec<(String, ProbeResult)>),

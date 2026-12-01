@@ -5775,7 +5775,8 @@ mod tests {
         ] {
             std::fs::write(file, b"synthetic executable").unwrap();
         }
-        let exes = super::discover_claude_exes_from_dirs_and_homes(&[base.clone()], &[]);
+        let exes =
+            super::discover_claude_exes_from_dirs_and_homes(std::slice::from_ref(&base), &[]);
         assert_eq!(exes.first(), Some(&base.join("app-2.0.0/claude.exe")));
     }
 

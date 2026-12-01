@@ -1705,8 +1705,10 @@ mod desktop_status_tests {
     use super::*;
     #[test]
     fn blocked_or_unconfirmed_profile_never_looks_ready_or_verified() {
-        let mut desktop = cg_protocol::desktop_accounts::DesktopAccountsStatus::default();
-        desktop.active_vault_id = Some("account-a".into());
+        let mut desktop = cg_protocol::desktop_accounts::DesktopAccountsStatus {
+            active_vault_id: Some("account-a".into()),
+            ..Default::default()
+        };
         let rt = VaultRuntimeStatus {
             state: VaultRuntimeState::Ready,
             ..Default::default()
