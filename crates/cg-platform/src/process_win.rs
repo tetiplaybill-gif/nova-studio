@@ -1226,7 +1226,11 @@ pub struct SweepReport {
 
 /// Numeric package version key: `Claude_2.10.0.0_x64__hash` -> `[2, 10, 0, 0]`.
 pub fn version_key(name: &str) -> Vec<u64> {
-    let seg = name.split('_').nth(1).unwrap_or("");
+    let seg = name
+        .split('_')
+        .nth(1)
+        .unwrap_or(name)
+        .trim_start_matches(['v', 'V']);
     seg.split('.')
         .map(|p| p.parse::<u64>().unwrap_or(0))
         .collect()
@@ -2687,14 +2691,14 @@ pub fn discover_claude_exes_from_dirs_and_homes(
 ) -> Vec<PathBuf> {
     let mut exes = Vec::new();
     for dir in dirs {
-        for primary in [dir.join("app").join("claude.exe"), dir.join("claude.exe")] {
-            push_unique_file(&mut exes, primary);
-        }
+        push_unique_file(&mut exes, dir.join("app").join("claude.exe"));
         // Squirrel layout (`AnthropicClaude\app-*\claude.exe`): sort newest `app-*` first so `exes[0]`
         // is always the newest main `claude.exe` (never `Update.exe` or an older `app-*` version).
         for app_ver_dir in collect_sorted_version_subdirs_newest_first(dir, Some("app-")) {
             push_unique_file(&mut exes, app_ver_dir.join("claude.exe"));
         }
+        // Root Claude.exe can be the Squirrel redirector, not the actual running binary.
+        push_unique_file(&mut exes, dir.join("claude.exe"));
     }
     for dir in dirs {
         collect_exes_filtered(dir, 0, 12, &mut exes);
@@ -5752,6 +5756,29 @@ pub fn spawn_normal_user(target: &LaunchTarget) -> PlatformResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn squirrel_launch_prefers_newest_real_binary_over_root_redirector() {
+        let base = std::env::temp_dir().join(format!(
+            "nova-squirrel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(base.join("app-1.0.0")).unwrap();
+        std::fs::create_dir_all(base.join("app-2.0.0")).unwrap();
+        for file in [
+            base.join("claude.exe"),
+            base.join("app-1.0.0/claude.exe"),
+            base.join("app-2.0.0/claude.exe"),
+        ] {
+            std::fs::write(file, b"synthetic executable").unwrap();
+        }
+        let exes = super::discover_claude_exes_from_dirs_and_homes(&[base.clone()], &[]);
+        assert_eq!(exes.first(), Some(&base.join("app-2.0.0/claude.exe")));
+    }
+
     use super::*;
 
     fn unique_temp_dir(tag: &str) -> PathBuf {

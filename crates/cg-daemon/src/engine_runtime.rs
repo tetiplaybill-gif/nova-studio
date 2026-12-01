@@ -6409,7 +6409,14 @@ fn execute_vault_launch_off_thread(
             .discover_agent_exes(app.agent_id())
             .unwrap_or_default()
     };
-    let Some(exe_path) = exe_candidates.into_iter().next() else {
+    let Some(exe_path) = exe_candidates.into_iter().find(|path| {
+        if app != VaultAppTarget::ClaudeDesktop {
+            return true;
+        }
+        let path_l = normalize_identity_path_cmp(&path.to_string_lossy());
+        path_l.rsplit('\\').next() == Some("claude.exe")
+            && !cg_core::agents::cli_agent_matches("claude-code", "claude.exe", &path_l, "")
+    }) else {
         return VaultLaunchWorkerOutcome::Failed {
             code: ErrorCode::NotFound,
             message: format!("未在本机找到目标客户端 `{}` 的可执行文件", app.agent_id()),

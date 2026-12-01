@@ -54,10 +54,21 @@ jobs:
         env:
           CG_DAEMON_BIN: ${{ github.workspace }}\target-ws\release\nova-guard-daemon.exe
         run: cargo test --release --locked --manifest-path crates/cg-gui/Cargo.toml --target-dir target-gui
-      - name: Retain verified packages
+      - name: Render nine native GUI pages on the Windows desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/test-windows-gui.ps1 -Executable 'target-gui/release/nova-guard-gui.exe'
+      - name: Retain native GUI acceptance evidence
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-Guard-v5.0.3-Windows-x64
+          name: NOVA-Guard-v5.0.3-Windows-UI-evidence
+          if-no-files-found: warn
+          path: windows-ui-acceptance/
+      - name: Retain candidate packages after automated acceptance
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-Guard-v5.0.3-Windows-x64-candidate
           if-no-files-found: error
           path: |
             installer/NOVA-Guard-*-setup.exe
