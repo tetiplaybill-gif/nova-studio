@@ -14,11 +14,16 @@ public static class NovaWindowAcceptance {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 }
 '@
+# Measure and capture physical pixels on the same per-monitor DPI context as GPUI.
+# Otherwise GetWindowRect virtualization can crop the custom titlebar in screenshots.
+[void][NovaWindowAcceptance]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 $records = @()
 foreach ($page in @('overview','usage','vaults','cleanroom','targets','breaker','env','audit','updates','notify')) {
-    $process = Start-Process -FilePath $exe -ArgumentList '--demo','pass','--nav',$page -PassThru
+    $process = Start-Process -FilePath $exe -ArgumentList '--demo','pass','--nav',$page -PassThru -RedirectStandardOutput (Join-Path $Output "$page.stdout.log") -RedirectStandardError (Join-Path $Output "$page.stderr.log")
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
@@ -28,7 +33,7 @@ foreach ($page in @('overview','usage','vaults','cleanroom','targets','breaker',
             if ($timer.Elapsed.TotalSeconds -gt 25) { throw "No native window for $page" }
         } while ($process.MainWindowHandle -eq [IntPtr]::Zero)
         if (-not $process.WaitForInputIdle(15000)) { throw "Window input loop stalled for $page" }
-        [void][NovaWindowAcceptance]::ShowWindow($process.MainWindowHandle, 9)
+        [void][NovaWindowAcceptance]::ShowWindow($process.MainWindowHandle, 3)
         [void][NovaWindowAcceptance]::SetForegroundWindow($process.MainWindowHandle)
         Start-Sleep -Milliseconds 1500
         $process.Refresh()
@@ -49,7 +54,7 @@ foreach ($page in @('overview','usage','vaults','cleanroom','targets','breaker',
             if ($colors.Count -lt 15) { throw "No usable rendered page content for $page" }
             $bitmap.Save((Join-Path (Resolve-Path $Output).Path "$page.png"), [Drawing.Imaging.ImageFormat]::Png)
         } finally { $graphics.Dispose(); $bitmap.Dispose() }
-        $records += @{page=$page; nativeWindow=$true; responsive=$true; width=$width; height=$height; sampledColors=$colors.Count}
+        $records += @{page=$page; nativeWindow=$true; responsive=$true; width=$width; height=$height; left=$rect.Left; top=$rect.Top; dpi=[NovaWindowAcceptance]::GetDpiForWindow($process.MainWindowHandle); sampledColors=$colors.Count}
     } finally {
         $process.Refresh()
         if (-not $process.HasExited) {
