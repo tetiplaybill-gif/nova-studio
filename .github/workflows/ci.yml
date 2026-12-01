@@ -54,7 +54,7 @@ jobs:
         env:
           CG_DAEMON_BIN: ${{ github.workspace }}\target-ws\release\nova-guard-daemon.exe
         run: cargo test --release --locked --manifest-path crates/cg-gui/Cargo.toml --target-dir target-gui
-      - name: Render nine native GUI pages on the Windows desktop
+      - name: Render ten native GUI pages on the Windows desktop
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/test-windows-gui.ps1 -Executable 'target-gui/release/nova-guard-gui.exe'

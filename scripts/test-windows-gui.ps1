@@ -17,7 +17,7 @@ public static class NovaWindowAcceptance {
 }
 '@
 $records = @()
-foreach ($page in @('overview','vaults','cleanroom','targets','breaker','env','audit','updates','notify')) {
+foreach ($page in @('overview','usage','vaults','cleanroom','targets','breaker','env','audit','updates','notify')) {
     $process = Start-Process -FilePath $exe -ArgumentList '--demo','pass','--nav',$page -PassThru
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -60,4 +60,4 @@ foreach ($page in @('overview','vaults','cleanroom','targets','breaker','env','a
 }
 @{mode='Demo page rendering only; real Claude account switching not accepted'; pages=$records} |
     ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Output 'results.json') -Encoding UTF8
-Write-Host 'Nine native Windows windows opened and rendered. Real Claude login switching remains a separate acceptance gate.'
+Write-Host 'Ten native Windows windows opened and rendered. Real Claude login switching remains a separate acceptance gate.'

@@ -2951,6 +2951,22 @@ impl RealEngineActor {
         let now = now_unix_secs();
         self.last_rejected = None;
         self.mutation_error = None;
+        if self.vault_launch_in_flight.load(Ordering::Acquire)
+            && matches!(
+                &req,
+                PipeRequest::UpsertVault { .. }
+                    | PipeRequest::DeleteVault { .. }
+                    | PipeRequest::ExecuteCleanRoom { .. }
+                    | PipeRequest::RestoreCleanRoomBackup { .. }
+            )
+        {
+            let _ = reply.send(PipeResponse::Error {
+                code: ErrorCode::Busy,
+                message: "账号启动或切换尚未结束，暂不能编辑、删除账号仓或清理/还原登录资料".into(),
+                receipt: None,
+            });
+            return;
+        }
         if self.poll_wake_grace_expiry(now) && self.engine.lifecycle == Lifecycle::Armed {
             self.step_and_run(
                 EngineEvent::StartRound {
@@ -12777,6 +12793,41 @@ mod tests {
             "rolling redacted daemon.log must be flushed to data_dir"
         );
 
+        coord.shutdown();
+    }
+
+    #[test]
+    fn in_flight_account_switch_rejects_destructive_profile_mutations() {
+        let dir = tempfile::tempdir().unwrap();
+        let driver = Arc::new(ControllableDriver::new());
+        let runner = Arc::new(AccessAwareProbeRunner {
+            pass: Arc::new(AtomicBool::new(true)),
+        });
+        let recovery = Arc::new(PlatformRecoveryExecutor::new(driver.clone()));
+        let (coord, ()) = start_coordinator_with(|tx| {
+            let boot = RealEngineActor::bootstrap(dir.path().into(), driver, runner, recovery, tx);
+            boot.actor
+                .vault_launch_in_flight
+                .store(true, Ordering::Release);
+            (boot.initial_snapshot, Box::new(boot.actor), ())
+        });
+        for request in [
+            PipeRequest::DeleteVault {
+                vault_id: "account-a".into(),
+                purge_disk_data: true,
+            },
+            PipeRequest::RestoreCleanRoomBackup {
+                backup_id: "synthetic-backup".into(),
+            },
+        ] {
+            assert!(matches!(
+                coord.dispatch(request),
+                PipeResponse::Error {
+                    code: ErrorCode::Busy,
+                    ..
+                }
+            ));
+        }
         coord.shutdown();
     }
 
