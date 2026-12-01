@@ -5857,7 +5857,22 @@ fn prepare_claude_switch_windows(
     }
     let self_pid = std::process::id();
     let collect_matching_app = |proc_snap: &CachedProcessSnapshot| -> Vec<ProcessIdentity> {
-        let mut matched = Vec::new();
+        let mut matched: Vec<ProcessIdentity> = if app.is_cli() {
+            process_win::pick_cli_agent_kill_tree_with_dirs(
+                app.agent_id(),
+                &proc_snap.procs,
+                &proc_snap.chatgpt_dirs_l,
+            )
+        } else {
+            process_win::pick_gui_agent_kill_tree_with_dirs(
+                app.agent_id(),
+                &proc_snap.procs,
+                &proc_snap.claude_dirs_l,
+                &proc_snap.chatgpt_dirs_l,
+                &proc_snap.antigravity_dirs_l,
+            )
+        };
+        matched.retain(|id| id.pid > 0 && id.pid != self_pid);
         for p in &proc_snap.procs {
             if p.pid == 0
                 || p.pid == self_pid
@@ -5877,7 +5892,7 @@ fn prepare_claude_switch_windows(
                     &proc_snap.antigravity_dirs_l,
                 )
             };
-            if is_target_app && !matched.iter().any(|t: &ProcessIdentity| t.pid == p.pid) {
+            if is_target_app && !matched.iter().any(|t| t.pid == p.pid) {
                 matched.push(p.identity());
             }
         }
@@ -8367,23 +8382,40 @@ impl CoordinatorActor for RealEngineActor {
                         && vault.dedicated_proxy_port.is_none()
                     {
                         let mut next_cfg = self.engine.config.clone();
-                        let mut changed = false;
-                        if let Some(claude_target) = next_cfg
+                        let prev_claude_ips = next_cfg
                             .targets
-                            .iter_mut()
+                            .iter()
                             .find(|t| t.id == "claude" && t.enabled)
-                        {
-                            if claude_target.expect_ips != vault.pinned_ips
-                                || !claude_target.expect_regions.is_empty()
+                            .map(|t| t.expect_ips.clone())
+                            .unwrap_or_default();
+                        let mut changed = false;
+                        for t in &mut next_cfg.targets {
+                            if t.id == "claude" && t.enabled {
+                                if t.expect_ips != vault.pinned_ips || !t.expect_regions.is_empty()
+                                {
+                                    t.expect_ips = vault.pinned_ips.clone();
+                                    t.expect_regions.clear();
+                                    changed = true;
+                                }
+                            } else if t.enabled
+                                && matches!(t.id.as_str(), "local" | "codex")
+                                && !prev_claude_ips.is_empty()
+                                && t.expect_ips == prev_claude_ips
+                                && (t.expect_ips != vault.pinned_ips
+                                    || !t.expect_regions.is_empty())
                             {
-                                claude_target.expect_ips = vault.pinned_ips.clone();
-                                claude_target.expect_regions.clear();
+                                t.expect_ips = vault.pinned_ips.clone();
+                                t.expect_regions.clear();
                                 changed = true;
                             }
                         }
                         if changed {
                             self.step_and_run(EngineEvent::SaveConfig { next: next_cfg }, now_secs);
                         }
+                    }
+                    if switching_claude && self.engine.is_tripped() && !self.engine.lockdown_manual
+                    {
+                        self.step_and_run(EngineEvent::RecoverSafeFlowA, now_secs);
                     }
                     if let Some((access, probes)) = global_probe_round {
                         self.step_and_run(
@@ -8397,9 +8429,8 @@ impl CoordinatorActor for RealEngineActor {
                             now_secs,
                         );
                     }
-                    if switching_claude && self.engine.is_tripped() && !self.engine.lockdown_manual
-                    {
-                        self.step_and_run(EngineEvent::RecoverSafeFlowA, now_secs);
+                    if switching_claude {
+                        self.sync_wfp_runtime_posture(now_secs);
                     }
                     if app == VaultAppTarget::ClaudeDesktop {
                         // Exclusive desktop profile: clear stale `claude` sessions from other vaults.
@@ -13431,13 +13462,13 @@ mod tests {
         cfg.enforce_access_path = false;
         cfg.preset = PolicyPreset::StrictStaticIp;
         cfg.trip_threshold = 1;
+        // Enable ALL 4 built-in targets (`local`, `claude`, `codex`, `antigravity`) pinned to
+        // Space 1's initial static IP, mirroring real-world `StrictStaticIp` onboarding!
         for t in &mut cfg.targets {
-            if t.id == "claude" {
-                t.enabled = true;
+            t.enabled = true;
+            if t.anchor_kind != crate::protocol::AnchorKind::Reachability {
                 t.expect_ips = vec!["1.1.1.10".into()];
                 t.expect_regions.clear();
-            } else {
-                t.enabled = false;
             }
         }
         cfg.vaults = vec![
@@ -13538,6 +13569,16 @@ mod tests {
                     .find(|t| t.id == "claude")
                     .unwrap();
                 assert_eq!(claude_t.expect_ips, vec!["8.8.8.20".to_string()]);
+                assert!(
+                    !snap.is_tripped(),
+                    "switching to Space 2 must recover out of tripped state across all 4 targets"
+                );
+                assert!(
+                    snap.targets
+                        .iter()
+                        .all(|t| t.state == crate::protocol::TargetState::Pass),
+                    "all 4 enabled targets (local, claude, codex, antigravity) must pass on Space 2 IP"
+                );
                 assert!(
                     !live_dir.join("Cookies").exists(),
                     "space-2 must start clean"

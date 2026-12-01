@@ -1458,18 +1458,48 @@ fn write_owner_marker(live_dir: &Path, vault_id: &str) -> Result<(), String> {
     atomic_write_no_reparse(&live_dir.join(CLAUDE_DESKTOP_OWNER_FILE), &payload)
 }
 
+fn is_disposable_chromium_cache(name_l: &str) -> bool {
+    matches!(
+        name_l,
+        "cache"
+            | "code cache"
+            | "gpucache"
+            | "dawncache"
+            | "dawngraphitecache"
+            | "dawnwebgpucache"
+            | "grshadercache"
+            | "shadercache"
+    )
+}
+
+fn is_non_auth_tolerated_dir(name_l: &str) -> bool {
+    matches!(name_l, "logs" | "crashpad")
+}
+
 /// Returns true when `dir` contains meaningful Claude Desktop profile data
-/// (more than just our own `.nova-desktop-owner.json` marker).
+/// (ignoring `.nova-desktop-owner.json`, diagnostic `logs`/`Crashpad`, and shader caches).
 fn dir_has_profile_data(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
     entries.flatten().any(|entry| {
-        entry
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n != CLAUDE_DESKTOP_OWNER_FILE)
+        entry.file_name().to_str().is_some_and(|n| {
+            let nl = n.to_ascii_lowercase();
+            n != CLAUDE_DESKTOP_OWNER_FILE
+                && !is_non_auth_tolerated_dir(&nl)
+                && !is_disposable_chromium_cache(&nl)
+        })
     })
+}
+
+fn remove_entry_best_effort(path: &Path) {
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            let _ = std::fs::remove_dir_all(path);
+        } else {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn copy_dir_recursive_no_symlink(src: &Path, dst: &Path) -> Result<(), String> {
@@ -1487,6 +1517,10 @@ fn copy_dir_recursive_no_symlink(src: &Path, dst: &Path) -> Result<(), String> {
             continue;
         }
         if meta.is_dir() {
+            let name_l = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if is_disposable_chromium_cache(&name_l) {
+                continue;
+            }
             copy_dir_recursive_no_symlink(&src_path, &dst_path)?;
         } else if meta.is_file() {
             std::fs::copy(&src_path, &dst_path).map_err(|e| {
@@ -1501,57 +1535,153 @@ fn copy_dir_recursive_no_symlink(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Moves directory `src` to `dst` (which must not exist yet), trying atomic same-volume `rename`
-/// first and falling back cleanly to recursive copy + remove across volumes (e.g. `C:` <-> `D:`).
-fn move_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建资料父目录 `{}` 失败：{e}", parent.display()))?;
-    }
+fn try_rename_with_brief_retry(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
     match std::fs::rename(src, dst) {
         Ok(()) => Ok(()),
-        Err(rename_err) => {
-            // Retry briefly in case Windows Defender / Electron just released a file handle.
-            for _ in 0..8 {
-                std::thread::sleep(std::time::Duration::from_millis(120));
+        Err(first_err) => {
+            for _ in 0..4 {
+                std::thread::sleep(std::time::Duration::from_millis(80));
                 if std::fs::rename(src, dst).is_ok() {
                     return Ok(());
                 }
             }
-            // Cross-volume move fallback: copy to staging sibling, atomically rename into `dst`,
-            // then remove `src`.
-            let stage = dst.with_extension(format!("stage_{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&stage);
-            if let Err(copy_err) = copy_dir_recursive_no_symlink(src, &stage) {
-                let _ = std::fs::remove_dir_all(&stage);
-                return Err(format!(
-                    "迁移 Claude 资料目录失败（rename: {rename_err}; copy: {copy_err}），请确认 Claude 桌面端已完全退出"
-                ));
-            }
-            if let Err(stage_err) = std::fs::rename(&stage, dst) {
-                let _ = std::fs::remove_dir_all(&stage);
-                return Err(format!("提交 Claude 资料目录失败：{stage_err}"));
-            }
-            if let Err(rm_err) = std::fs::remove_dir_all(src) {
-                // Retry removing source after brief wait (Windows file lock settling).
-                let mut removed = false;
-                for _ in 0..8 {
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                    if std::fs::remove_dir_all(src).is_ok() {
-                        removed = true;
-                        break;
-                    }
-                }
-                if !removed {
-                    return Err(format!(
-                        "新资料已保存，但清理旧路径 `{}` 失败：{rm_err}；请关闭残留 Claude 进程后重试",
-                        src.display()
-                    ));
-                }
-            }
-            Ok(())
+            Err(first_err)
         }
     }
+}
+
+/// Strictly moves a single profile file or subdirectory `src` -> `dst`, guaranteeing `src` is
+/// removed afterwards so zero credential/session files ever remain in the previous location.
+fn move_entry_strict(src: &Path, dst: &Path) -> Result<(), String> {
+    if dst.exists() {
+        remove_entry_best_effort(dst);
+    }
+    if try_rename_with_brief_retry(src, dst).is_ok() {
+        return Ok(());
+    }
+    let meta = std::fs::symlink_metadata(src)
+        .map_err(|e| format!("读取资料条目 `{}` 失败：{e}", src.display()))?;
+    if meta.file_type().is_symlink() {
+        let _ = std::fs::remove_file(src);
+        return Ok(());
+    }
+    if meta.is_dir() {
+        copy_dir_recursive_no_symlink(src, dst)?;
+        if let Err(rm_err) = std::fs::remove_dir_all(src) {
+            let mut removed = false;
+            for _ in 0..6 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if std::fs::remove_dir_all(src).is_ok() {
+                    removed = true;
+                    break;
+                }
+            }
+            if !removed {
+                return Err(format!(
+                    "Claude 资料子目录 `{}` 仍被后台进程占用（{rm_err}），请确认 Claude 已完全退出",
+                    src.display()
+                ));
+            }
+        }
+    } else if meta.is_file() {
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("创建资料父目录 `{}` 失败：{e}", parent.display()))?;
+        }
+        std::fs::copy(src, dst)
+            .map_err(|e| format!("复制资料文件 `{}` 失败：{e}", src.display()))?;
+        if let Err(rm_err) = std::fs::remove_file(src) {
+            let mut removed = false;
+            for _ in 0..6 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if std::fs::remove_file(src).is_ok() {
+                    removed = true;
+                    break;
+                }
+            }
+            if !removed {
+                return Err(format!(
+                    "Claude 资料文件 `{}` 仍被后台进程占用（{rm_err}），请确认 Claude 已完全退出",
+                    src.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Archives `live_dir` into `archive_dst` (which must not exist yet).
+/// Fast path: atomic `rename(live_dir, archive_dst)`.
+/// Fallback (cross-volume, or when a Windows background service like `cowork-svc.exe` holds an
+/// open handle inside `logs\`): strictly moves every credential/session/config entry out of
+/// `live_dir` while tolerating locked diagnostic files inside `logs` / `Crashpad`.
+fn archive_live_profile_dir(live_dir: &Path, archive_dst: &Path) -> Result<(), String> {
+    if let Some(parent) = archive_dst.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("创建封存父目录 `{}` 失败：{e}", parent.display()))?;
+    }
+    if try_rename_with_brief_retry(live_dir, archive_dst).is_ok() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(archive_dst)
+        .map_err(|e| format!("创建封存目录 `{}` 失败：{e}", archive_dst.display()))?;
+    let entries = std::fs::read_dir(live_dir).map_err(|e| {
+        format!(
+            "读取当前 Claude 资料目录 `{}` 失败：{e}",
+            live_dir.display()
+        )
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("遍历当前 Claude 资料失败：{e}"))?;
+        let file_name = entry.file_name();
+        let name_str = file_name.to_string_lossy();
+        let name_l = name_str.to_ascii_lowercase();
+        let src_path = entry.path();
+        if is_disposable_chromium_cache(&name_l) || is_non_auth_tolerated_dir(&name_l) {
+            remove_entry_best_effort(&src_path);
+            continue;
+        }
+        let dst_path = archive_dst.join(&file_name);
+        move_entry_strict(&src_path, &dst_path)?;
+    }
+    let _ = std::fs::remove_dir(live_dir);
+    Ok(())
+}
+
+/// Restores an archived profile `archive_src` back into `live_dir`.
+fn restore_archive_to_live_dir(archive_src: &Path, live_dir: &Path) -> Result<(), String> {
+    if let Some(parent) = live_dir.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("创建 Claude 资料父目录 `{}` 失败：{e}", parent.display()))?;
+    }
+    if !live_dir.exists() && try_rename_with_brief_retry(archive_src, live_dir).is_ok() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(live_dir)
+        .map_err(|e| format!("准备 Claude 资料目录 `{}` 失败：{e}", live_dir.display()))?;
+    // Ensure no stale auth files exist in `live_dir` before moving entries in.
+    if let Ok(existing) = std::fs::read_dir(live_dir) {
+        for entry in existing.flatten() {
+            let nl = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !is_non_auth_tolerated_dir(&nl) {
+                remove_entry_best_effort(&entry.path());
+            }
+        }
+    }
+    let entries = std::fs::read_dir(archive_src)
+        .map_err(|e| format!("读取封存资料目录 `{}` 失败：{e}", archive_src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("遍历封存资料失败：{e}"))?;
+        let dst_path = live_dir.join(entry.file_name());
+        move_entry_strict(&entry.path(), &dst_path)?;
+    }
+    let _ = std::fs::remove_dir_all(archive_src);
+    Ok(())
+}
+
+/// Moves directory `src` to `dst` (which must not exist yet) for same-root backup staging.
+fn move_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
+    archive_live_profile_dir(src, dst)
 }
 
 /// Locates the live Windows Claude Desktop profile directory that official `Claude.exe` actually
@@ -1631,9 +1761,9 @@ pub fn swap_claude_desktop_profile_in(
 
     // Case 1: The live directory already belongs to `target_vault_id`.
     if current_owner.as_deref() == Some(target_vault_id) {
-        if !live_dir.exists() {
+        if !live_dir.exists() || !dir_has_profile_data(live_dir) {
             if target_archive.is_dir() {
-                move_dir_safe(&target_archive, live_dir)?;
+                restore_archive_to_live_dir(&target_archive, live_dir)?;
             } else {
                 std::fs::create_dir_all(live_dir)
                     .map_err(|e| format!("创建 Claude 资料目录失败：{e}"))?;
@@ -1716,11 +1846,19 @@ pub fn swap_claude_desktop_profile_in(
 
     // Restore `target_vault_id`'s archived profile if present, else start a clean isolated profile.
     let restored_existing_profile = if target_archive.is_dir() {
-        move_dir_safe(&target_archive, live_dir)?;
+        restore_archive_to_live_dir(&target_archive, live_dir)?;
         true
     } else {
         std::fs::create_dir_all(live_dir)
             .map_err(|e| format!("初始化新账号 Claude 资料目录失败：{e}"))?;
+        if let Ok(existing) = std::fs::read_dir(live_dir) {
+            for entry in existing.flatten() {
+                let nl = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if !is_non_auth_tolerated_dir(&nl) {
+                    remove_entry_best_effort(&entry.path());
+                }
+            }
+        }
         false
     };
 

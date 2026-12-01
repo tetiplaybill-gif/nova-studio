@@ -1003,6 +1003,32 @@ pub fn render_vaults_page(
                     .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child("切换期间请勿从 Dock 另开 Claude。此功能核验受管启动；未安装系统网络扩展时，外部手动启动仅能由轮询发现后关闭。"))
             });
 
+            let bind_ip_btn = v.pinned_ips.is_empty().then(|| {
+                let ctrl_b = ctrl.clone();
+                let vid_b = v.id.clone();
+                action_button(
+                    gpui::ElementId::Name(format!("vault-bind-ip-{}", v.id).into()),
+                    "点此填写绑定出口 IP",
+                    ButtonKind::Primary,
+                    connected,
+                    p,
+                )
+                .h(px(34.))
+                .px(px(12.))
+                .text_size(px(11.5))
+                .when(connected, |b| {
+                    b.on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| {
+                            let id = vid_b.clone();
+                            ctrl_b.update(cx, |c, cx| {
+                                c.open_edit_vault_drawer(&id, cx);
+                            });
+                        }),
+                    )
+                })
+            });
+
             let launch_btns = launch_targets.into_iter().filter(|(target, _)| {
                 *target != VaultAppTarget::ClaudeDesktop || (!native_mac && v.pinned_ips.is_empty())
             }).map(|(target, label)| {
@@ -1365,7 +1391,14 @@ pub fn render_vaults_page(
                         // 1-click safe launch row (core managed GUI & CLI clients)
                         .when_some(desktop_controls, |col, controls| col.child(controls))
                         .when_some(win_desktop_strip, |col, strip| col.child(strip))
-                        .child(div().flex().flex_wrap().gap(px(6.)).children(switch_buttons))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.))
+                                .when_some(bind_ip_btn, |row, btn| row.child(btn))
+                                .children(switch_buttons),
+                        )
                         .child(div().text_size(px(10.5)).text_color(rgb(p.text_muted)).child(
                             if v.pinned_ips.is_empty() {
                                 "先编辑账号仓并填写绑定 IP，才能切换 Claude 账号。"

@@ -81,22 +81,35 @@ fn verified_probe(
     Ok(result.ip.clone().unwrap())
 }
 
-/// Only the Claude target is changed, from the selected vault's manually entered IPs.
-/// Other applications' allowlists and all security settings are preserved.
+/// The Claude target is updated from the selected vault's manually entered IPs, along with
+/// any other enabled built-in IP target (`local` / `codex`) that was mirroring the exact same
+/// previous global static IP from onboarding. Distinct or empty rules on other targets are preserved.
 fn selected_policy(s: &GuardSnapshot, v: &AccountVault) -> io::Result<cg_protocol::Config> {
-    let ips = exact_ips(&v.pinned_ips)
+    let ips: Vec<String> = exact_ips(&v.pinned_ips)
         .map_err(failure)?
         .into_iter()
         .map(|ip| ip.to_string())
         .collect();
     let mut config = s.config.clone();
-    let target = config
+    let prev_claude_ips = config
         .targets
-        .iter_mut()
+        .iter()
         .find(|t| t.id == "claude" && t.enabled)
+        .map(|t| t.expect_ips.clone())
         .ok_or_else(|| failure("Claude 检测目标未启用"))?;
-    target.expect_ips = ips;
-    target.expect_regions.clear();
+    for t in &mut config.targets {
+        if t.id == "claude" && t.enabled {
+            t.expect_ips = ips.clone();
+            t.expect_regions.clear();
+        } else if t.enabled
+            && matches!(t.id.as_str(), "local" | "codex")
+            && !prev_claude_ips.is_empty()
+            && t.expect_ips == prev_claude_ips
+        {
+            t.expect_ips = ips.clone();
+            t.expect_regions.clear();
+        }
+    }
     Ok(config)
 }
 
@@ -378,5 +391,42 @@ mod tests {
             .find(|t| t.id == "claude")
             .unwrap() = claude.clone();
         assert_eq!(original, result);
+
+        // When `local` and `codex` mirror the previous global static IP from onboarding,
+        // switching vaults updates them in lockstep while preserving any distinct custom target IP.
+        let mut s2 = GuardSnapshot::default();
+        for t in &mut s2.config.targets {
+            t.enabled = true;
+            if t.id == "local" || t.id == "claude" {
+                t.expect_ips = vec!["1.1.1.1".into()];
+            } else if t.id == "codex" {
+                t.expect_ips = vec!["9.9.9.9".into()];
+            }
+        }
+        let r2 = selected_policy(&s2, &v).unwrap();
+        assert_eq!(
+            r2.targets
+                .iter()
+                .find(|t| t.id == "local")
+                .unwrap()
+                .expect_ips,
+            vec!["8.8.8.8".to_string()]
+        );
+        assert_eq!(
+            r2.targets
+                .iter()
+                .find(|t| t.id == "claude")
+                .unwrap()
+                .expect_ips,
+            vec!["8.8.8.8".to_string()]
+        );
+        assert_eq!(
+            r2.targets
+                .iter()
+                .find(|t| t.id == "codex")
+                .unwrap()
+                .expect_ips,
+            vec!["9.9.9.9".to_string()]
+        );
     }
 }
