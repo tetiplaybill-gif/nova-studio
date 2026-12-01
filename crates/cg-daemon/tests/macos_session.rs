@@ -77,7 +77,7 @@ fn claude_switch_rejects_invalid_requests_before_touching_clients() {
     let session = Session::start(&data);
     let vault: cg_protocol::AccountVault = serde_json::from_value(serde_json::json!({
         "id":"switch-fixture", "name":"Isolated switch fixture", "enabled":true,
-        "pinned_ips":["192.0.2.30"]
+        "pinned_ips":["1.1.1.30"]
     }))
     .unwrap();
     assert!(matches!(

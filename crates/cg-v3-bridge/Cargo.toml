@@ -1,6 +1,6 @@
 [package]
 name = "cg-v3-bridge"
-version = "5.0.2"
+version = "5.0.3"
 edition = "2021"
 license = "MIT"
 description = "ClaudeGuard v3 to v5 seamless self-update bridge bootstrapper"

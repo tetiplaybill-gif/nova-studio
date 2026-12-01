@@ -56,10 +56,61 @@ pub fn validate_claude_switch(
     if !crate::is_valid_vault_id(&vault.id) || !vault.enabled {
         return Err("账号仓不存在或已停用");
     }
-    if vault.pinned_ips.is_empty() {
-        return Err("请先编辑账号仓，填写该账号绑定的出口 IP");
-    }
+    crate::desktop_accounts::exact_ips(&vault.pinned_ips)?;
     Ok(())
+}
+
+/// Windows Desktop uses the official profile directory, not the legacy user-data-dir folder.
+/// This token-free binding also detects a switch while a quota read is in flight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopUsageBinding {
+    pub profile_dir: PathBuf,
+    pub revision: Vec<u8>,
+}
+
+pub fn windows_desktop_usage_binding(
+    root: &Path,
+    id: &str,
+    candidates: &[PathBuf],
+) -> Result<DesktopUsageBinding, String> {
+    if !crate::is_valid_vault_id(id) {
+        return Err("账号仓标识无效".into());
+    }
+    let raw = std::fs::read(root.join(".claude_desktop_accounts.json"))
+        .map_err(|_| "请先在账号仓登记或切换此 Claude 桌面账号".to_string())?;
+    if raw.len() > 1024 * 1024 {
+        return Err("Claude 账号仓状态不可读取".into());
+    }
+    let state: serde_json::Value = serde_json::from_slice(&raw)
+        .map_err(|_| "Claude 账号仓状态损坏，请先恢复资料".to_string())?;
+    if state.get("pending").is_some_and(|v| !v.is_null()) {
+        return Err("Claude 正在切换或等待资料恢复，暂不读取额度".into());
+    }
+    if state.get("activeVaultId").and_then(|v| v.as_str()) != Some(id) {
+        return Err("请先切入此 Claude 桌面账号并核验绑定 IP，再读取额度".into());
+    }
+    let expected = state
+        .get("liveDir")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from);
+    let matches: Vec<_> = candidates
+        .iter()
+        .filter(|dir| {
+            expected.as_ref().is_none_or(|p| p == *dir)
+                && std::fs::read(dir.join(".nova-desktop-owner.json"))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<String>(&b).ok())
+                    .as_deref()
+                    == Some(id)
+        })
+        .collect();
+    if matches.len() != 1 {
+        return Err("无法唯一确认此账号的 Claude 登录目录，未读取其他账号".into());
+    }
+    Ok(DesktopUsageBinding {
+        profile_dir: matches[0].clone(),
+        revision: raw,
+    })
 }
 
 /// The enabled default Codex account, if one is set.
@@ -130,6 +181,39 @@ mod tests {
     }
 
     #[test]
+    fn desktop_usage_binding_rejects_other_account_and_pending_switch() {
+        let dir = std::env::temp_dir().join(format!(
+            "nova-usage-binding-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let live = dir.join("Claude");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join(".nova-desktop-owner.json"), r#""account-a""#).unwrap();
+        let state = dir.join(".claude_desktop_accounts.json");
+        std::fs::write(
+            &state,
+            serde_json::to_vec(&serde_json::json!({"activeVaultId":"account-a", "liveDir":live}))
+                .unwrap(),
+        )
+        .unwrap();
+        let selected = windows_desktop_usage_binding(&dir, "account-a", &[live.clone()]).unwrap();
+        assert_eq!(selected.profile_dir, live);
+        assert!(windows_desktop_usage_binding(&dir, "account-b", &[live.clone()]).is_err());
+        std::fs::write(
+            &state,
+            br#"{"activeVaultId":"account-a","pending":{"target":"account-b"}}"#,
+        )
+        .unwrap();
+        assert!(windows_desktop_usage_binding(&dir, "account-a", &[live.clone()]).is_err());
+        std::fs::write(&state, "corrupt").unwrap();
+        assert!(windows_desktop_usage_binding(&dir, "account-a", &[live]).is_err());
+    }
+
+    #[test]
     fn layout_matches_existing_launchers() {
         let mac = homes_in(Path::new("/w/acc"), true);
         assert_eq!(mac.codex, Path::new("/w/acc/Codex"));
@@ -147,7 +231,7 @@ mod tests {
         use crate::VaultAppTarget::*;
         let mut v = vault("work", None);
         assert!(validate_claude_switch(&v, ClaudeDesktop, true).is_err());
-        v.pinned_ips = vec!["192.0.2.10".into()];
+        v.pinned_ips = vec!["1.1.1.10".into()];
         assert!(validate_claude_switch(&v, ClaudeDesktop, false).is_err());
         for app in [ChatgptDesktop, AntigravityIde, CodexCli] {
             assert!(validate_claude_switch(&v, app, true).is_err());

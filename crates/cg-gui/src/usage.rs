@@ -1029,10 +1029,33 @@ pub fn fetch_claude_account(
                 }
                 fetch_claude_desktop_with_key(&key, proxy)
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
             {
-                let key = crate::claude_desktop::session_key_in(&[homes.claude_desktop])?;
-                fetch_claude_desktop_with_key(&key, proxy)
+                let root = homes
+                    .claude_desktop
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .ok_or("无法确认账号仓目录")?;
+                let dirs = crate::claude_desktop::profile_dirs();
+                let binding =
+                    || cg_protocol::accounts::windows_desktop_usage_binding(root, id, &dirs);
+                let before = binding()?;
+                let key = crate::claude_desktop::session_key_in_scoped(
+                    std::slice::from_ref(&before.profile_dir),
+                    &format!("vault:{id}:{:?}", before.revision),
+                )?;
+                if binding()? != before {
+                    return Err("账号已切换，本次额度读取已取消".into());
+                }
+                let usage = fetch_claude_desktop_with_key(&key, proxy)?;
+                if binding()? != before {
+                    return Err("账号已切换，本次额度结果已丢弃".into());
+                }
+                Ok(usage)
+            }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            {
+                Err("此平台不支持 Claude 桌面账号额度".into())
             }
         }
         _ => Err("不支持这个 Claude 账号类型".into()),

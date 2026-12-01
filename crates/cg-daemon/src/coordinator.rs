@@ -119,6 +119,7 @@ pub enum VaultLaunchWorkerOutcome {
         global_probe_round: Option<(AccessEvidence, Vec<(String, ProbeResult)>)>,
         discovered_sessions: Vec<(ProcessIdentity, String)>,
         claude_profile_note: Option<String>,
+        launch_verified: bool,
     },
     Failed {
         code: ErrorCode,
@@ -710,6 +711,14 @@ pub enum CoordinatorEvent {
         now_secs: u64,
         in_flight: Option<InFlightGuard>,
         reply: SyncSender<PipeResponse>,
+    },
+    /// Commit the verified target IP policy BEFORE the restored profile can connect.
+    ClaudeLaunchPrepared {
+        vault: Box<AccountVault>,
+        cfg_rev: u64,
+        round: (AccessEvidence, Vec<(String, ProbeResult)>),
+        observed_at: u64,
+        reply: SyncSender<Result<(), String>>,
     },
     VaultLaunchFinished {
         vault: Box<AccountVault>,

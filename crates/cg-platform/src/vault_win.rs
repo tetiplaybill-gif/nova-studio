@@ -1416,6 +1416,24 @@ pub struct ClaudeDesktopProfileState {
     pub registered_vaults: Vec<String>,
     #[serde(default)]
     pub updated_at: u64,
+    #[serde(default)]
+    pub live_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub pending: Option<ClaudeProfileTransaction>,
+    #[serde(default)]
+    pub launch_error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeProfileTransaction {
+    previous: Option<String>,
+    target: String,
+    live_dir: PathBuf,
+    phase: String,
+    entries: Vec<String>,
+    restored: bool,
+    adopted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1427,12 +1445,46 @@ pub struct ClaudeProfileSwapReport {
     pub live_dir: PathBuf,
 }
 
+/// Read-only process attribution may ignore an invalid state; mutation and UI must not.
 pub fn read_claude_desktop_profile_state(vaults_root: &Path) -> ClaudeDesktopProfileState {
+    checked_claude_desktop_profile_state(vaults_root).unwrap_or_default()
+}
+
+pub fn checked_claude_desktop_profile_state(
+    vaults_root: &Path,
+) -> Result<ClaudeDesktopProfileState, String> {
     let path = vaults_root.join(CLAUDE_DESKTOP_STATE_FILE);
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<ClaudeDesktopProfileState>(&raw).ok())
-        .unwrap_or_default()
+    ensure_no_reparse_points_chain(&path)?;
+    let raw = match std::fs::read(&path) {
+        Ok(raw) if raw.len() <= 1024 * 1024 => raw,
+        Ok(_) => return Err("Claude 账号仓状态文件过大，已阻止切换".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        Err(_) => return Err("无法读取 Claude 账号仓状态，已阻止切换".into()),
+    };
+    let state: ClaudeDesktopProfileState = serde_json::from_slice(&raw)
+        .map_err(|_| "Claude 账号仓状态损坏，已保留资料并阻止切换".to_string())?;
+    for id in state
+        .active_vault_id
+        .iter()
+        .chain(state.registered_vaults.iter())
+    {
+        validate_vault_id(id)?;
+    }
+    if let Some(tx) = &state.pending {
+        validate_vault_id(&tx.target)?;
+        if let Some(id) = &tx.previous {
+            validate_vault_id(id)?;
+        }
+        if !matches!(tx.phase.as_str(), "archive" | "restore" | "commit")
+            || tx.entries.iter().any(|n| {
+                let mut parts = Path::new(n).components();
+                !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some()
+            })
+        {
+            return Err("Claude 账号仓恢复记录无效，已阻止切换".into());
+        }
+    }
+    Ok(state)
 }
 
 fn save_claude_desktop_profile_state(
@@ -1446,10 +1498,18 @@ fn save_claude_desktop_profile_state(
     atomic_write_no_reparse(&path, &payload)
 }
 
-fn read_owner_marker(live_dir: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(live_dir.join(CLAUDE_DESKTOP_OWNER_FILE)).ok()?;
-    let id = serde_json::from_str::<String>(&raw).ok()?;
-    is_valid_vault_id(&id).then_some(id)
+fn read_owner_marker(live_dir: &Path) -> Result<Option<String>, String> {
+    let path = live_dir.join(CLAUDE_DESKTOP_OWNER_FILE);
+    ensure_no_reparse_points_chain(&path)?;
+    let raw = match std::fs::read(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("无法读取 Claude 资料归属标记".into()),
+    };
+    let id: String = serde_json::from_slice(&raw)
+        .map_err(|_| "Claude 资料归属标记损坏，未改动账号资料".to_string())?;
+    validate_vault_id(&id)?;
+    Ok(Some(id))
 }
 
 fn write_owner_marker(live_dir: &Path, vault_id: &str) -> Result<(), String> {
@@ -1492,196 +1552,117 @@ fn dir_has_profile_data(dir: &Path) -> bool {
     })
 }
 
-fn remove_entry_best_effort(path: &Path) {
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if meta.is_dir() && !meta.file_type().is_symlink() {
-            let _ = std::fs::remove_dir_all(path);
-        } else {
-            let _ = std::fs::remove_file(path);
-        }
+/// Logs/Crashpad can be held by the official background service. They remain in the live
+/// directory; every other entry is moved without overwriting or copy-and-delete fallbacks.
+fn profile_entries(dir: &Path) -> Result<Vec<String>, String> {
+    ensure_no_reparse_points_chain(dir)?;
+    if !dir.exists() {
+        return Ok(Vec::new());
     }
-}
-
-fn copy_dir_recursive_no_symlink(src: &Path, dst: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dst)
-        .map_err(|e| format!("创建目标资料目录 `{}` 失败：{e}", dst.display()))?;
-    let entries = std::fs::read_dir(src)
-        .map_err(|e| format!("读取原资料目录 `{}` 失败：{e}", src.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("遍历资料条目失败：{e}"))?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        let meta = std::fs::symlink_metadata(&src_path)
-            .map_err(|e| format!("检查资料条目 `{}` 失败：{e}", src_path.display()))?;
-        if meta.file_type().is_symlink() {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("无法读取 Claude 资料目录：{e}"))?
+    {
+        let entry = entry.map_err(|e| format!("无法读取 Claude 资料条目：{e}"))?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Claude 资料文件名不可识别，已停止切换".to_string())?;
+        if is_non_auth_tolerated_dir(&name.to_ascii_lowercase()) {
             continue;
         }
-        if meta.is_dir() {
-            let name_l = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if is_disposable_chromium_cache(&name_l) {
-                continue;
-            }
-            copy_dir_recursive_no_symlink(&src_path, &dst_path)?;
-        } else if meta.is_file() {
-            std::fs::copy(&src_path, &dst_path).map_err(|e| {
-                format!(
-                    "复制资料文件 `{}` -> `{}` 失败：{e}",
-                    src_path.display(),
-                    dst_path.display()
-                )
-            })?;
+        ensure_no_reparse_points_chain(&entry.path())?;
+        names.push(name);
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn resume_profile_moves(src: &Path, dst: &Path, entries: &[String]) -> Result<(), String> {
+    safe_create_dir_all_no_reparse(dst)?;
+    for name in entries {
+        let from = src.join(name);
+        let to = dst.join(name);
+        ensure_no_reparse_points_chain(&from)?;
+        ensure_no_reparse_points_chain(&to)?;
+        match (from.exists(), to.exists()) {
+            (false, true) => continue, // This atomic move completed before a crash.
+            (true, false) => std::fs::rename(&from, &to).map_err(|_| format!(
+                "Claude 资料条目「{name}」仍被占用或不在同一磁盘。已保留恢复记录；完全退出 Claude 后重试同一账号，不会覆盖已有资料。"
+            ))?,
+            _ => return Err(format!("Claude 资料条目「{name}」存在冲突或缺失，已停止恢复，未覆盖任何资料")),
         }
+    }
+    // A reappearing Claude must not create unarchived auth data during the move.
+    if !profile_entries(src)?.is_empty() {
+        return Err("切换时 Claude 资料再次发生变化，已阻止启动；请完全退出 Claude 后重试".into());
     }
     Ok(())
 }
 
-fn try_rename_with_brief_retry(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
-    match std::fs::rename(src, dst) {
-        Ok(()) => Ok(()),
-        Err(first_err) => {
-            for _ in 0..4 {
-                std::thread::sleep(std::time::Duration::from_millis(80));
-                if std::fs::rename(src, dst).is_ok() {
-                    return Ok(());
+fn archive_path(root: &Path, id: &str) -> Result<PathBuf, String> {
+    Ok(resolve_vault_root_under(root, id)?.join(CLAUDE_DESKTOP_ARCHIVE_DIR))
+}
+
+fn resume_profile_transaction(
+    root: &Path,
+    state: &mut ClaudeDesktopProfileState,
+    now: u64,
+) -> Result<ClaudeProfileSwapReport, String> {
+    loop {
+        let tx = state.pending.clone().ok_or("缺少 Claude 切换恢复记录")?;
+        match tx.phase.as_str() {
+            "archive" => {
+                let from = tx.previous.as_deref().ok_or("缺少原账号归属")?;
+                resume_profile_moves(&tx.live_dir, &archive_path(root, from)?, &tx.entries)?;
+                let entries = profile_entries(&archive_path(root, &tx.target)?)?;
+                state.pending.as_mut().unwrap().phase = "restore".into();
+                state.pending.as_mut().unwrap().entries = entries;
+                save_claude_desktop_profile_state(root, state)?;
+            }
+            "restore" => {
+                resume_profile_moves(&archive_path(root, &tx.target)?, &tx.live_dir, &tx.entries)?;
+                state.pending.as_mut().unwrap().phase = "commit".into();
+                state.pending.as_mut().unwrap().entries.clear();
+                save_claude_desktop_profile_state(root, state)?;
+            }
+            "commit" => {
+                write_owner_marker(&tx.live_dir, &tx.target)?;
+                state.active_vault_id = Some(tx.target.clone());
+                state.live_dir = Some(tx.live_dir.clone());
+                for id in tx.previous.iter().chain(std::iter::once(&tx.target)) {
+                    if !state.registered_vaults.contains(id) {
+                        state.registered_vaults.push(id.clone());
+                    }
                 }
+                state.updated_at = now;
+                state.launch_error =
+                    Some("资料已就位，尚未确认 Claude 启动；请重试打开此账号".into());
+                state.pending = None;
+                save_claude_desktop_profile_state(root, state)?;
+                return Ok(ClaudeProfileSwapReport {
+                    previous_vault_id: tx.previous,
+                    active_vault_id: tx.target,
+                    restored_existing_profile: tx.restored,
+                    adopted_existing_login: tx.adopted,
+                    live_dir: tx.live_dir,
+                });
             }
-            Err(first_err)
+            _ => return Err("未知 Claude 资料切换阶段".into()),
         }
     }
 }
 
-/// Strictly moves a single profile file or subdirectory `src` -> `dst`, guaranteeing `src` is
-/// removed afterwards so zero credential/session files ever remain in the previous location.
-fn move_entry_strict(src: &Path, dst: &Path) -> Result<(), String> {
-    if dst.exists() {
-        remove_entry_best_effort(dst);
+pub fn record_claude_desktop_launch(
+    root: &Path,
+    id: &str,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let mut state = checked_claude_desktop_profile_state(root)?;
+    if state.pending.is_some() || state.active_vault_id.as_deref() != Some(id) {
+        return Err("Claude 资料归属已变化，不能确认启动成功".into());
     }
-    if try_rename_with_brief_retry(src, dst).is_ok() {
-        return Ok(());
-    }
-    let meta = std::fs::symlink_metadata(src)
-        .map_err(|e| format!("读取资料条目 `{}` 失败：{e}", src.display()))?;
-    if meta.file_type().is_symlink() {
-        let _ = std::fs::remove_file(src);
-        return Ok(());
-    }
-    if meta.is_dir() {
-        copy_dir_recursive_no_symlink(src, dst)?;
-        if let Err(rm_err) = std::fs::remove_dir_all(src) {
-            let mut removed = false;
-            for _ in 0..6 {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                if std::fs::remove_dir_all(src).is_ok() {
-                    removed = true;
-                    break;
-                }
-            }
-            if !removed {
-                return Err(format!(
-                    "Claude 资料子目录 `{}` 仍被后台进程占用（{rm_err}），请确认 Claude 已完全退出",
-                    src.display()
-                ));
-            }
-        }
-    } else if meta.is_file() {
-        if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("创建资料父目录 `{}` 失败：{e}", parent.display()))?;
-        }
-        std::fs::copy(src, dst)
-            .map_err(|e| format!("复制资料文件 `{}` 失败：{e}", src.display()))?;
-        if let Err(rm_err) = std::fs::remove_file(src) {
-            let mut removed = false;
-            for _ in 0..6 {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                if std::fs::remove_file(src).is_ok() {
-                    removed = true;
-                    break;
-                }
-            }
-            if !removed {
-                return Err(format!(
-                    "Claude 资料文件 `{}` 仍被后台进程占用（{rm_err}），请确认 Claude 已完全退出",
-                    src.display()
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Archives `live_dir` into `archive_dst` (which must not exist yet).
-/// Fast path: atomic `rename(live_dir, archive_dst)`.
-/// Fallback (cross-volume, or when a Windows background service like `cowork-svc.exe` holds an
-/// open handle inside `logs\`): strictly moves every credential/session/config entry out of
-/// `live_dir` while tolerating locked diagnostic files inside `logs` / `Crashpad`.
-fn archive_live_profile_dir(live_dir: &Path, archive_dst: &Path) -> Result<(), String> {
-    if let Some(parent) = archive_dst.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建封存父目录 `{}` 失败：{e}", parent.display()))?;
-    }
-    if try_rename_with_brief_retry(live_dir, archive_dst).is_ok() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(archive_dst)
-        .map_err(|e| format!("创建封存目录 `{}` 失败：{e}", archive_dst.display()))?;
-    let entries = std::fs::read_dir(live_dir).map_err(|e| {
-        format!(
-            "读取当前 Claude 资料目录 `{}` 失败：{e}",
-            live_dir.display()
-        )
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("遍历当前 Claude 资料失败：{e}"))?;
-        let file_name = entry.file_name();
-        let name_str = file_name.to_string_lossy();
-        let name_l = name_str.to_ascii_lowercase();
-        let src_path = entry.path();
-        if is_disposable_chromium_cache(&name_l) || is_non_auth_tolerated_dir(&name_l) {
-            remove_entry_best_effort(&src_path);
-            continue;
-        }
-        let dst_path = archive_dst.join(&file_name);
-        move_entry_strict(&src_path, &dst_path)?;
-    }
-    let _ = std::fs::remove_dir(live_dir);
-    Ok(())
-}
-
-/// Restores an archived profile `archive_src` back into `live_dir`.
-fn restore_archive_to_live_dir(archive_src: &Path, live_dir: &Path) -> Result<(), String> {
-    if let Some(parent) = live_dir.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建 Claude 资料父目录 `{}` 失败：{e}", parent.display()))?;
-    }
-    if !live_dir.exists() && try_rename_with_brief_retry(archive_src, live_dir).is_ok() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(live_dir)
-        .map_err(|e| format!("准备 Claude 资料目录 `{}` 失败：{e}", live_dir.display()))?;
-    // Ensure no stale auth files exist in `live_dir` before moving entries in.
-    if let Ok(existing) = std::fs::read_dir(live_dir) {
-        for entry in existing.flatten() {
-            let nl = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !is_non_auth_tolerated_dir(&nl) {
-                remove_entry_best_effort(&entry.path());
-            }
-        }
-    }
-    let entries = std::fs::read_dir(archive_src)
-        .map_err(|e| format!("读取封存资料目录 `{}` 失败：{e}", archive_src.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("遍历封存资料失败：{e}"))?;
-        let dst_path = live_dir.join(entry.file_name());
-        move_entry_strict(&entry.path(), &dst_path)?;
-    }
-    let _ = std::fs::remove_dir_all(archive_src);
-    Ok(())
-}
-
-/// Moves directory `src` to `dst` (which must not exist yet) for same-root backup staging.
-fn move_dir_safe(src: &Path, dst: &Path) -> Result<(), String> {
-    archive_live_profile_dir(src, dst)
+    state.launch_error = error.map(str::to_owned);
+    save_claude_desktop_profile_state(root, &state)
 }
 
 /// Locates the live Windows Claude Desktop profile directory that official `Claude.exe` actually
@@ -1712,33 +1693,49 @@ pub fn resolve_claude_desktop_live_dir(
 
     if let Some(exe) = exe_path {
         if detect_msix_install_path(exe) {
-            if let Some(existing_msix) = msix_candidates.iter().find(|p| p.is_dir()) {
-                return Some(existing_msix.clone());
+            // The executable's package identity selects its profile; sorting all installed
+            // families can silently restore the wrong account when stable/beta coexist.
+            let raw = exe.to_string_lossy();
+            if let Some(package) = raw
+                .split(['/', '\\'])
+                .find(|s| s.to_ascii_lowercase().starts_with("claude_") && s.contains("__"))
+            {
+                let publisher = package.rsplit("__").next()?;
+                if publisher.is_empty() || !publisher.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    return None;
+                }
+                return Some(
+                    packages_dir
+                        .join(format!("Claude_{publisher}"))
+                        .join("LocalCache")
+                        .join("Roaming")
+                        .join("Claude"),
+                );
             }
-            if let Some(first_msix) = msix_candidates.into_iter().next() {
-                return Some(first_msix);
-            }
-            return Some(classic_dir);
+            return (msix_candidates.len() == 1).then(|| msix_candidates[0].clone());
         }
         return Some(classic_dir);
     }
 
-    if let Some(existing_msix) = msix_candidates.iter().find(|p| p.is_dir()) {
-        return Some(existing_msix.clone());
+    let existing: Vec<_> = msix_candidates.iter().filter(|p| p.is_dir()).collect();
+    if existing.len() > 1 || (!existing.is_empty() && classic_dir.is_dir()) {
+        return None;
+    }
+    if let Some(dir) = existing.first() {
+        return Some((*dir).clone());
     }
     if classic_dir.is_dir() {
         return Some(classic_dir);
     }
-    if let Some(first_msix) = msix_candidates.into_iter().next() {
-        return Some(first_msix);
+    if msix_candidates.len() > 1 {
+        return None;
     }
-    Some(classic_dir)
+    Some(msix_candidates.into_iter().next().unwrap_or(classic_dir))
 }
 
-/// Atomically archives the currently active Windows Claude Desktop profile and swaps in
-/// `target_vault_id`'s isolated profile before launching `Claude.exe`.
-///
-/// Caller MUST ensure all `Claude.exe` processes have exited before calling this function.
+/// Only called after every Claude process has stopped and a fresh bound IP check passed.
+/// The journal is committed BEFORE moving data. A retry resumes the SAME target and never
+/// overwrites auth files; locked files or crashes leave an explicit recoverable blocked state.
 pub fn swap_claude_desktop_profile_in(
     vaults_root: &Path,
     live_dir: &Path,
@@ -1747,136 +1744,74 @@ pub fn swap_claude_desktop_profile_in(
 ) -> Result<ClaudeProfileSwapReport, String> {
     validate_vault_id(target_vault_id)?;
     safe_create_dir_all_no_reparse(vaults_root)?;
-    if let Some(parent) = live_dir.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("无法准备 Claude 资料父目录 `{}`：{e}", parent.display()))?;
+    ensure_no_reparse_points_chain(live_dir)?;
+    let mut state = checked_claude_desktop_profile_state(vaults_root)?;
+    if let Some(tx) = &state.pending {
+        if tx.target != target_vault_id || tx.live_dir != live_dir {
+            return Err("上次 Claude 切换未完成，请先重试原目标账号；未启动其他账号".into());
+        }
+        return resume_profile_transaction(vaults_root, &mut state, now_secs);
     }
-
-    let mut state = read_claude_desktop_profile_state(vaults_root);
-    let marker_owner = read_owner_marker(live_dir);
-    let current_owner = marker_owner.or_else(|| state.active_vault_id.clone());
-
-    let target_vault_root = resolve_vault_root_under(vaults_root, target_vault_id)?;
-    let target_archive = target_vault_root.join(CLAUDE_DESKTOP_ARCHIVE_DIR);
-
-    // Case 1: The live directory already belongs to `target_vault_id`.
-    if current_owner.as_deref() == Some(target_vault_id) {
-        if !live_dir.exists() || !dir_has_profile_data(live_dir) {
-            if target_archive.is_dir() {
-                restore_archive_to_live_dir(&target_archive, live_dir)?;
-            } else {
-                std::fs::create_dir_all(live_dir)
-                    .map_err(|e| format!("创建 Claude 资料目录失败：{e}"))?;
-            }
+    let owner = read_owner_marker(live_dir)?;
+    if owner != state.active_vault_id {
+        return Err("Claude 资料归属与账号仓记录不一致，已阻止覆盖和启动，请先恢复原资料".into());
+    }
+    if state.live_dir.as_deref().is_some_and(|p| p != live_dir) {
+        return Err("Claude 安装位置或资料目录已改变，不能自动切换到另一套登录资料".into());
+    }
+    let archive = archive_path(vaults_root, target_vault_id)?;
+    if owner.as_deref() == Some(target_vault_id) {
+        if !profile_entries(&archive)?.is_empty() {
+            return Err("当前账号同时存在封存与运行资料，已阻止覆盖，请先核对资料".into());
         }
-        write_owner_marker(live_dir, target_vault_id)?;
-        state.active_vault_id = Some(target_vault_id.to_string());
-        if !state.registered_vaults.iter().any(|v| v == target_vault_id) {
-            state.registered_vaults.push(target_vault_id.to_string());
-        }
-        state.updated_at = now_secs;
+        state.live_dir = Some(live_dir.to_path_buf());
+        state.launch_error = Some("资料已就位，正在等待 Claude 启动核验".into());
         save_claude_desktop_profile_state(vaults_root, &state)?;
         return Ok(ClaudeProfileSwapReport {
-            previous_vault_id: Some(target_vault_id.to_string()),
-            active_vault_id: target_vault_id.to_string(),
+            previous_vault_id: owner,
+            active_vault_id: target_vault_id.into(),
             restored_existing_profile: true,
             adopted_existing_login: false,
-            live_dir: live_dir.to_path_buf(),
+            live_dir: live_dir.into(),
         });
     }
-
-    // Case 2: First-time adoption — `live_dir` has an existing unowned login and no vault has
-    // registered a Claude Desktop profile yet. Claim it for `target_vault_id` so the user's
-    // original Account 1 stays intact inside Space 1!
-    if current_owner.is_none()
-        && state.registered_vaults.is_empty()
-        && !target_archive.exists()
-        && dir_has_profile_data(live_dir)
-    {
-        write_owner_marker(live_dir, target_vault_id)?;
-        state.active_vault_id = Some(target_vault_id.to_string());
-        state.registered_vaults.push(target_vault_id.to_string());
-        state.updated_at = now_secs;
-        save_claude_desktop_profile_state(vaults_root, &state)?;
-        return Ok(ClaudeProfileSwapReport {
-            previous_vault_id: None,
-            active_vault_id: target_vault_id.to_string(),
-            restored_existing_profile: true,
-            adopted_existing_login: true,
-            live_dir: live_dir.to_path_buf(),
-        });
+    let entries = profile_entries(live_dir)?;
+    let target_entries = profile_entries(&archive)?;
+    let restored = !target_entries.is_empty();
+    if restored && read_owner_marker(&archive)?.as_deref() != Some(target_vault_id) {
+        return Err("封存 Claude 资料归属无法确认，已阻止启动".into());
     }
-
-    // Case 3: Archive whatever is currently in `live_dir` before switching to `target_vault_id`.
-    if live_dir.exists() {
-        if let Some(ref prev_id) = current_owner {
-            if is_valid_vault_id(prev_id) {
-                let prev_root = resolve_vault_root_under(vaults_root, prev_id)?;
-                let prev_archive = prev_root.join(CLAUDE_DESKTOP_ARCHIVE_DIR);
-                let prev_backup =
-                    prev_root.join(format!("{CLAUDE_DESKTOP_ARCHIVE_DIR}.bak_{now_secs}"));
-                let had_old_archive = prev_archive.exists();
-                if had_old_archive {
-                    move_dir_safe(&prev_archive, &prev_backup)?;
-                }
-                if let Err(err) = move_dir_safe(live_dir, &prev_archive) {
-                    if had_old_archive && !prev_archive.exists() && prev_backup.exists() {
-                        let _ = move_dir_safe(&prev_backup, &prev_archive);
-                    }
-                    return Err(format!(
-                        "封存上一个账号「{prev_id}」的 Claude 资料失败：{err}"
-                    ));
-                }
-                if had_old_archive {
-                    let _ = std::fs::remove_dir_all(&prev_backup);
-                }
-                if !state.registered_vaults.iter().any(|v| v == prev_id) {
-                    state.registered_vaults.push(prev_id.clone());
-                }
-            }
-        } else if dir_has_profile_data(live_dir) {
-            let unowned_backup = vaults_root
-                .join(ARCHIVED_VAULTS_DIR)
-                .join(format!("claude_desktop_unowned_{now_secs}"));
-            move_dir_safe(live_dir, &unowned_backup)?;
-        } else {
-            let _ = std::fs::remove_dir_all(live_dir);
+    let adopted = owner.is_none() && !entries.is_empty();
+    if adopted && (!state.registered_vaults.is_empty() || restored) {
+        return Err("发现未登记的 Claude 登录资料，已保留原文件，不能归入其他账号".into());
+    }
+    if let Some(id) = &owner {
+        if !profile_entries(&archive_path(vaults_root, id)?)?.is_empty() {
+            return Err("原账号封存目录已有资料，已阻止覆盖；可能存在旧版未完成的切换".into());
         }
     }
-
-    // Restore `target_vault_id`'s archived profile if present, else start a clean isolated profile.
-    let restored_existing_profile = if target_archive.is_dir() {
-        restore_archive_to_live_dir(&target_archive, live_dir)?;
-        true
+    let phase = if adopted {
+        "commit"
+    } else if owner.is_some() {
+        "archive"
     } else {
-        std::fs::create_dir_all(live_dir)
-            .map_err(|e| format!("初始化新账号 Claude 资料目录失败：{e}"))?;
-        if let Ok(existing) = std::fs::read_dir(live_dir) {
-            for entry in existing.flatten() {
-                let nl = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if !is_non_auth_tolerated_dir(&nl) {
-                    remove_entry_best_effort(&entry.path());
-                }
-            }
-        }
-        false
+        "restore"
     };
-
-    write_owner_marker(live_dir, target_vault_id)?;
-    state.active_vault_id = Some(target_vault_id.to_string());
-    if !state.registered_vaults.iter().any(|v| v == target_vault_id) {
-        state.registered_vaults.push(target_vault_id.to_string());
-    }
-    state.updated_at = now_secs;
+    state.pending = Some(ClaudeProfileTransaction {
+        previous: owner,
+        target: target_vault_id.into(),
+        live_dir: live_dir.into(),
+        phase: phase.into(),
+        entries: if phase == "archive" {
+            entries
+        } else {
+            target_entries
+        },
+        restored: restored || adopted,
+        adopted,
+    });
     save_claude_desktop_profile_state(vaults_root, &state)?;
-
-    Ok(ClaudeProfileSwapReport {
-        previous_vault_id: current_owner,
-        active_vault_id: target_vault_id.to_string(),
-        restored_existing_profile,
-        adopted_existing_login: false,
-        live_dir: live_dir.to_path_buf(),
-    })
+    resume_profile_transaction(vaults_root, &mut state, now_secs)
 }
 
 /// Builds a unified `DesktopAccountsStatus` projection on Windows so the GUI can clearly display
@@ -1885,7 +1820,17 @@ pub fn build_desktop_accounts_status(
     vaults_root: &Path,
     vaults: &[AccountVault],
 ) -> cg_protocol::desktop_accounts::DesktopAccountsStatus {
-    let state = read_claude_desktop_profile_state(vaults_root);
+    let state = match checked_claude_desktop_profile_state(vaults_root) {
+        Ok(state) => state,
+        Err(message) => {
+            return cg_protocol::desktop_accounts::DesktopAccountsStatus {
+                blocked: true,
+                phase: "recovery_required".into(),
+                message,
+                ..Default::default()
+            };
+        }
+    };
     let accounts = vaults
         .iter()
         .map(|v| {
@@ -1911,14 +1856,27 @@ pub fn build_desktop_accounts_status(
                 .unwrap_or(active_id);
             format!("当前 Claude 桌面资料归属「{name}」")
         }
-        None => "尚未切入 Claude 桌面账号，点击任一空间「切换 Claude 账号」即可自动隔离".into(),
+        None => {
+            "首次请把本机当前 Claude 登录登记到对应账号仓，再切换另一个账号仓完成首次登录".into()
+        }
     };
     cg_protocol::desktop_accounts::DesktopAccountsStatus {
         active_vault_id: state.active_vault_id,
-        pending_vault_id: None,
-        blocked: false,
-        phase: "ready".into(),
-        message,
+        pending_vault_id: state.pending.as_ref().map(|tx| tx.target.clone()),
+        blocked: state.pending.is_some(),
+        phase: if state.pending.is_some() {
+            "recovery_required"
+        } else if state.launch_error.is_some() {
+            "launch_unconfirmed"
+        } else {
+            "ready"
+        }
+        .into(),
+        message: if state.pending.is_some() {
+            "Claude 资料切换尚未完成；完全退出 Claude 后，重试同一目标账号以继续恢复".into()
+        } else {
+            state.launch_error.unwrap_or(message)
+        },
         accounts,
     }
 }
@@ -2320,12 +2278,9 @@ mod tests {
             resolve_claude_desktop_live_dir(&home, None),
             Some(classic.clone())
         );
-        // Once MSIX profile dir exists, exe=None prefers MSIX.
+        // With both profiles present an unknown executable must not guess the login directory.
         std::fs::create_dir_all(&msix_live).unwrap();
-        assert_eq!(
-            resolve_claude_desktop_live_dir(&home, None),
-            Some(msix_live)
-        );
+        assert_eq!(resolve_claude_desktop_live_dir(&home, None), None);
         // Explicit Squirrel exe still picks classic.
         assert_eq!(
             resolve_claude_desktop_live_dir(&home, Some(&squirrel_exe)),
@@ -2333,6 +2288,150 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn desktop_profile_crash_resume_preserves_both_logins_at_each_move() {
+        for phase in ["archive", "restore", "commit"] {
+            let base = temp_test_dir(&format!("desktop-resume-{phase}"));
+            let root = base.join("Vaults");
+            let live = base.join("Claude");
+            std::fs::create_dir_all(&live).unwrap();
+            std::fs::write(live.join("Cookies"), "account-A").unwrap();
+            std::fs::write(live.join("config.json"), "settings-A").unwrap();
+            swap_claude_desktop_profile_in(&root, &live, "account-a", 1).unwrap();
+            swap_claude_desktop_profile_in(&root, &live, "account-b", 2).unwrap();
+            std::fs::write(live.join("Cookies"), "account-B").unwrap();
+            std::fs::write(live.join("config.json"), "settings-B").unwrap();
+            let a = archive_path(&root, "account-a").unwrap();
+            let b = archive_path(&root, "account-b").unwrap();
+            let mut state = checked_claude_desktop_profile_state(&root).unwrap();
+            let entries = profile_entries(&live).unwrap();
+            state.pending = Some(ClaudeProfileTransaction {
+                previous: Some("account-b".into()),
+                target: "account-a".into(),
+                live_dir: live.clone(),
+                phase: "archive".into(),
+                entries: entries.clone(),
+                restored: true,
+                adopted: false,
+            });
+            save_claude_desktop_profile_state(&root, &state).unwrap();
+            if phase == "archive" {
+                safe_create_dir_all_no_reparse(&b).unwrap();
+                std::fs::rename(live.join(&entries[0]), b.join(&entries[0])).unwrap();
+            } else {
+                resume_profile_moves(&live, &b, &entries).unwrap();
+                let entries = profile_entries(&a).unwrap();
+                state.pending.as_mut().unwrap().phase = "restore".into();
+                state.pending.as_mut().unwrap().entries = entries.clone();
+                save_claude_desktop_profile_state(&root, &state).unwrap();
+                if phase == "restore" {
+                    std::fs::rename(a.join(&entries[0]), live.join(&entries[0])).unwrap();
+                } else {
+                    resume_profile_moves(&a, &live, &entries).unwrap();
+                    state.pending.as_mut().unwrap().phase = "commit".into();
+                    state.pending.as_mut().unwrap().entries.clear();
+                    save_claude_desktop_profile_state(&root, &state).unwrap();
+                    write_owner_marker(&live, "account-a").unwrap();
+                }
+            }
+            assert!(build_desktop_accounts_status(&root, &[]).blocked);
+            assert!(swap_claude_desktop_profile_in(&root, &live, "account-c", 3).is_err());
+            swap_claude_desktop_profile_in(&root, &live, "account-a", 4).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(live.join("Cookies")).unwrap(),
+                "account-A"
+            );
+            assert_eq!(
+                std::fs::read_to_string(live.join("config.json")).unwrap(),
+                "settings-A"
+            );
+            assert_eq!(
+                std::fs::read_to_string(b.join("Cookies")).unwrap(),
+                "account-B"
+            );
+            assert_eq!(
+                std::fs::read_to_string(b.join("config.json")).unwrap(),
+                "settings-B"
+            );
+            assert!(!build_desktop_accounts_status(&root, &[]).blocked);
+            assert_eq!(
+                build_desktop_accounts_status(&root, &[]).phase,
+                "launch_unconfirmed"
+            );
+        }
+    }
+
+    #[test]
+    fn desktop_profile_conflict_and_corruption_never_overwrite_login() {
+        let base = temp_test_dir("desktop-corrupt");
+        let root = base.join("Vaults");
+        let live = base.join("Claude");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join("Cookies"), "original").unwrap();
+        swap_claude_desktop_profile_in(&root, &live, "account-a", 1).unwrap();
+        write_owner_marker(&live, "account-b").unwrap();
+        assert!(swap_claude_desktop_profile_in(&root, &live, "account-b", 2).is_err());
+        std::fs::write(root.join(CLAUDE_DESKTOP_STATE_FILE), "invalid-json").unwrap();
+        assert!(build_desktop_accounts_status(&root, &[]).blocked);
+        assert!(swap_claude_desktop_profile_in(&root, &live, "account-c", 3).is_err());
+        assert_eq!(
+            std::fs::read_to_string(live.join("Cookies")).unwrap(),
+            "original"
+        );
+    }
+
+    #[test]
+    fn desktop_profile_partial_move_is_resumable_without_deleting_destination() {
+        let base = temp_test_dir("desktop-file-lock");
+        let src = base.join("src");
+        let dst = base.join("dst");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("Cookies"), "cookie-A").unwrap();
+        std::fs::write(src.join("config.json"), "config-A").unwrap();
+        std::fs::write(dst.join("config.json"), "preserve-conflict").unwrap();
+        let names = profile_entries(&src).unwrap();
+        assert!(resume_profile_moves(&src, &dst, &names).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dst.join("Cookies")).unwrap(),
+            "cookie-A"
+        );
+        assert_eq!(
+            std::fs::read_to_string(src.join("config.json")).unwrap(),
+            "config-A"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("config.json")).unwrap(),
+            "preserve-conflict"
+        );
+        // Preserve the conflicting synthetic file outside the transaction, then resume.
+        std::fs::rename(dst.join("config.json"), base.join("preserved-conflict")).unwrap();
+        resume_profile_moves(&src, &dst, &names).unwrap();
+        assert!(profile_entries(&src).unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dst.join("config.json")).unwrap(),
+            "config-A"
+        );
+    }
+
+    #[test]
+    fn desktop_profile_msix_uses_the_executable_package_family() {
+        let base = temp_test_dir("desktop-msix-families");
+        for family in ["Claude_first", "Claude_second"] {
+            std::fs::create_dir_all(
+                base.join("AppData/Local/Packages")
+                    .join(family)
+                    .join("LocalCache/Roaming/Claude"),
+            )
+            .unwrap();
+        }
+        assert!(resolve_claude_desktop_live_dir(&base, None).is_none());
+        let exe =
+            Path::new(r"C:\Program Files\WindowsApps\Claude_1.0.0.0_x64__second\app\Claude.exe");
+        let actual = resolve_claude_desktop_live_dir(&base, Some(exe)).unwrap();
+        assert!(actual.ends_with("Claude_second/LocalCache/Roaming/Claude"));
     }
 
     #[test]

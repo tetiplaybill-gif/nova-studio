@@ -19,6 +19,7 @@ pub const DENIED: &str = "DESKTOP_DENIED";
 struct CachedSession {
     key: String,
     revision: Vec<CookieRevision>,
+    scope: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -56,11 +57,11 @@ fn cookie_revision(dirs: &[PathBuf]) -> Option<Vec<CookieRevision>> {
     (!revision.is_empty()).then_some(revision)
 }
 
-fn cached(revision: &Option<Vec<CookieRevision>>) -> Option<String> {
+fn cached(revision: &Option<Vec<CookieRevision>>, scope: &str) -> Option<String> {
     let revision = revision.as_ref()?;
     SESSION.lock().ok().and_then(|s| {
         s.as_ref()
-            .filter(|s| &s.revision == revision)
+            .filter(|s| &s.revision == revision && s.scope == scope)
             .map(|s| s.key.clone())
     })
 }
@@ -128,13 +129,17 @@ pub fn session_key() -> Result<String, String> {
 
 /// Only the requested account's directories are eligible. No default-profile fallback.
 pub fn session_key_in(dirs: &[PathBuf]) -> Result<String, String> {
+    session_key_in_scoped(dirs, "default")
+}
+
+pub fn session_key_in_scoped(dirs: &[PathBuf], scope: &str) -> Result<String, String> {
     let revision = cookie_revision(dirs);
-    if let Some(k) = cached(&revision) {
+    if let Some(k) = cached(&revision, scope) {
         return Ok(k);
     }
     let _reading = READING.lock().unwrap_or_else(|p| p.into_inner());
     let revision = cookie_revision(dirs);
-    if let Some(k) = cached(&revision) {
+    if let Some(k) = cached(&revision, scope) {
         return Ok(k);
     }
     if DENIED_LATCH.load(Ordering::SeqCst) {
@@ -148,6 +153,7 @@ pub fn session_key_in(dirs: &[PathBuf]) -> Result<String, String> {
                 *s = revision.map(|revision| CachedSession {
                     key: k.clone(),
                     revision,
+                    scope: scope.to_owned(),
                 });
             }
         }

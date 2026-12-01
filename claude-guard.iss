@@ -157,6 +157,19 @@ begin
   end;
 end;
 
+procedure StopInstalledProcess(const ImageName: String);
+var
+  TargetPath: String;
+  Script: String;
+begin
+  // Never terminate another copy (portable/test build) by basename alone.
+  TargetPath := ExpandConstant('{app}\') + ImageName;
+  StringChangeEx(TargetPath, '''', '''''', True);
+  Script := '$target=''' + TargetPath + '''; Get-Process -Name ''' + ChangeFileExt(ImageName, '') + ''' -ErrorAction SilentlyContinue | ForEach-Object { try { if ([String]::Equals($_.MainModule.FileName,$target,[StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $_.Id -Force -ErrorAction Stop } } catch { exit 1 } }';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
+end;
+
 procedure StopLegacyAndCurrentProcesses();
 var
   WaitIdx: Integer;
@@ -177,9 +190,9 @@ begin
   end;
 
   // Stop legacy v3 single-exe process and any running v4/v5 binaries before file replacement.
-  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppGuiExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
-  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppDaemonExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
-  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppCliExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
+  StopInstalledProcess('{#MyAppGuiExeName}');
+  StopInstalledProcess('{#MyAppDaemonExeName}');
+  StopInstalledProcess('{#MyAppCliExeName}');
   WaitProcessGone('{#MyAppGuiExeName}');
   WaitProcessGone('{#MyAppDaemonExeName}');
 end;
@@ -210,7 +223,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     // Close normal-privilege GUI first so it cannot re-trigger IPC calls while restoring.
-    Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppGuiExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
+    StopInstalledProcess('{#MyAppGuiExeName}');
     WaitProcessGone('{#MyAppGuiExeName}');
 
     // R06: Restore all network/firewall/NIC/environment modifications BEFORE deleting binaries or service.
@@ -243,7 +256,7 @@ begin
       Exec(DaemonPath, '--uninstall-service', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
     Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#MyServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
     Exec(ExpandConstant('{sys}\sc.exe'), 'delete {#MyServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
-    Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#MyAppDaemonExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ExecResultCode);
+    StopInstalledProcess('{#MyAppDaemonExeName}');
     WaitProcessGone('{#MyAppDaemonExeName}');
 
     // Run a final post-service-stop offline --restore sweep so no persistent boot/WFP/firewall rules survive.

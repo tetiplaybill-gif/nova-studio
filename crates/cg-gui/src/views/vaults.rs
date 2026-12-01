@@ -50,6 +50,43 @@ fn vault_state_label(rt: &VaultRuntimeStatus) -> String {
     }
 }
 
+fn desktop_vault_badge(
+    desktop: &cg_protocol::desktop_accounts::DesktopAccountsStatus,
+    rt: &VaultRuntimeStatus,
+    id: &str,
+    switching: bool,
+    registered: bool,
+) -> (BadgeTone, String) {
+    if switching {
+        return (BadgeTone::Warn, "正在核验并切换 Claude…".into());
+    }
+    if desktop.blocked {
+        return (BadgeTone::Fail, "资料待恢复 · 暂停启动".into());
+    }
+    if rt.state == VaultRuntimeState::EgressMismatch || rt.state == VaultRuntimeState::CoolingDown {
+        return (vault_state_tone(rt.state), vault_state_label(rt));
+    }
+    if desktop.active_vault_id.as_deref() == Some(id) {
+        if desktop.phase == "launch_unconfirmed" {
+            return (BadgeTone::Warn, "资料已就位 · 启动未确认".into());
+        }
+        if rt.state == VaultRuntimeState::ActiveRunning || !rt.running_pids.is_empty() {
+            return (
+                BadgeTone::Pass,
+                format!("当前账号 · 运行中 ({})", rt.running_pids.len().max(1)),
+            );
+        }
+        return (BadgeTone::Muted, "当前账号 · 已关闭".into());
+    }
+    if registered && rt.state == VaultRuntimeState::Ready {
+        return (BadgeTone::Muted, "资料已封存 · 可切换".into());
+    }
+    if rt.state == VaultRuntimeState::Ready {
+        return (BadgeTone::Muted, "尚未登记 Claude 登录".into());
+    }
+    (vault_state_tone(rt.state), vault_state_label(rt))
+}
+
 fn format_vault_ips(ips: &[String], privacy_mask: bool) -> String {
     if ips.is_empty() {
         return "按地区匹配".into();
@@ -86,6 +123,7 @@ pub fn render_vaults_page(
     let snap = ctrl_r.snapshot.clone();
     let connected = ctrl_r.connected;
     let busy = ctrl_r.busy_action;
+    let claude_switch_busy = ctrl_r.is_scope_busy(&ActionScope::ClaudeAccountSwitch);
     let privacy_mask = ctrl_r.privacy_mask;
     let show_drawer = ctrl_r.show_vault_drawer;
     let draft = ctrl_r.drafts.vault_draft.clone();
@@ -804,20 +842,9 @@ pub fn render_vaults_page(
                 .any(|a| a.vault_id == v.id && a.registered);
             let is_running =
                 rt.state == VaultRuntimeState::ActiveRunning || !rt.running_pids.is_empty();
-            let (tone, pill_txt) = if is_desktop_active && is_running {
-                (
-                    BadgeTone::Pass,
-                    format!("当前账号 · 运行中 ({})", rt.running_pids.len().max(1)),
-                )
-            } else if is_desktop_active {
-                (BadgeTone::Pass, "当前已切入 · 未启动".into())
-            } else if is_running {
-                (BadgeTone::Pass, vault_state_label(&rt))
-            } else if is_desktop_registered && rt.state == VaultRuntimeState::Ready {
-                (BadgeTone::Muted, "资料已封存 · 可切换".into())
-            } else {
-                (vault_state_tone(rt.state), vault_state_label(&rt))
-            };
+            let (tone, pill_txt) = desktop_vault_badge(
+                &desktop, &rt, &v.id, claude_switch_busy, is_desktop_registered,
+            );
             let dot_col = vault_accent_dot_color(&v.accent_hex, p);
             let del_key = format!("vault-del-{}", v.id);
             let del_armed = ctrl.read(cx).is_confirm_armed(&del_key);
@@ -875,12 +902,16 @@ pub fn render_vaults_page(
             let switch_buttons = [
                 (
                     VaultAppTarget::ClaudeDesktop,
-                    if is_desktop_active {
+                    if desktop.pending_vault_id.as_deref() == Some(v.id.as_str()) {
+                        "继续恢复此 Claude 账号"
+                    } else if is_desktop_active {
                         "重新打开此 Claude 账号"
                     } else if is_desktop_registered {
                         "切换到此 Claude 账号"
+                    } else if desktop.active_vault_id.is_none() {
+                        "登记本机当前 Claude 到此仓"
                     } else {
-                        "切入并登录此 Claude 账号"
+                        "首次切入并登录此 Claude 账号"
                     },
                     "Claude 桌面窗口",
                 ),
@@ -892,7 +923,7 @@ pub fn render_vaults_page(
                 let key = format!("claude-switch-{}-{target:?}", v.id);
                 let armed = ctrl.read(cx).is_confirm_armed(&key);
                 let available = if target == VaultAppTarget::ClaudeDesktop {
-                    can_switch_claude
+                    can_switch_claude && (!desktop.blocked || desktop.pending_vault_id.as_deref() == Some(v.id.as_str()))
                 } else {
                     can_launch_vault && !v.pinned_ips.is_empty()
                 };
@@ -914,7 +945,7 @@ pub fn render_vaults_page(
                             if c.arm_or_consume_confirm(&key, cx) {
                                 c.send_request_msg(PipeRequest::SwitchClaudeAccount {
                                     vault_id: id.clone(), app: target, confirmed: true,
-                                }, Some(format!("已核验出口并切入「{name}」；若为新空间请在 Claude 窗口中完成登录")), cx);
+                                }, None, cx);
                             } else {
                                 c.set_toast(format!("先保存任务：再次点击会退出所有已打开的{closing}，自动封存上一账号资料并核验绑定 IP 后打开「{name}」。其他类型客户端不会被关闭。"), false, cx);
                             }
@@ -923,10 +954,14 @@ pub fn render_vaults_page(
             });
 
             let win_desktop_strip = (!native_mac).then(|| {
-                let (title, hint, title_col) = if is_desktop_active && is_running {
+                let (title, hint, title_col) = if desktop.blocked {
+                    ("Claude 桌面 · 资料恢复未完成", desktop.message.as_str(), p.badge_fail.text)
+                } else if is_desktop_active && desktop.phase == "launch_unconfirmed" {
+                    ("Claude 桌面 · 启动待核验", desktop.message.as_str(), p.accent_soft_text)
+                } else if is_desktop_active && is_running {
                     (
-                        "Claude 桌面 · 当前账号运行中（资料已隔离）",
-                        "当前打开的 Claude 桌面窗口归属此空间；切往其他空间时会自动封存本空间登录态。",
+                        "Claude 桌面 · 进程运行中（请核对登录账号）",
+                        "运行中只代表客户端进程已确认；首次请在 Claude 中核对账号，登录过期时仍需本人验证。",
                         p.badge_pass.text,
                     )
                 } else if is_desktop_active {
@@ -944,7 +979,7 @@ pub fn render_vaults_page(
                 } else {
                     (
                         "Claude 桌面 · 尚未切入",
-                        "首次切入时若尚未有其他空间接管，将保留本机原登录；否则自动创建干净资料供新号登录。",
+                        "先把本机当前登录登记到账号 A；关闭 Claude 并切换 VPN 到账号 B 的绑定 IP，再切入 B 首次登录。不要在 A 中退出登录。",
                         p.text_secondary,
                     )
                 };
@@ -963,7 +998,7 @@ pub fn render_vaults_page(
                         div()
                             .text_size(px(10.5))
                             .text_color(rgb(p.text_muted))
-                            .child(hint),
+                            .child(hint.to_owned()),
                     )
             });
 
@@ -1030,7 +1065,7 @@ pub fn render_vaults_page(
             });
 
             let launch_btns = launch_targets.into_iter().filter(|(target, _)| {
-                *target != VaultAppTarget::ClaudeDesktop || (!native_mac && v.pinned_ips.is_empty())
+                *target != VaultAppTarget::ClaudeDesktop
             }).map(|(target, label)| {
                 let ctrl_l = ctrl.clone();
                 let vid = v.id.clone();
@@ -1660,4 +1695,42 @@ pub fn render_vaults_page(
         .children(grid_rows)
         .when_some(empty_placeholder, |col, e| col.child(e))
         .child(choreo.tile(2, 0).apply(guide))
+}
+
+#[cfg(test)]
+mod desktop_status_tests {
+    use super::*;
+    #[test]
+    fn blocked_or_unconfirmed_profile_never_looks_ready_or_verified() {
+        let mut desktop = cg_protocol::desktop_accounts::DesktopAccountsStatus::default();
+        desktop.active_vault_id = Some("account-a".into());
+        let rt = VaultRuntimeStatus {
+            state: VaultRuntimeState::Ready,
+            ..Default::default()
+        };
+        desktop.blocked = true;
+        assert!(
+            desktop_vault_badge(&desktop, &rt, "account-a", false, true)
+                .1
+                .contains("待恢复")
+        );
+        desktop.blocked = false;
+        desktop.phase = "launch_unconfirmed".into();
+        assert!(
+            desktop_vault_badge(&desktop, &rt, "account-a", false, true)
+                .1
+                .contains("未确认")
+        );
+        assert!(
+            desktop_vault_badge(&desktop, &rt, "account-a", true, true)
+                .1
+                .contains("正在")
+        );
+        desktop.active_vault_id = None;
+        assert!(
+            desktop_vault_badge(&desktop, &rt, "account-b", false, false)
+                .1
+                .contains("尚未登记")
+        );
+    }
 }

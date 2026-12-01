@@ -4682,6 +4682,16 @@ impl RealEngineActor {
                     });
                     return;
                 }
+                if app == VaultAppTarget::ClaudeDesktop && !switching_claude {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::ValidationFailed,
+                        message:
+                            "请使用账号仓的「切换 / 重新打开 Claude 账号」，核验绑定 IP 后启动"
+                                .into(),
+                        receipt: None,
+                    });
+                    return;
+                }
                 if switching_claude {
                     if let Err(message) =
                         cg_protocol::accounts::validate_claude_switch(&vault, app, switch_confirmed)
@@ -4898,6 +4908,7 @@ impl RealEngineActor {
                                 dedicated_port,
                                 needs_live_global_probe,
                                 switching_claude,
+                                &event_tx,
                             ),
                         };
                         if let Some(tx) = worker_reply.lock().ok().and_then(|mut g| g.take()) {
@@ -5828,8 +5839,7 @@ fn prepare_claude_switch_windows(
         }
         let preferred_probe = results
             .iter()
-            .find(|(id, p)| id == "claude" && p.ip.is_some())
-            .or_else(|| results.iter().find(|(_, p)| p.ip.is_some()))
+            .find(|(id, p)| id == "claude" && p.reachable && p.ip.is_some())
             .map(|(_, p)| p);
         let Some(first) = preferred_probe else {
             return Err("本次出口探测未返回有效 IP，未关闭 Claude".into());
@@ -5842,7 +5852,7 @@ fn prepare_claude_switch_windows(
         )
         .is_err()
     };
-    if needs_alignment
+    let unavailable_target = needs_alignment
         && !(vault.auto_align_mihomo_on_vault_launch
             && vault
                 .preferred_mihomo_group
@@ -5851,10 +5861,7 @@ fn prepare_claude_switch_windows(
             && vault
                 .preferred_mihomo_node
                 .as_deref()
-                .is_some_and(|s| !s.trim().is_empty()))
-    {
-        return Err("目标账号绑定 IP 尚未通过，请先连接对应出口；当前 Claude 保持运行".into());
-    }
+                .is_some_and(|s| !s.trim().is_empty()));
     let self_pid = std::process::id();
     let collect_matching_app = |proc_snap: &CachedProcessSnapshot| -> Vec<ProcessIdentity> {
         let mut matched: Vec<ProcessIdentity> = if app.is_cli() {
@@ -5920,7 +5927,7 @@ fn prepare_claude_switch_windows(
             targets.push(id);
         }
     }
-    if needs_alignment {
+    if needs_alignment && !unavailable_target {
         for p in &procs.procs {
             if p.pid == 0
                 || p.pid == self_pid
@@ -5960,6 +5967,9 @@ fn prepare_claude_switch_windows(
                         let _ = vault_win::release_msix_exclusive_lock(root, "claude", &v.id);
                     }
                 }
+                if unavailable_target {
+                    return Err("旧 Claude 已停止。当前出口与目标账号绑定 IP 不一致；请在 VPN 中切到该 IP 后重试，未改动登录资料或启动新账号".into());
+                }
                 return Ok(());
             }
             if attempt < 40 {
@@ -5992,6 +6002,7 @@ fn execute_vault_launch_off_thread(
     dedicated_port: Option<u16>,
     needs_live_global_probe: bool,
     switching_claude: bool,
+    event_tx: &SyncSender<CoordinatorEvent>,
 ) -> VaultLaunchWorkerOutcome {
     let now = now_unix_secs();
 
@@ -6063,9 +6074,13 @@ fn execute_vault_launch_off_thread(
             .iter()
             .find(|(id, p)| id == "claude" && (p.ip.is_some() || p.country.is_some()))
             .or_else(|| {
-                probes
-                    .iter()
-                    .find(|(_, p)| p.ip.is_some() || p.country.is_some())
+                (!switching_claude)
+                    .then(|| {
+                        probes
+                            .iter()
+                            .find(|(_, p)| p.ip.is_some() || p.country.is_some())
+                    })
+                    .flatten()
             })
             .map(|(_, p)| p);
         obs_ip = first_geo.and_then(|p| p.ip.clone());
@@ -6403,6 +6418,14 @@ fn execute_vault_launch_off_thread(
 
     let mut claude_profile_note: Option<String> = None;
     if app == VaultAppTarget::ClaudeDesktop {
+        if let Err(reason) =
+            cg_protocol::desktop_accounts::require_exact_ip(&vault.pinned_ips, obs_ip.as_deref())
+        {
+            return VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IllegalState,
+                message: reason.into(),
+            };
+        }
         if let Some(live_dir) =
             user_home.and_then(|h| vault_win::resolve_claude_desktop_live_dir(h, Some(&exe_path)))
         {
@@ -6471,9 +6494,82 @@ fn execute_vault_launch_off_thread(
                 // so re-opening reuses the exact official profile directory.
                 spec.args.retain(|a| !a.starts_with("--user-data-dir="));
             }
+        } else {
+            return VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IllegalState,
+                message: "无法唯一确认官方 Claude 的登录资料目录，未启动客户端".into(),
+            };
         }
     }
 
+    // File operations can take seconds. Re-probe after them and commit the policy before launch,
+    // otherwise the old account's whitelist can immediately kill the new process.
+    if switching_claude {
+        let checked_at = now_unix_secs();
+        let fresh_round = probe_runner.inspect_and_probe(
+            driver,
+            &snap.config,
+            snap.cfg_rev,
+            &snap.config.targets,
+            snap.config.enforce_access_path,
+            false,
+            checked_at,
+        );
+        let fresh_ip = if let Some(port) = dedicated_port {
+            let observation = probe_dedicated_proxy_port(&snap.config.proxy_host, port, checked_at);
+            let ip = observation.ip.clone();
+            port_obs_out = Some(observation);
+            ip
+        } else {
+            fresh_round
+                .1
+                .iter()
+                .find(|(id, p)| id == "claude" && p.reachable)
+                .and_then(|(_, p)| p.ip.clone())
+        };
+        if let Err(message) =
+            cg_protocol::desktop_accounts::require_exact_ip(&vault.pinned_ips, fresh_ip.as_deref())
+        {
+            return VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IllegalState,
+                message: message.into(),
+            };
+        }
+        obs_ip = fresh_ip;
+        let (tx, rx) = mpsc::sync_channel(1);
+        if event_tx
+            .send(CoordinatorEvent::ClaudeLaunchPrepared {
+                vault: Box::new(vault.clone()),
+                cfg_rev: snap.cfg_rev,
+                round: fresh_round,
+                observed_at: checked_at,
+                reply: tx,
+            })
+            .is_err()
+        {
+            return VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IoFailed,
+                message: "守护服务已停止，未启动 Claude".into(),
+            };
+        }
+        match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(Ok(())) => {}
+            result => {
+                return VaultLaunchWorkerOutcome::Failed {
+                    code: ErrorCode::IllegalState,
+                    message: match result {
+                        Ok(Err(e)) => e,
+                        _ => "启动策略确认超时，未启动 Claude".into(),
+                    },
+                }
+            }
+        }
+        // This round was already applied by the coordinator, not replayed after launch.
+        global_probe_round = None;
+    }
+
+    let expected_exe = exe_path.clone();
+    let launch_started_at = now_unix_secs();
     let target = LaunchTarget::executable_with_env(exe_path, spec.args, spec.env, spec.working_dir);
     let before_pids: std::collections::HashSet<u32> = proc_snapshot
         .as_ref()
@@ -6497,13 +6593,34 @@ fn execute_vault_launch_off_thread(
                         &vault.id,
                         app,
                         &before_pids,
+                        &expected_exe,
+                        launch_started_at,
                     );
                     if !discovered_sessions.is_empty() {
                         break;
                     }
                 }
             }
+            let launch_verified = !discovered_sessions.is_empty();
+            if app == VaultAppTarget::ClaudeDesktop {
+                let error = (!launch_verified).then_some("资料已切换，但未确认 Claude 进程启动；请重试打开此账号。无需重新登记或退出登录");
+                if let Err(message) =
+                    vault_win::record_claude_desktop_launch(vaults_root, &vault.id, error)
+                {
+                    return VaultLaunchWorkerOutcome::Failed {
+                        code: ErrorCode::IoFailed,
+                        message,
+                    };
+                }
+                if has_process_guard && !launch_verified {
+                    return VaultLaunchWorkerOutcome::Failed {
+                        code: ErrorCode::IoFailed,
+                        message: error.unwrap().into(),
+                    };
+                }
+            }
             VaultLaunchWorkerOutcome::Launched {
+                launch_verified,
                 obs_ip,
                 obs_country,
                 obs_city,
@@ -6515,10 +6632,19 @@ fn execute_vault_launch_off_thread(
                 claude_profile_note,
             }
         }
-        Err(err) => VaultLaunchWorkerOutcome::Failed {
-            code: ErrorCode::IoFailed,
-            message: format!("启动分身保险箱进程失败：{err}"),
-        },
+        Err(err) => {
+            let message = format!(
+                "资料已就位，但 Claude / 客户端启动失败：{err}。请重试打开；不会覆盖封存资料"
+            );
+            if app == VaultAppTarget::ClaudeDesktop {
+                let _ =
+                    vault_win::record_claude_desktop_launch(vaults_root, &vault.id, Some(&message));
+            }
+            VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IoFailed,
+                message,
+            }
+        }
     }
 }
 
@@ -6954,8 +7080,16 @@ fn discover_launched_vault_identities(
     vault_id: &str,
     app: VaultAppTarget,
     before_pids: &std::collections::HashSet<u32>,
+    expected_exe: &std::path::Path,
+    launch_started_at: u64,
 ) -> Vec<(ProcessIdentity, String)> {
-    let mut found = discover_live_vault_identities(after_procs, vaults_root, vault_id);
+    // Official Desktop ignores user-data-dir: a generic vault path match is not evidence
+    // of the restored login. Require a new main process of the selected installation.
+    let mut found = if app == VaultAppTarget::ClaudeDesktop {
+        Vec::new()
+    } else {
+        discover_live_vault_identities(after_procs, vaults_root, vault_id)
+    };
     let mut seen: std::collections::HashSet<u32> = found.iter().map(|(id, _)| id.pid).collect();
     let self_pid = std::process::id();
     let agent_id = app.agent_id();
@@ -6965,7 +7099,12 @@ fn discover_launched_vault_identities(
         {
             continue;
         }
-        let matched = if app.is_cli() {
+        let matched = if app == VaultAppTarget::ClaudeDesktop {
+            normalize_identity_path_cmp(&p.path_l)
+                == normalize_identity_path_cmp(&expected_exe.to_string_lossy())
+                && p.start_time >= launch_started_at
+                && !p.cmd_l.contains("--type=")
+        } else if app.is_cli() {
             cg_core::agents::cli_agent_matches(agent_id, &p.name_l, &p.path_l, &p.cmd_l)
         } else {
             cg_core::agents::gui_agent_matches_with_all_dirs(
@@ -8354,10 +8493,90 @@ impl CoordinatorActor for RealEngineActor {
                     });
                 }
             },
+            CoordinatorEvent::ClaudeLaunchPrepared {
+                vault,
+                cfg_rev,
+                round,
+                observed_at,
+                reply,
+            } => {
+                let now_secs = now_unix_secs();
+                let valid = self.engine.cfg_rev == cfg_rev
+                    && self.engine.lifecycle == Lifecycle::Armed
+                    && !self.engine.lockdown_manual
+                    && !self.engine.is_paused(now_secs)
+                    && now_secs.saturating_sub(observed_at) <= 10
+                    && self.engine.config.vaults.iter().any(|v| v == &*vault);
+                if !valid {
+                    let _ = reply.send(Err(
+                        "核验期间配置或保护状态已改变，未启动 Claude，请重新核验".into(),
+                    ));
+                    return ActorControl::Continue;
+                }
+                if !vault.pinned_ips.is_empty() && vault.dedicated_proxy_port.is_none() {
+                    let mut next_cfg = self.engine.config.clone();
+                    let prev_claude_ips = next_cfg
+                        .targets
+                        .iter()
+                        .find(|t| t.id == "claude" && t.enabled)
+                        .map(|t| t.expect_ips.clone())
+                        .unwrap_or_default();
+                    let mut changed = false;
+                    for t in &mut next_cfg.targets {
+                        if t.id == "claude" && t.enabled {
+                            if t.expect_ips != vault.pinned_ips || !t.expect_regions.is_empty() {
+                                t.expect_ips = vault.pinned_ips.clone();
+                                t.expect_regions.clear();
+                                changed = true;
+                            }
+                        } else if t.enabled
+                            && matches!(t.id.as_str(), "local" | "codex")
+                            && !prev_claude_ips.is_empty()
+                            && t.expect_ips == prev_claude_ips
+                            && (t.expect_ips != vault.pinned_ips || !t.expect_regions.is_empty())
+                        {
+                            t.expect_ips = vault.pinned_ips.clone();
+                            t.expect_regions.clear();
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        self.step_and_run(EngineEvent::SaveConfig { next: next_cfg }, now_secs);
+                    }
+                }
+                if self.engine.is_tripped() && !self.engine.lockdown_manual {
+                    self.step_and_run(EngineEvent::RecoverSafeFlowA, now_secs);
+                }
+                {
+                    let (access, probes) = round;
+                    self.step_and_run(
+                        EngineEvent::RoundCompleted {
+                            cfg_rev: self.engine.cfg_rev,
+                            runtime_epoch: self.engine.runtime_epoch,
+                            purpose: CheckPurpose::Launch,
+                            access,
+                            probes,
+                        },
+                        now_secs,
+                    );
+                }
+                self.sync_wfp_runtime_posture(now_secs);
+                let gate = GuardEngine::evaluate_launch_gate_for_agent(
+                    &self.engine,
+                    Some("claude"),
+                    now_secs,
+                );
+                let _ = self.publish_snapshot(ctx.snapshot, now_secs);
+                let _ = reply.send(if gate.allowed {
+                    Ok(())
+                } else {
+                    Err(format!("资料已就位，但保护策略仍未放行：{}", gate.reason))
+                });
+            }
             CoordinatorEvent::VaultLaunchFinished {
                 vault,
                 app,
-                switching_claude,
+                switching_claude: _,
                 outcome,
                 now_secs,
                 in_flight: _in_flight,
@@ -8373,49 +8592,10 @@ impl CoordinatorActor for RealEngineActor {
                     global_probe_round,
                     discovered_sessions,
                     claude_profile_note,
+                    launch_verified,
                 } => {
                     if let Some(obs) = port_obs {
                         self.record_port_egress(obs);
-                    }
-                    if switching_claude
-                        && !vault.pinned_ips.is_empty()
-                        && vault.dedicated_proxy_port.is_none()
-                    {
-                        let mut next_cfg = self.engine.config.clone();
-                        let prev_claude_ips = next_cfg
-                            .targets
-                            .iter()
-                            .find(|t| t.id == "claude" && t.enabled)
-                            .map(|t| t.expect_ips.clone())
-                            .unwrap_or_default();
-                        let mut changed = false;
-                        for t in &mut next_cfg.targets {
-                            if t.id == "claude" && t.enabled {
-                                if t.expect_ips != vault.pinned_ips || !t.expect_regions.is_empty()
-                                {
-                                    t.expect_ips = vault.pinned_ips.clone();
-                                    t.expect_regions.clear();
-                                    changed = true;
-                                }
-                            } else if t.enabled
-                                && matches!(t.id.as_str(), "local" | "codex")
-                                && !prev_claude_ips.is_empty()
-                                && t.expect_ips == prev_claude_ips
-                                && (t.expect_ips != vault.pinned_ips
-                                    || !t.expect_regions.is_empty())
-                            {
-                                t.expect_ips = vault.pinned_ips.clone();
-                                t.expect_regions.clear();
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            self.step_and_run(EngineEvent::SaveConfig { next: next_cfg }, now_secs);
-                        }
-                    }
-                    if switching_claude && self.engine.is_tripped() && !self.engine.lockdown_manual
-                    {
-                        self.step_and_run(EngineEvent::RecoverSafeFlowA, now_secs);
                     }
                     if let Some((access, probes)) = global_probe_round {
                         self.step_and_run(
@@ -8428,9 +8608,6 @@ impl CoordinatorActor for RealEngineActor {
                             },
                             now_secs,
                         );
-                    }
-                    if switching_claude {
-                        self.sync_wfp_runtime_posture(now_secs);
                     }
                     if app == VaultAppTarget::ClaudeDesktop {
                         // Exclusive desktop profile: clear stale `claude` sessions from other vaults.
@@ -8456,15 +8633,20 @@ impl CoordinatorActor for RealEngineActor {
                         vault.cooldown_after_ip_change_secs,
                         now_secs,
                     );
+                    let status = if launch_verified || app != VaultAppTarget::ClaudeDesktop {
+                        OperationStatus::Verified
+                    } else {
+                        OperationStatus::Partial
+                    };
                     let mut receipt = OperationReceipt::new(
                         format!("vault-launch-{}-{now_secs}", vault.id),
-                        OperationStatus::Verified,
+                        status,
                     );
                     receipt.verified_scope = format!("{}:{}", vault.id, app.agent_id());
                     let detail = claude_profile_note.unwrap_or_else(|| {
                         format!("已在主权保险箱「{}」启动 {}", vault.name, app.agent_id())
                     });
-                    receipt.push_item("vault_launch", OperationStatus::Verified, detail.clone());
+                    receipt.push_item("vault_launch", status, detail.clone());
                     self.engine
                         .push_log(now_secs, LogLevel::Audit, "vault", &detail);
                     self.engine.last_receipt = Some(receipt.clone());
@@ -8475,10 +8657,19 @@ impl CoordinatorActor for RealEngineActor {
                     });
                 }
                 VaultLaunchWorkerOutcome::Failed { code, message } => {
+                    let mut receipt = OperationReceipt::new(
+                        format!("vault-launch-{}-{now_secs}", vault.id),
+                        OperationStatus::Failed,
+                    );
+                    receipt.push_item("vault_launch", OperationStatus::Failed, message.clone());
+                    self.engine
+                        .push_log(now_secs, LogLevel::Error, "vault", &message);
+                    self.engine.last_receipt = Some(receipt.clone());
+                    let _ = self.publish_snapshot(ctx.snapshot, now_secs);
                     let _ = reply.send(PipeResponse::Error {
                         code,
                         message,
-                        receipt: None,
+                        receipt: Some(receipt),
                     });
                 }
             },
@@ -12658,7 +12849,7 @@ mod tests {
         // 2) LaunchVault enforces read-only hard block when current egress (US) mismatches vault (JP).
         match coord.dispatch(PipeRequest::LaunchVault {
             vault_id: "jp-work".into(),
-            app: VaultAppTarget::ClaudeDesktop,
+            app: VaultAppTarget::CodexCli,
             extra_args: Vec::new(),
         }) {
             PipeResponse::Error { code, message, .. } => {
@@ -13036,6 +13227,45 @@ mod tests {
     }
 
     #[test]
+    fn claude_launch_confirmation_rejects_other_install_helpers_and_old_processes() {
+        let mut snapshot = CachedProcessSnapshot::default();
+        let exe = std::path::Path::new(r"C:\Programs\Claude\Claude.exe");
+        for (pid, path, cmd, started) in [
+            (1101, r"C:\Other\Claude.exe", "claude.exe", 101),
+            (
+                1102,
+                r"C:\Programs\Claude\Claude.exe",
+                "claude.exe --type=renderer",
+                101,
+            ),
+            (1103, r"C:\Programs\Claude\Claude.exe", "claude.exe", 90),
+            (1104, r"C:\Programs\Claude\Claude.exe", "claude.exe", 101),
+        ] {
+            snapshot.procs.push(process_win::ProcInfo {
+                pid,
+                ppid: 1,
+                name_l: "claude.exe".into(),
+                path_l: path.to_ascii_lowercase(),
+                cmd_l: cmd.into(),
+                start_time: started,
+            });
+        }
+        let found = discover_launched_vault_identities(
+            &snapshot,
+            std::path::Path::new("/vaults"),
+            "account-a",
+            VaultAppTarget::ClaudeDesktop,
+            &Default::default(),
+            exe,
+            100,
+        );
+        assert_eq!(
+            found.iter().map(|(p, _)| p.pid).collect::<Vec<_>>(),
+            vec![1104]
+        );
+    }
+
+    #[test]
     fn discover_vault_pids_and_liveness_pruning_never_use_dummy_pid_zero() {
         let vaults_root = std::path::Path::new(r"C:\Users\alice\AppData\Local\NovaGuard\Vaults");
         let procs = CachedProcessSnapshot {
@@ -13100,8 +13330,8 @@ mod tests {
         let driver = Arc::new(ControllableDriver::new());
         driver.allow_launch.store(true, Ordering::Release);
         driver.gui_exes.lock().unwrap().insert(
-            "claude".into(),
-            vec![PathBuf::from(r"C:\Programs\Claude\Claude.exe")],
+            "chatgpt".into(),
+            vec![PathBuf::from(r"C:\Programs\ChatGPT\ChatGPT.exe")],
         );
         let runner = Arc::new(DelayedProbeRunner {
             gate_tx: None,
@@ -13152,7 +13382,7 @@ mod tests {
         ));
         match coord.dispatch(PipeRequest::LaunchVault {
             vault_id: "us-live".into(),
-            app: VaultAppTarget::ClaudeDesktop,
+            app: VaultAppTarget::ChatgptDesktop,
             extra_args: Vec::new(),
         }) {
             PipeResponse::Ack {
@@ -13524,8 +13754,11 @@ mod tests {
         }) {
             PipeResponse::Ack {
                 snapshot: Some(snap),
-                ..
+                receipt: Some(receipt),
             } => {
+                // A mock launch cannot verify a real Claude process or select its quota source.
+                assert_eq!(receipt.status, OperationStatus::Partial);
+                assert_eq!(snap.desktop_accounts.phase, "launch_unconfirmed");
                 assert_eq!(
                     snap.desktop_accounts.active_vault_id.as_deref(),
                     Some("space-1")

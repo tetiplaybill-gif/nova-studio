@@ -202,6 +202,28 @@ pub fn merge_whitelists(
     changed
 }
 
+/// Subscription refresh must never broaden an active Desktop account's fixed-IP rule.
+pub fn merge_whitelists_with_claude_binding(
+    targets: &mut [cg_protocol::model::Target],
+    active: &[String],
+    previous: &[String],
+    claude_binding: Option<&[String]>,
+) -> bool {
+    let mut changed = false;
+    for target in targets {
+        if target.id == "claude"
+            && let Some(binding) = claude_binding
+        {
+            changed |= target.expect_ips != binding || !target.expect_regions.is_empty();
+            target.expect_ips = binding.to_vec();
+            target.expect_regions.clear();
+        } else {
+            changed |= merge_whitelists(std::slice::from_mut(target), active, previous);
+        }
+    }
+    changed
+}
+
 // ---------------------------------------------------------------- HTTP
 
 pub(crate) fn curl_quote(s: &str) -> String {
@@ -864,6 +886,24 @@ mod tests {
         t.expect_ips = vec!["2.2.2.2 ".into()];
         let mut targets = vec![t];
         assert!(!merge_whitelists(&mut targets, &["2.2.2.2".into()], &[]));
+    }
+
+    #[test]
+    fn entitlement_refresh_cannot_add_other_accounts_ip_to_active_claude() {
+        let target: cg_protocol::model::Target = serde_json::from_value(serde_json::json!({
+            "id":"claude", "name":"Claude", "anchor_url":"https://claude.ai",
+            "expect_ips":["1.1.1.1"], "expect_regions":["US"]
+        }))
+        .unwrap();
+        let mut targets = vec![target];
+        merge_whitelists_with_claude_binding(
+            &mut targets,
+            &["1.1.1.1".into(), "8.8.8.8".into()],
+            &[],
+            Some(&["1.1.1.1".into()]),
+        );
+        assert_eq!(targets[0].expect_ips, vec!["1.1.1.1"]);
+        assert!(targets[0].expect_regions.is_empty());
     }
 
     #[test]

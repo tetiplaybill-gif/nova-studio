@@ -1,6 +1,6 @@
 [package]
 name = "cg-platform"
-version = "5.0.2"
+version = "5.0.3"
 edition = "2021"
 license = "MIT"
 description = "NOVA Guard v5 native OS/platform driver (COM firewall, IpHelper, Toolhelp32, WinRT Toast, DPAPI, HTTP policy)"

@@ -1,5 +1,45 @@
 # NOVA Guard
 
+## 5.0.3 候选验收（2026-12-01）
+
+**正式发布门槛已收紧：用户要求真实 Windows A→B→A Claude 登录恢复和绑定 IP 验收通过后才推送。用户允许自建 Windows 测试环境。可用现有 GitHub Windows runner 作原生构建/安装/升级/卸载/自动化测试，但空白 runner 没有用户的真实双账号登录，模拟资料不能替代真实验收。正式官网与更新源保持 5.0.2，禁止仅凭 CI 绿灯更新 latest.json。**
+
+本轮另修复新进程确认（只认指定安装路径的新 Claude 主进程，排除其他安装、旧进程、renderer），以及住宅 IP 刷新不能扩大当前 Claude 账号仓绑定白名单。安装器只按完整安装路径结束程序，新增同名无关进程保全、覆盖升级与卸载后资料保留验收。crate / lockfile / CI 版本统一 5.0.3。
+
+本机 GUI 111 通过/3 忽略；新进程确认回归 1 通过。全工作区回归仍有 11 个 Windows 平台专用用例在 Mac 失败（与已记录基线相符），必须在原生 Windows CI 检验。尚未发布 5.0.3。后续源代码推送只用于独立候选分支构建，不代表客户正式推送。
+
+
+## 最新接续（2026-12-01，Codex，Windows 账号仓审计修复）
+
+用户已明确故障平台为 **Windows**。旧的 Mac 安装观察不能说明 Windows 是否正常。本轮基于反重力的 `fa30b0d` / `8dd7cd6`，保留其正式资料目录交换路线。以下是未提交源码修复，**尚未打 Windows 安装包、未安装到用户 Windows、未发布或做真实双账号验收**。网站和本机真实 Claude 登录资料未改动；没有安装依赖、切换 VPN 或收费调用。
+
+### 已修复
+
+- `cg-platform/src/vault_win.rs`：替换逐项覆盖/复制后删除的流程，持久化 archive/restore/commit 事务；只作不覆盖的同卷移动，可在中断后重试相同目标，保留锁文件/冲突现场，不允许跳往其他账号。损坏状态、归属不一致、资料目录变化拒绝启动；按可执行程序的 MSIX family 定位，无法唯一确认时不猜。保留旧状态的兼容读取，但修改流程使用严格读取。
+- `cg-daemon/src/{engine_runtime,coordinator}.rs`：桌面只允许明确确认的账号切换入口；强制固定公网 IP；末次重新探测后，由 coordinator 先提交保护规则/恢复熔断并确认 gate，再允许 worker 启动，修复旧白名单杀死新进程的顺序问题。错 IP 不启动；确认操作会关闭旧 Claude。进程未发现不能报告 Verified；保留资料已就位/启动待确认，并发布失败回执与快照。
+- `cg-protocol/src/accounts.rs`、`cg-gui/src/{usage,claude_desktop}.rs`：额度按实际官方 live profile 归属读取，不再读取旧 user-data-dir；切换前后复核状态；缓存带账号/状态作用域，防止同路径切换后复用另一账号 Cookie 缓存。封存账号须先切入并核验 IP 再读额度。
+- `cg-gui/src/views/vaults.rs`：区分切换中、待恢复、启动未确认、已关闭、未登记；优先显示错误，取消无绑定桌面普通启动，首次明确为登记当前账号，恢复只允许原目标。
+- 使用说明：`docs/windows-claude-accounts.md`。第三方整机 VPN 仍由用户手动切换。先登记本机正在登录的 A，再关闭 Claude、切 B 的 IP、切入 B 首次登录；不要在 A 中退出登录。
+
+### 验证 / 限制
+
+工具链和环境沿用下方：`CARGO_NET_OFFLINE=true NOVA_SYSTEM_COMPONENT=off TMPDIR=/private/tmp`。
+- `cargo test --offline --locked -p cg-protocol --lib`：39 通过；`cargo test --offline --locked -p cg-daemon --lib windows_claude_desktop_two_space`：1 通过，明确验证假启动只能 Partial，不能 Verified。
+- `cargo test --offline --locked -p cg-daemon --lib discover_vault_pids_and_liveness`：1 通过；最后 `cargo test --offline --locked -p cg-daemon --lib engine_runtime::tests::`：30 通过（`/private/tmp/nova-dec1-engine-final.log`）。
+- `cargo test --offline --locked -p cg-platform --lib desktop_profile`：5 通过（双账号往返、三个中断阶段续接、冲突保全、状态损坏、MSIX family）。
+- `cargo test --offline --locked --manifest-path crates/cg-gui/Cargo.toml --features gpui_platform/runtime_shaders --lib`：110 通过 / 3 忽略。
+- `cargo test --offline --locked -p cg-daemon --test macos_session`：8 通过（只验证兼容，非 Windows 真机）。
+- `cargo test --offline --locked -p cg-platform --lib resolve_claude_desktop_live_dir`：1 通过；未知 exe 存在两套 profile 时现在正确拒绝猜测。
+- 全工作区 `cargo test --offline --locked --workspace --no-fail-fast` 已运行一次。旧 Windows 路径/named-pipe 测试在 Mac 有 11 项基线失败；本轮暴露的测试预期已修正并定向复跑。不能宣称全平台全绿。完整日志 `/private/tmp/nova-dec1-workspace.log`。
+- 后端工作区与独立 GUI `cargo check --offline --locked ... --target x86_64-pc-windows-gnullvm` 均通过，已有 LLVM MinGW；没有 Windows 原生运行结果。
+
+### 下一步（最小优先）
+
+1. 最后定向结果与格式/`git diff --check` 均通过。核对全部改动归属后生成 Windows 候选包；不能拿旧 5.0.2 包冒充已包含修复。
+2. 现有获授权的 GitHub `nova` remote 独立分支可用于 Windows 原生 CI；禁止推 `origin` 上游。需要当前可用认证；本轮未推送、未触发 CI。
+3. 用户按使用说明完成 Windows 两账号/两出口验收，尤其 MSIX、文件锁、真进程、额度来源。验证前不要宣称已完成部署或真实账号隔离。
+
+
 ## 最新接续（2026-11-30，Codex，Claude 账号选择与切换）
 
 用户已选择：**在 NOVA Guard 选择账号，由软件自动切换并核验绑定 IP**。这是用户选择后触发的切换，不是额度耗尽后的自动轮换。本轮没有新依赖、第三方软件、真实账号退出、VPN 切换或收费模型调用，网站未修改。源码仍基于 `c3d55dd`，本轮及下方上一轮审计改动都未提交。

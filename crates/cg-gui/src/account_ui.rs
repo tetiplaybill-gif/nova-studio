@@ -320,8 +320,19 @@ impl AppController {
             return;
         };
         self.account.whitelist_synced_gen = Some(self.account.generation);
+        let claude_binding = self
+            .snapshot
+            .as_ref()
+            .and_then(|snap| snap.desktop_accounts.active_vault_id.as_deref())
+            .and_then(|id| base.vaults.iter().find(|v| v.id == id))
+            .map(|vault| vault.pinned_ips.clone());
         let mut probe = base.targets.clone();
-        if !account::merge_whitelists(&mut probe, &active, &previous) {
+        if !account::merge_whitelists_with_claude_binding(
+            &mut probe,
+            &active,
+            &previous,
+            claude_binding.as_deref(),
+        ) {
             if let Some(c) = self.account.cache.as_mut()
                 && c.auto_ips != active
             {
@@ -337,7 +348,12 @@ impl AppController {
         let msg = format!("已将你的住宅 IP {} 加入白名单", active.join("、"));
         self.save_config_patch_msg(
             move |cfg| {
-                account::merge_whitelists(&mut cfg.targets, &active, &previous);
+                account::merge_whitelists_with_claude_binding(
+                    &mut cfg.targets,
+                    &active,
+                    &previous,
+                    claude_binding.as_deref(),
+                );
             },
             msg,
             cx,

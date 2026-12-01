@@ -43,7 +43,7 @@ jobs:
         run: ./make-release.ps1
       - name: Test installed service and uninstall on clean runner
         shell: pwsh
-        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.2-setup.exe'
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.3-setup.exe'
       - name: Test service, CLI and platform layer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
@@ -57,7 +57,7 @@ jobs:
       - name: Retain verified packages
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-Guard-v5.0.2-Windows-x64
+          name: NOVA-Guard-v5.0.3-Windows-x64
           if-no-files-found: error
           path: |
             installer/NOVA-Guard-*-setup.exe
