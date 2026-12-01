@@ -1577,6 +1577,36 @@ fn profile_entries(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// Windows rename must reject an existing destination atomically. An exists() check
+/// followed by std::fs::rename can otherwise replace a file created by a racing client.
+fn rename_profile_entry_no_replace(src: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+        let from: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Deliberately omit MOVEFILE_REPLACE_EXISTING and MOVEFILE_COPY_ALLOWED.
+        unsafe {
+            MoveFileExW(
+                PCWSTR(from.as_ptr()),
+                PCWSTR(to.as_ptr()),
+                MOVEFILE_WRITE_THROUGH,
+            )
+        }
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xffff))
+    }
+    #[cfg(not(windows))]
+    {
+        // Fixture backend only; the native Mac account store uses its own transaction service.
+        if dst.try_exists()? {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        std::fs::rename(src, dst)
+    }
+}
+
 fn resume_profile_moves(src: &Path, dst: &Path, entries: &[String]) -> Result<(), String> {
     safe_create_dir_all_no_reparse(dst)?;
     for name in entries {
@@ -1586,8 +1616,8 @@ fn resume_profile_moves(src: &Path, dst: &Path, entries: &[String]) -> Result<()
         ensure_no_reparse_points_chain(&to)?;
         match (from.exists(), to.exists()) {
             (false, true) => continue, // This atomic move completed before a crash.
-            (true, false) => std::fs::rename(&from, &to).map_err(|_| format!(
-                "Claude 资料条目「{name}」仍被占用或不在同一磁盘。已保留恢复记录；完全退出 Claude 后重试同一账号，不会覆盖已有资料。"
+            (true, false) => rename_profile_entry_no_replace(&from, &to).map_err(|_| format!(
+                "Claude 资料条目「{name}」仍被占用、目标存在冲突或不在同一磁盘。已保留恢复记录；完全退出 Claude 后重试同一账号，不会覆盖已有资料。"
             ))?,
             _ => return Err(format!("Claude 资料条目「{name}」存在冲突或缺失，已停止恢复，未覆盖任何资料")),
         }
@@ -2380,6 +2410,18 @@ mod tests {
             std::fs::read_to_string(live.join("Cookies")).unwrap(),
             "original"
         );
+    }
+
+    #[test]
+    fn desktop_profile_native_move_never_replaces_an_existing_destination() {
+        let base = temp_test_dir("desktop-exclusive-rename");
+        let src = base.join("source");
+        let dst = base.join("destination");
+        std::fs::write(&src, "account-A").unwrap();
+        std::fs::write(&dst, "account-B").unwrap();
+        assert!(rename_profile_entry_no_replace(&src, &dst).is_err());
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "account-A");
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "account-B");
     }
 
     #[test]
