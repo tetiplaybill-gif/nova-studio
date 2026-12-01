@@ -67,7 +67,10 @@ fn desktop_vault_badge(
         return (vault_state_tone(rt.state), vault_state_label(rt));
     }
     if desktop.active_vault_id.as_deref() == Some(id) {
-        if desktop.phase == "launch_unconfirmed" {
+        if desktop.phase == "launch_unconfirmed"
+            && rt.state != VaultRuntimeState::ActiveRunning
+            && rt.running_pids.is_empty()
+        {
             return (BadgeTone::Warn, "资料已就位 · 启动未确认".into());
         }
         if rt.state == VaultRuntimeState::ActiveRunning || !rt.running_pids.is_empty() {
@@ -956,7 +959,7 @@ pub fn render_vaults_page(
             let win_desktop_strip = (!native_mac).then(|| {
                 let (title, hint, title_col) = if desktop.blocked {
                     ("Claude 桌面 · 资料恢复未完成", desktop.message.as_str(), p.badge_fail.text)
-                } else if is_desktop_active && desktop.phase == "launch_unconfirmed" {
+                } else if is_desktop_active && !is_running && desktop.phase == "launch_unconfirmed" {
                     ("Claude 桌面 · 启动待核验", desktop.message.as_str(), p.accent_soft_text)
                 } else if is_desktop_active && is_running {
                     (
@@ -1725,6 +1728,13 @@ mod desktop_status_tests {
             desktop_vault_badge(&desktop, &rt, "account-a", true, true)
                 .1
                 .contains("正在")
+        );
+        let mut running = rt.clone();
+        running.running_pids = vec![12345];
+        assert!(
+            desktop_vault_badge(&desktop, &running, "account-a", false, true)
+                .1
+                .contains("运行中")
         );
         desktop.active_vault_id = None;
         assert!(

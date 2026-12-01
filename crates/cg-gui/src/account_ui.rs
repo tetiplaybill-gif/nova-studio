@@ -319,6 +319,12 @@ impl AppController {
         let Some(base) = self.base_config_for_patch() else {
             return;
         };
+        // Recovery metadata is authoritative: don't widen IP rules while ownership is unknown.
+        if self.snapshot.as_ref().is_some_and(|s| {
+            s.desktop_accounts.blocked || s.desktop_accounts.pending_vault_id.is_some()
+        }) {
+            return;
+        }
         self.account.whitelist_synced_gen = Some(self.account.generation);
         let claude_binding = self
             .snapshot

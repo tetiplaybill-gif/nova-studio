@@ -6606,9 +6606,14 @@ fn execute_vault_launch_off_thread(
             }
             let mut discovered_sessions = Vec::new();
             if has_process_guard {
-                for attempt in 0..16 {
+                let attempts = if app == VaultAppTarget::ClaudeDesktop {
+                    60
+                } else {
+                    16
+                };
+                for attempt in 0..attempts {
                     if attempt > 0 {
-                        std::thread::sleep(Duration::from_millis(150));
+                        std::thread::sleep(Duration::from_millis(200));
                     }
                     discovered_sessions = discover_launched_vault_identities(
                         &process_scanner.refresh(),
