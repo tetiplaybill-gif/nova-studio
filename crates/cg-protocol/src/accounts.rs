@@ -60,6 +60,31 @@ pub fn validate_claude_switch(
     Ok(())
 }
 
+/// A retained Desktop account cannot silently share another account's bound public exit.
+pub fn validate_desktop_account_binding(
+    vault: &AccountVault,
+    vaults: &[AccountVault],
+    desktop: &crate::desktop_accounts::DesktopAccountsStatus,
+) -> Result<(), &'static str> {
+    if desktop.blocked && desktop.pending_vault_id.as_deref() != Some(&vault.id) {
+        return Err("Claude 资料需要恢复，请先处理原切换目标，未关闭当前客户端");
+    }
+    let requested = crate::desktop_accounts::exact_ips(&vault.pinned_ips)?;
+    for account in desktop
+        .accounts
+        .iter()
+        .filter(|a| a.registered && a.vault_id != vault.id)
+    {
+        if let Some(other) = vaults.iter().find(|v| v.id == account.vault_id) {
+            let bound = crate::desktop_accounts::exact_ips(&other.pinned_ips)?;
+            if requested.iter().any(|ip| bound.contains(ip)) {
+                return Err("该公网 IP 已绑定另一个 Claude 桌面账号，请为目标账号设置独立 IP");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Windows Desktop uses the official profile directory, not the legacy user-data-dir folder.
 /// This token-free binding also detects a switch while a quota read is in flight.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,6 +203,29 @@ mod tests {
             serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap();
         v.dedicated_proxy_port = port;
         v
+    }
+
+    #[test]
+    fn desktop_accounts_cannot_reuse_a_registered_accounts_public_ip() {
+        let mut a = vault("account-a", None);
+        a.pinned_ips = vec!["1.1.1.1".into()];
+        let mut b = vault("account-b", None);
+        b.pinned_ips = a.pinned_ips.clone();
+        let mut status = crate::desktop_accounts::DesktopAccountsStatus::default();
+        status
+            .accounts
+            .push(crate::desktop_accounts::DesktopAccountSummary {
+                vault_id: a.id.clone(),
+                registered: true,
+                active: true,
+            });
+        assert!(validate_desktop_account_binding(&b, &[a.clone(), b.clone()], &status).is_err());
+        b.pinned_ips = vec!["8.8.8.8".into()];
+        assert!(validate_desktop_account_binding(&b, &[a, b.clone()], &status).is_ok());
+        status.blocked = true;
+        assert!(validate_desktop_account_binding(&b, &[], &status).is_err());
+        status.pending_vault_id = Some(b.id.clone());
+        assert!(validate_desktop_account_binding(&b, &[], &status).is_ok());
     }
 
     #[test]

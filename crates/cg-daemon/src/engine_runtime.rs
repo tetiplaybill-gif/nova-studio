@@ -4720,6 +4720,20 @@ impl RealEngineActor {
                         return;
                     }
                 }
+                if switching_claude && app == VaultAppTarget::ClaudeDesktop {
+                    if let Err(message) = cg_protocol::accounts::validate_desktop_account_binding(
+                        &vault,
+                        &self.engine.config.vaults,
+                        &self.build_snapshot(now).desktop_accounts,
+                    ) {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::ValidationFailed,
+                            message: message.into(),
+                            receipt: None,
+                        });
+                        return;
+                    }
+                }
                 // Enforce core GuardEngine lifecycle, pause, lockdown, Degraded, and AntigravityProxy invariants (`#43 [CRIT-5]`).
                 if app == VaultAppTarget::AntigravityIde
                     && self.engine.config.require_antigravity_proxy
@@ -5825,6 +5839,36 @@ fn probe_dedicated_proxy_port(proxy_host: &str, port: u16, now_secs: u64) -> Por
     }
 }
 
+fn claude_switch_changes_shared_exit(
+    snap: &GuardSnapshot,
+    vault: &cg_protocol::AccountVault,
+) -> bool {
+    vault.dedicated_proxy_port.is_none()
+        && snap
+            .config
+            .targets
+            .iter()
+            .find(|t| t.id == "claude" && t.enabled)
+            .is_some_and(|t| t.expect_ips != vault.pinned_ips)
+}
+
+fn other_ai_uses_shared_exit(procs: &CachedProcessSnapshot, app: VaultAppTarget) -> bool {
+    procs.procs.iter().any(|p| {
+        p.pid != 0
+            && p.pid != std::process::id()
+            // This is the Windows switch path: never classify a Unix host process by
+            // the generic fallback stem while exercising Windows fixtures on macOS.
+            && (p.name_l.ends_with(".exe") || p.path_l.ends_with(".exe"))
+            && !cg_core::agents::is_agent_scm_service_exe(&p.name_l)
+            && {
+                let label = infer_vault_proc_app_label(p, &p.cmd_l, procs);
+                label != app.agent_id()
+                    && ["claude", "claude-code", "chatgpt", "codex", "antigravity"]
+                        .contains(&label.as_str())
+            }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn prepare_claude_switch_windows(
     driver: &dyn PlatformDriver,
@@ -5943,24 +5987,10 @@ fn prepare_claude_switch_windows(
             targets.push(id);
         }
     }
-    if needs_alignment && !unavailable_target {
-        for p in &procs.procs {
-            if p.pid == 0
-                || p.pid == self_pid
-                || cg_core::agents::is_agent_scm_service_exe(&p.name_l)
-            {
-                continue;
-            }
-            let label = infer_vault_proc_app_label(p, &p.cmd_l, &procs);
-            if label != app.agent_id()
-                && ["claude", "claude-code", "chatgpt", "codex", "antigravity"]
-                    .contains(&label.as_str())
-            {
-                return Err(
-                    "仍有其他 AI 客户端使用当前通道，请先退出或给账号配置独立代理端口".into(),
-                );
-            }
-        }
+    if ((needs_alignment && !unavailable_target) || claude_switch_changes_shared_exit(snap, vault))
+        && other_ai_uses_shared_exit(&procs, app)
+    {
+        return Err("切换会改变共享出口规则。请先退出其他 AI 客户端，避免它们在原账号下改用新 IP；普通浏览器不受影响".into());
     }
     let had_running_targets = !targets.is_empty();
     for id in &targets {
@@ -6556,6 +6586,15 @@ fn execute_vault_launch_off_thread(
             return VaultLaunchWorkerOutcome::Failed {
                 code: ErrorCode::IllegalState,
                 message: message.into(),
+            };
+        }
+        if claude_switch_changes_shared_exit(snap, vault)
+            && other_ai_uses_shared_exit(&process_scanner.refresh(), app)
+        {
+            return VaultLaunchWorkerOutcome::Failed {
+                code: ErrorCode::IllegalState,
+                message: "切换期间发现其他 AI 客户端启动，已停止共享出口变更；请退出它们后重试"
+                    .into(),
             };
         }
         obs_ip = fresh_ip;
@@ -13287,6 +13326,43 @@ mod tests {
                 ("antigravity".to_string(), 201)
             ]
         );
+    }
+
+    #[test]
+    fn fresh_target_ip_does_not_authorize_moving_other_ai_sessions() {
+        let mut snap = GuardSnapshot::default();
+        snap.config = make_cfg("US");
+        for t in &mut snap.config.targets {
+            if t.id == "claude" {
+                t.enabled = true;
+                t.expect_ips = vec!["1.1.1.1".into()];
+            }
+        }
+        let vault: cg_protocol::AccountVault = serde_json::from_value(serde_json::json!({
+            "id":"account-b", "name":"B", "enabled":true, "pinned_ips":["8.8.8.8"]
+        }))
+        .unwrap();
+        assert!(claude_switch_changes_shared_exit(&snap, &vault));
+        let mut procs = CachedProcessSnapshot::default();
+        procs.procs.push(process_win::ProcInfo {
+            pid: 1000001,
+            ppid: 1,
+            name_l: "codex.exe".into(),
+            path_l: r"c:\users\test\.local\bin\codex.exe".into(),
+            cmd_l: "codex".into(),
+            start_time: 1,
+        });
+        assert!(other_ai_uses_shared_exit(
+            &procs,
+            VaultAppTarget::ClaudeDesktop
+        ));
+        procs.procs[0].name_l = "chrome.exe".into();
+        procs.procs[0].path_l = r"c:\program files\google\chrome\chrome.exe".into();
+        procs.procs[0].cmd_l = "chrome.exe".into();
+        assert!(!other_ai_uses_shared_exit(
+            &procs,
+            VaultAppTarget::ClaudeDesktop
+        ));
     }
 
     #[test]
