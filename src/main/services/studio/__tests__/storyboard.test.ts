@@ -256,4 +256,33 @@ it('locks character cast, links shot-1 style reference, matches audio duration, 
   expect(fc).toContain('volume=0.22')
   expect(fc).toContain('sidechaincompress=')
   expect(fc).toContain("subtitles='/tmp/subs.srt'")
+  expect(fc).toContain('MarginV=28')
+
+  const vertical = timelineArgs(
+    {
+      ...newStudio(),
+      aspect: '9:16',
+      clips: [
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          asset: { key: vKey, name: 'v', type: 'video' },
+          track: 'Video',
+          start: 0,
+          trim: 0,
+          length: 5,
+          speed: 1,
+          fade: 0
+        }
+      ]
+    },
+    new Map([[vKey, '/tmp/v.mp4']]),
+    '/tmp/out-vertical.mp4',
+    undefined,
+    false,
+    '/tmp/subs.srt'
+  )
+  const vfc = vertical.args[vertical.args.indexOf('-filter_complex') + 1]
+  expect(vfc).toContain('720x1280')
+  expect(vfc).toContain('FontSize=16')
+  expect(vfc).toContain('MarginV=64,MarginL=24,MarginR=24')
 })

@@ -914,11 +914,16 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
       const catalog = await media().catalog()
       if (!catalog.ok) throw Error(catalog.message ?? catalog.error)
       const byId = new Map(project.nodes.map((n) => [n.id, n]))
+      const existingStates = new Map(session(who, scope).runner.nodes.map((entry) => [entry.id, entry]))
       const caps = new Map<string, number>()
       const counts = { image: 0, speech: 0, video: 0, music: 0 }
       let totalUsd = 0
       for (const node of planned) {
         if (!['image', 'speech', 'video', 'music'].includes(node.kind)) continue
+        const prev = existingStates.get(node.id)
+        if (regenerate !== node.id && prev && (prev.state === 'done' || prev.state === 'cached') && prev.asset) {
+          continue
+        }
         const model = catalog.data.find((m) =>
           node.kind === 'music'
             ? m.id === node.model && m.outputModalities?.includes('audio') && m.id.startsWith('google/lyria-')

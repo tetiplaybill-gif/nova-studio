@@ -206,10 +206,12 @@ export function timelineArgs(
     videoOut = '[filtered]'
   }
   if (subtitlePath) {
-    const fontSize = preview ? 15 : 22
-    const marginV = preview ? 16 : 28
+    const portrait = project.aspect === '9:16'
+    const fontSize = portrait ? (preview ? 13 : 16) : preview ? 15 : 22
+    const marginV = portrait ? (preview ? 54 : 64) : preview ? 16 : 28
+    const marginH = portrait ? 24 : 20
     vf.push(
-      `${videoOut}subtitles='${escapeSubtitlesPath(subtitlePath)}':force_style='FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=${marginV}'[subbed]`
+      `${videoOut}subtitles='${escapeSubtitlesPath(subtitlePath)}':force_style='FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=${marginV},MarginL=${marginH},MarginR=${marginH}'[subbed]`
     )
     videoOut = '[subbed]'
   }

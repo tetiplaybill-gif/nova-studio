@@ -65,9 +65,11 @@ export default function StoryboardPanel({
   const [text, setText] = useState('')
   const [split, setSplit] = useState<NovelSource['split']>('auto')
   const [count, setCount] = useState(4)
+  const [aspect, setAspect] = useState<StudioProject['aspect']>(project.aspect)
   const [stylePresetId, setStylePresetId] = useState<string>('')
   const [lockCharacters, setLockCharacters] = useState(true)
   const [autoSubtitles, setAutoSubtitles] = useState(true)
+  const [reviewBeforeRun, setReviewBeforeRun] = useState(false)
   const [textModel, setTextModel] = useState('')
   const [imageModel, setImageModel] = useState('')
   const [videoModel, setVideoModel] = useState('')
@@ -218,6 +220,59 @@ export default function StoryboardPanel({
     }
   }
 
+  function buildAutopilotGraph(source: NovelSource, plan: StoryboardPlan) {
+    const stylePreset = STUDIO_STYLE_PRESETS.find((p) => p.id === stylePresetId)
+    const chosenImageModel = imageChoices.find((m) => m.id === imageId)
+    const imageSupportsReference = !!chosenImageModel?.inputModalities.includes('image')
+    const supportedDurations = video?.video?.durations.filter(
+      (seconds) => videoEstimateUsd(video.video!.skus, { seconds, count: 1 }) !== null
+    ) ?? [duration]
+    const shotDurations = useSpeech
+      ? plan.shots.map((shot) =>
+          pickShotDuration(
+            estimateNarrationSeconds(shot.narration?.trim() || shot.summary),
+            supportedDurations,
+            duration
+          )
+        )
+      : undefined
+    const built = addStoryboard(project, source, plan, {
+      image: imageId,
+      video: video?.id ?? '',
+      duration,
+      mode,
+      speech: useSpeech ? speech.id : undefined,
+      voice: useSpeech ? voiceId : undefined,
+      music: useMusic ? music.id : undefined,
+      musicPrompt: useMusic ? musicPrompt.trim() || stylePreset?.bgmPrompt : undefined,
+      stylePrefix: stylePreset?.stylePrompt,
+      lockCharacters,
+      imageSupportsReference,
+      shotDurations
+    })
+    const next: StudioProject = { ...built, aspect }
+    const added = next.nodes.slice(project.nodes.length)
+    const novelId = added[0].id
+    const targets = added
+      .filter(
+        (node) => node.kind === 'image' || node.kind === 'video' || node.kind === 'speech' || node.kind === 'music'
+      )
+      .map((node) => node.id)
+    return { next, novelId, targets }
+  }
+
+  async function launchDraftAutopilot(source: NovelSource, plan: StoryboardPlan) {
+    if (!onAutoRun || !imageId || !video?.id) return
+    const { next, novelId, targets } = buildAutopilotGraph(source, plan)
+    setSelected(novelId)
+    setDraft(undefined)
+    await onAutoRun(next, novelId, targets, {
+      autoPreview: ffmpegAvailable && autoPreview,
+      autoExport: ffmpegAvailable && autoExport,
+      autoSubtitles
+    })
+  }
+
   async function runFullAuto() {
     if (!onAutoRun || !ready || latch.current || !fits || !text.trim() || !textId || !imageId || !video?.id) return
     latch.current = true
@@ -233,54 +288,31 @@ export default function StoryboardPanel({
         language: zh ? 'zh' : 'en'
       })
       if (!plan) return
-      const stylePreset = STUDIO_STYLE_PRESETS.find((p) => p.id === stylePresetId)
-      const chosenImageModel = imageChoices.find((m) => m.id === imageId)
-      const imageSupportsReference = !!chosenImageModel?.inputModalities.includes('image')
-      const supportedDurations = video.video?.durations.filter(
-        (seconds) => videoEstimateUsd(video.video!.skus, { seconds, count: 1 }) !== null
-      ) ?? [duration]
-      const shotDurations = useSpeech
-        ? plan.shots.map((shot) =>
-            pickShotDuration(
-              estimateNarrationSeconds(shot.narration?.trim() || shot.summary),
-              supportedDurations,
-              duration
-            )
-          )
-        : undefined
-      const next = addStoryboard(project, source, plan, {
-        image: imageId,
-        video: video.id,
-        duration,
-        mode,
-        speech: useSpeech ? speech.id : undefined,
-        voice: useSpeech ? voiceId : undefined,
-        music: useMusic ? music.id : undefined,
-        musicPrompt: useMusic ? musicPrompt.trim() || stylePreset?.bgmPrompt : undefined,
-        stylePrefix: stylePreset?.stylePrompt,
-        lockCharacters,
-        imageSupportsReference,
-        shotDurations
-      })
-      const added = next.nodes.slice(project.nodes.length)
-      const novelId = added[0].id
-      const targets = added
-        .filter(
-          (node) => node.kind === 'image' || node.kind === 'video' || node.kind === 'speech' || node.kind === 'music'
-        )
-        .map((node) => node.id)
-      setSelected(novelId)
-      await onAutoRun(next, novelId, targets, {
-        autoPreview: ffmpegAvailable && autoPreview,
-        autoExport: ffmpegAvailable && autoExport,
-        autoSubtitles
-      })
+      if (reviewBeforeRun) {
+        setDraft({ source, plan })
+        return
+      }
+      await launchDraftAutopilot(source, plan)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       latch.current = false
       setPending(false)
     }
+  }
+
+  function updateDraftShot(index: number, patch: Partial<StoryboardPlan['shots'][number]>) {
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            plan: {
+              ...current.plan,
+              shots: current.plan.shots.map((shot, i) => (i === index ? { ...shot, ...patch } : shot))
+            }
+          }
+        : current
+    )
   }
 
   return (
@@ -341,6 +373,27 @@ export default function StoryboardPanel({
           })}
         </div>
       </div>
+      <div className="studio-style-presets" role="group" aria-label={zh ? '画面比例与平台预设' : 'Aspect ratio preset'}>
+        <span>{zh ? '画面比例预设' : 'Aspect preset'}</span>
+        <div className="studio-style-preset-row">
+          {(
+            [
+              ['16:9', '16:9 横屏电影', '16:9 Cinema'],
+              ['9:16', '9:16 竖屏短视频（安全区字幕）', '9:16 Shorts (safe captions)'],
+              ['1:1', '1:1 方形', '1:1 Square']
+            ] as const
+          ).map(([ratio, cnLabel, enLabel]) => (
+            <button
+              key={ratio}
+              type="button"
+              className={'studio-style-chip' + (aspect === ratio ? ' is-active' : '')}
+              disabled={!ready}
+              onClick={() => setAspect(ratio)}>
+              {zh ? cnLabel : enLabel}
+            </button>
+          ))}
+        </div>
+      </div>
       <label className="studio-auto-voice-toggle">
         <input
           type="checkbox"
@@ -357,8 +410,25 @@ export default function StoryboardPanel({
           checked={autoSubtitles}
           onChange={(event) => setAutoSubtitles(event.target.checked)}
         />
-        {zh ? '自动生成电影字幕（自动烧录 + 导出 .srt）' : 'Auto-generate cinema subtitles (burn-in + .srt)'}
+        {zh
+          ? aspect === '9:16'
+            ? '自动生成竖屏安全区字幕（自动避开底部遮挡 + .srt）'
+            : '自动生成电影字幕（自动烧录 + 导出 .srt）'
+          : aspect === '9:16'
+            ? 'Auto-generate portrait safe-zone subtitles (+ .srt)'
+            : 'Auto-generate cinema subtitles (burn-in + .srt)'}
       </label>
+      {onAutoRun && (
+        <label className="studio-auto-voice-toggle">
+          <input
+            type="checkbox"
+            disabled={!ready}
+            checked={reviewBeforeRun}
+            onChange={(event) => setReviewBeforeRun(event.target.checked)}
+          />
+          {zh ? '分镜后先快速确认再生成（可修改台词与画面提示词）' : 'Review & edit storyboard shots before generating'}
+        </label>
+      )}
       <label>
         {T('excerpt')}
         <textarea
@@ -557,24 +627,48 @@ export default function StoryboardPanel({
             {draft.plan.title} · {draft.plan.shots.length}
           </h4>
           {draft.plan.shots.map((shot, index) => (
-            <details key={index}>
+            <details key={index} open={reviewBeforeRun && index === 0}>
               <summary>
                 {index + 1}. {shot.summary}
               </summary>
               <p>{shot.scene}</p>
               {shot.characters && <p>{shot.characters}</p>}
               <p>{shot.camera}</p>
-              <p>
-                <b>{T('image_prompt')}</b> {shot.imagePrompt}
-              </p>
+              <label>
+                <span>{zh ? '配音 / 字幕台词' : 'Narration / subtitle'}</span>
+                <input
+                  type="text"
+                  disabled={!ready}
+                  maxLength={300}
+                  value={shot.narration ?? shot.summary}
+                  onChange={(event) => updateDraftShot(index, { narration: event.target.value })}
+                />
+              </label>
+              <label>
+                <span>{T('image_prompt')}</span>
+                <textarea
+                  className="studio-draft-prompt"
+                  disabled={!ready}
+                  maxLength={1200}
+                  value={shot.imagePrompt}
+                  onChange={(event) => updateDraftShot(index, { imagePrompt: event.target.value })}
+                />
+              </label>
               {shot.negativePrompt && (
                 <p>
                   <b>{T('negative_prompt')}</b> {shot.negativePrompt}
                 </p>
               )}
-              <p>
-                <b>{T('video_prompt')}</b> {shot.videoPrompt}
-              </p>
+              <label>
+                <span>{T('video_prompt')}</span>
+                <textarea
+                  className="studio-draft-prompt"
+                  disabled={!ready}
+                  maxLength={1200}
+                  value={shot.videoPrompt}
+                  onChange={(event) => updateDraftShot(index, { videoPrompt: event.target.value })}
+                />
+              </label>
             </details>
           ))}
           <label>
@@ -609,17 +703,38 @@ export default function StoryboardPanel({
               ))}
             </select>
           </label>
+          {onAutoRun && (
+            <button
+              type="button"
+              className="studio-auto-run-btn"
+              disabled={!ready || draft.plan.shots.length > max || !imageId || !video?.id}
+              onClick={() => {
+                if (latch.current) return
+                latch.current = true
+                setPending(true)
+                setError('')
+                void launchDraftAutopilot(draft.source, draft.plan)
+                  .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)))
+                  .finally(() => {
+                    latch.current = false
+                    setPending(false)
+                  })
+              }}>
+              {zh ? '确认分镜并启动全自动生成' : 'Confirm Storyboard & Start Autopilot'}
+            </button>
+          )}
           <button
             type="button"
             disabled={!ready || draft.plan.shots.length > max}
             onClick={() => {
               try {
-                const next = addStoryboard(project, draft.source, draft.plan, {
+                const built = addStoryboard(project, draft.source, draft.plan, {
                   image: imageId,
                   video: video?.id ?? '',
                   duration,
                   mode
                 })
+                const next: StudioProject = { ...built, aspect }
                 const novelId = next.nodes[project.nodes.length].id
                 onBuild(next, novelId)
                 setSelected(novelId)

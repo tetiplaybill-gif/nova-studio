@@ -59,6 +59,7 @@ import {
 
 import CanvasCopilot from './CanvasCopilot'
 import DirectorBoard from './DirectorBoard'
+import { FfmpegSetup } from './FfmpegSetup'
 import RegionPreview from './RegionPreview'
 import StoryboardPanel, { type AutoRunOptions } from './StoryboardPanel'
 import StudioTimeline, {
@@ -183,7 +184,8 @@ export default function StudioCanvas() {
     [script, setScript] = useState(''),
     [error, setError] = useState(''),
     [lod, setLod] = useState(false),
-    [available, setAvailable] = useState(false)
+    [available, setAvailable] = useState(false),
+    [ffmpegChecked, setFfmpegChecked] = useState(false)
   const [jobs, setJobs] = useState<{
     running: boolean
     paused: boolean
@@ -196,7 +198,10 @@ export default function StudioCanvas() {
   const [savedMedia, setSavedMedia] = useState<StudioAsset[]>([])
   const [library, setLibrary] = useState<{ kind: 'video' | 'speech'; id: string; index: number; name: string }[]>([])
   const [busy, setBusy] = useState(false),
-    [panel, setPanel] = useState<'manual' | 'storyboard' | null>(null)
+    [panel, setPanel] = useState<'manual' | 'storyboard' | null>(() => {
+      const search = window.location.hash.split('?')[1] ?? window.location.search.slice(1)
+      return new URLSearchParams(search).get('autopilot') === '1' ? 'storyboard' : null
+    })
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [libraryTab, setLibraryTab] = useState<'media' | 'nodes'>('media')
@@ -249,7 +254,10 @@ export default function StudioCanvas() {
     void ipcApi
       .request('studio.ffmpeg')
       .then((v) => {
-        if (active) setAvailable(v)
+        if (active) {
+          setAvailable(v)
+          setFfmpegChecked(true)
+        }
       })
       .catch(report)
     return () => {
@@ -371,10 +379,10 @@ export default function StudioCanvas() {
       setBusy(false)
     }
   }
-  function runNodes(targets?: string[], regenerate?: string) {
+  function runNodes(targets?: string[], regenerate?: string, batchApprove?: boolean) {
     if (locked || dirty) return
     void command(async () => {
-      if (!(await ipcApi.request('studio.run', { project, scope, revision, targets, regenerate })))
+      if (!(await ipcApi.request('studio.run', { project, scope, revision, targets, regenerate, batchApprove })))
         throw Error(storyLabel('already_running'))
       setJobs((state) => ({ ...state, running: true }))
     })
@@ -1028,6 +1036,7 @@ export default function StudioCanvas() {
                 setInspectorOpen(true)
               }}
               onRegenerate={(nodeId) => runNodes([nodeId], nodeId)}
+              onRetryFailed={(targetIds) => runNodes(targetIds, undefined, true)}
               onAssemblePreview={(novelId) =>
                 assembleStoryboard(novelId, { autoPreview: available, autoExport: false, autoSubtitles: true }, true)
               }
@@ -1085,6 +1094,11 @@ export default function StudioCanvas() {
                       </Button>
                     )}
                   </div>
+                  {ffmpegChecked && !available && (
+                    <div className="studio-viewfinder-ffmpeg">
+                      <FfmpegSetup available={available} installed={() => setAvailable(true)} zh={zh} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

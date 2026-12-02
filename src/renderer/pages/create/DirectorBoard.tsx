@@ -13,6 +13,7 @@ interface Props {
   running: boolean
   onSelectNode: (id: string) => void
   onRegenerate: (nodeId: string) => void
+  onRetryFailed: (targetIds: string[]) => void
   onAssemblePreview: (novelId: string) => void
   onOpenAutopilot: () => void
 }
@@ -36,6 +37,7 @@ export default function DirectorBoard({
   running,
   onSelectNode,
   onRegenerate,
+  onRetryFailed,
   onAssemblePreview,
   onOpenAutopilot
 }: Props) {
@@ -74,6 +76,13 @@ export default function DirectorBoard({
     imgTotal = 0,
     voiceTotal = 0,
     vidTotal = 0
+  const failedIds: string[] = []
+  const collectFailed = (nodeId: string | undefined, state: StudioNodeState | undefined) => {
+    if (!nodeId || !state) return
+    if ((state.state === 'failed' || state.state === 'paused') && state.retryable !== false) {
+      failedIds.push(nodeId)
+    }
+  }
 
   const cards = shots.map((shot, index) => {
     const childIds = new Set(project.edges.filter((edge) => edge.source === shot.id).map((edge) => edge.target))
@@ -86,14 +95,17 @@ export default function DirectorBoard({
     if (imageNode) {
       imgTotal++
       if (imageState?.asset || imageNode.asset) imgDone++
+      collectFailed(imageNode.id, imageState)
     }
     if (speechNode) {
       voiceTotal++
       if (speechState?.asset || speechNode.asset) voiceDone++
+      collectFailed(speechNode.id, speechState)
     }
     if (videoNode) {
       vidTotal++
       if (videoState?.asset || videoNode.asset) vidDone++
+      collectFailed(videoNode.id, videoState)
     }
     return {
       shot,
@@ -109,6 +121,7 @@ export default function DirectorBoard({
       videoAsset: videoState?.asset ?? videoNode?.asset
     }
   })
+  collectFailed(musicNode?.id, musicState)
 
   return (
     <div className="studio-director-board">
@@ -121,10 +134,22 @@ export default function DirectorBoard({
             {musicNode ? ` · BGM ${musicAsset ? 1 : 0}/1` : ''}
             {' · '}
             {zh ? '动画' : 'Video'} {vidDone}/{vidTotal}
+            {failedIds.length > 0 ? ` · ${zh ? '失败' : 'Failed'} ${failedIds.length}` : ''}
             {running ? (zh ? ' · 全自动生成中…' : ' · Autopilot running…') : ''}
           </p>
         </div>
         <div className="studio-director-header-actions">
+          {failedIds.length > 0 && (
+            <Button
+              size="sm"
+              type="button"
+              variant="outline"
+              disabled={disabled || running}
+              onClick={() => onRetryFailed(failedIds)}>
+              <RefreshCw size={14} aria-hidden />
+              {zh ? `一键重试失败项 (${failedIds.length})` : `Retry Failed (${failedIds.length})`}
+            </Button>
+          )}
           <Button
             size="sm"
             type="button"
@@ -153,7 +178,7 @@ export default function DirectorBoard({
             <p className="studio-shot-narration">{card.shot.shot?.narration || card.shot.text}</p>
             {card.shot.shot?.camera && <small className="studio-shot-meta">{card.shot.shot.camera}</small>}
 
-            <div className="studio-shot-media">
+            <div className="studio-shot-media" data-aspect={project.aspect}>
               {card.videoAsset ? (
                 <AssetPreview asset={card.videoAsset} />
               ) : card.imageAsset ? (

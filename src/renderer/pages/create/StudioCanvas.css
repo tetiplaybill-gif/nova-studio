@@ -888,6 +888,31 @@
   display: grid;
   place-items: center;
 }
+.studio-shot-media[data-aspect='9:16'] {
+  aspect-ratio: 9 / 16;
+  max-height: 300px;
+}
+.studio-shot-media[data-aspect='1:1'] {
+  aspect-ratio: 1 / 1;
+  max-height: 240px;
+}
+.studio-draft-prompt {
+  min-height: 58px !important;
+  font-size: 12px;
+}
+.studio-viewfinder-ffmpeg {
+  margin-top: 10px;
+  max-width: 440px;
+  padding: 8px 12px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  border: 1px dashed var(--rim);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  font-size: 12px;
+  color: var(--dim);
+}
+.studio-viewfinder-ffmpeg button {
+  margin-left: 8px;
+}
 .studio-shot-media img,
 .studio-shot-media video {
   width: 100%;
