@@ -15,6 +15,7 @@ import {
   type LocalSpeechVoice
 } from '@shared/ai/localVoice'
 import type { NovaMediaModel } from '@shared/ipc/schemas/novaMedia'
+import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 
 import type { LocalVoiceStatus, SpeechModelDefinition, TranscriptionModelDefinition } from '../voiceModelTypes'
 import { checkAbort, VoiceRuntimeError } from '../VoiceRuntimeError'
@@ -89,7 +90,7 @@ export function createNovaTranscriptionModel(options: TranscriptionOptions): Tra
 
 /** The speech model read-aloud uses: the one picked in Create → Speech, else a sensible default. */
 export function pickSpeechModel(models: NovaMediaModel[], preferred: string): NovaMediaModel | null {
-  const speech = models.filter((model) => model.type === 'speech')
+  const speech = models.filter((model) => supportsNovaMediaType(model, 'speech'))
   return (
     speech.find((model) => model.id === preferred) ??
     speech.find((model) => model.id.includes('gpt-4o-mini-tts')) ??

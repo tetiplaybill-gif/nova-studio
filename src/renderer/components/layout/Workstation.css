@@ -509,7 +509,7 @@
   color: white;
 }
 .obs-chat-batch button[data-variant='destructive']:enabled:is(:hover, :focus-visible) {
-  background: var(--color-destructive-hover);
+  background: var(--cs-destructive-hover);
 }
 
 .obs-chat-tree summary[data-drop-active='true'] {

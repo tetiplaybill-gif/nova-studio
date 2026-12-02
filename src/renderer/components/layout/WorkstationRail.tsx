@@ -77,7 +77,7 @@ function subscribeToCompactWidth(listener: () => void) {
 }
 const isCompactWidth = () => window.matchMedia(compactQuery).matches
 
-export function WorkstationRail(_props: { isFullscreen: boolean }) {
+export function WorkstationRail() {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const { activeTab, tabs, setActiveTab, openTab } = useTabs()
@@ -143,6 +143,7 @@ export function WorkstationRail(_props: { isFullscreen: boolean }) {
                 type="button"
                 title={t('nova_ui.nav.home')}
                 aria-label={t('nova_ui.nav.home')}
+                data-workstation-home
                 aria-current={current === '/app/home' ? 'page' : undefined}
                 onClick={() => go('/app/home')}>
                 <House size={15} aria-hidden="true" />
@@ -188,6 +189,7 @@ export function WorkstationRail(_props: { isFullscreen: boolean }) {
                   type="button"
                   title={t('nova_ui.nav.home')}
                   aria-label={t('nova_ui.nav.home')}
+                  data-workstation-home
                   aria-current={current === '/app/home' ? 'page' : undefined}
                   onClick={() => go('/app/home')}>
                   <House size={15} aria-hidden="true" />
@@ -374,6 +376,7 @@ export function WorkstationRail(_props: { isFullscreen: boolean }) {
               <button
                 type="button"
                 key={url}
+                data-tool-route={url}
                 aria-current={current === url ? 'page' : undefined}
                 onClick={() => {
                   go(url)

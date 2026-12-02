@@ -7,13 +7,14 @@ import { ipcApi } from '@renderer/ipc'
 import { NOVA_KEY_LABEL, NOVA_PROVIDER_ID } from '@shared/data/presets/nova'
 import type { NovaAccountSummary, NovaStatus } from '@shared/ipc/schemas/nova'
 import type { NovaMediaError, NovaMediaModel, NovaMediaModelType } from '@shared/ipc/schemas/novaMedia'
-import { preferredForType } from '@shared/types/workstationDefaults'
+import { preferredForType, supportsNovaMediaType } from '@shared/types/workstationDefaults'
 
 let cached: NovaMediaModel[] | null = null
 const NOVA_ACCOUNT_CHANGED_EVENT = 'nova-account-changed'
 
 export function notifyNovaAccountChanged(): void {
   cached = null
+  void ipcApi.request('nova.media.catalog', { refresh: true }).catch(() => {})
   window.dispatchEvent(new Event(NOVA_ACCOUNT_CHANGED_EVENT))
 }
 
@@ -27,7 +28,9 @@ export function useNovaCatalog(filter: NovaMediaModelType | ((model: NovaMediaMo
   const [predicate] = useState(() => (typeof filter === 'function' ? filter : undefined))
   const type = typeof filter === 'string' ? filter : undefined
   const models = useMemo(() => {
-    const available = type ? catalog.filter((m) => m.type === type) : catalog.filter(predicate ?? (() => true))
+    const available = type
+      ? catalog.filter((m) => supportsNovaMediaType(m, type))
+      : catalog.filter(predicate ?? (() => true))
     const preferred = type && preferredForType(defaults ?? {}, type)
     const index = preferred ? available.findIndex((m) => m.id === preferred) : -1
     if (index > 0) available.unshift(...available.splice(index, 1))
@@ -49,6 +52,10 @@ export function useNovaCatalog(filter: NovaMediaModelType | ((model: NovaMediaMo
       setModels(result.data)
       setError(null)
     } else {
+      if (result.error === 'no_key') {
+        cached = null
+        setModels([])
+      }
       setError(result)
     }
     setLoading(false)

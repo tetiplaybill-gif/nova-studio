@@ -262,7 +262,7 @@ const AppShellContent = () => {
         {tabBar}
       </div>
       <div className="obs-workbench-body">
-        <WorkstationRail isFullscreen={isFullscreen} />
+        <WorkstationRail />
         <main data-ui="app.content" className="obs-document-stage">
           <ResourceViewSourceProvider>
             {tabs

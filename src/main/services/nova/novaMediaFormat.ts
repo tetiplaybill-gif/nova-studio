@@ -64,7 +64,7 @@ export function parseCatalog(body: unknown): NovaMediaModel[] {
   for (const item of data) {
     if (!item || typeof item !== 'object') continue
     const row = item as Record<string, unknown>
-    if (typeof row.id !== 'string' || !row.id) continue
+    if (typeof row.id !== 'string' || !row.id || row.prepaid_available === false) continue
     const type = NOVA_MEDIA_MODEL_TYPES.includes(row.type as NovaMediaModelType)
       ? (row.type as NovaMediaModelType)
       : 'chat'
@@ -85,7 +85,7 @@ export function parseCatalog(body: unknown): NovaMediaModel[] {
       }),
       pricing: numericRecord(pricing),
       voices: asStrings(row.supported_voices),
-      video: type === 'video' ? parseVideo(row, pricing) : null
+      video: type === 'video' || asStrings(row.endpoints).includes('/v1/videos') ? parseVideo(row, pricing) : null
     })
   }
   return models

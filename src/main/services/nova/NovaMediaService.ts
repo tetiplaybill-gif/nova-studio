@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -6,7 +6,9 @@ import { BrowserWindow, dialog, Notification, shell } from 'electron'
 
 import { application } from '@application'
 import { loggerService } from '@logger'
+import { rememberNovaContract } from '@main/ai/provider/novaModelCatalog'
 import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+import { notifyDataApiDataChange } from '@main/data/dataApiDataChange'
 import { providerService } from '@main/data/services/ProviderService'
 import { NOVA_API_BASE_URL, NOVA_DEFAULT_MODEL_ID, NOVA_TRANSCRIPTION_MODEL } from '@shared/data/presets/nova'
 import type {
@@ -23,6 +25,7 @@ import type {
   NovaVideoJobStatus,
   NovaVoiceSettings
 } from '@shared/ipc/schemas/novaMedia'
+import { defaultNovaTextModel } from '@shared/types/workstationDefaults'
 
 import {
   decodeImageDataUrl,
@@ -72,6 +75,12 @@ interface Store {
   settings: NovaVoiceSettings
 }
 
+interface AccountCatalog {
+  fingerprint: string
+  cached?: { at: number; models: NovaMediaModel[] }
+  pending?: Promise<Result<NovaMediaModel[]>>
+}
+
 /**
  * Everything NOVA Studio generates through the NOVA API besides chat and images: video jobs (submitted,
  * polled and downloaded here so they finish while the page is closed), speech, transcripts, extractions
@@ -86,14 +95,15 @@ export class NovaMediaService extends BaseService {
     transcripts: [],
     settings: { transcriptionModel: NOVA_TRANSCRIPTION_MODEL, speechModel: '', speechVoice: '' }
   }
-  private catalogPending: Promise<Result<NovaMediaModel[]>> | null = null
-  private catalogCache: { at: number; models: NovaMediaModel[] } | null = null
+  private accountCatalog?: AccountCatalog
   private nextPoll = new Map<string, number>()
   private polling = false
   private saving: Promise<void> = Promise.resolve()
 
   protected async onInit(): Promise<void> {
     await this.load()
+    // Warm the signed-in account asynchronously so reopening a saved chat gets current model controls.
+    void this.catalog()
     // Jobs left running at the last quit carry on: NOVA kept generating them.
     this.registerInterval(() => void this.pollJobs(), POLL_TICK_MS)
   }
@@ -130,13 +140,14 @@ export class NovaMediaService extends BaseService {
 
   private save(): Promise<void> {
     const snapshot = JSON.stringify(this.store)
-    this.saving = this.saving.then(async () => {
+    const write = this.saving.then(async () => {
       const target = this.dir('index.json')
       await fs.mkdir(path.dirname(target), { recursive: true })
       await fs.writeFile(`${target}.tmp`, snapshot)
       await fs.rename(`${target}.tmp`, target)
     })
-    return this.saving.catch((error) => logger.error('Could not save the NOVA media index', error as Error))
+    this.saving = write.catch((error) => logger.error('Could not save the NOVA media index', error as Error))
+    return this.saving
   }
 
   // ─── NOVA API ────────────────────────────────────────────────────────
@@ -152,8 +163,13 @@ export class NovaMediaService extends BaseService {
     return key
   }
 
-  private async request(apiPath: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
-    const headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${this.key()}` }
+  private async request(
+    apiPath: string,
+    init: RequestInit = {},
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    key = this.key()
+  ): Promise<Response> {
+    const headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${key}` }
     let response: Response
     try {
       response = await fetch(`${NOVA_API_BASE_URL}${apiPath}`, {
@@ -181,52 +197,81 @@ export class NovaMediaService extends BaseService {
   }
 
   async catalog(refresh = false): Promise<Result<NovaMediaModel[]>> {
-    if (!refresh && this.catalogCache && Date.now() - this.catalogCache.at < CATALOG_TTL_MS)
-      return { ok: true, data: this.catalogCache.models }
-    this.catalogPending ??= this.fetchCatalog().finally(() => {
-      this.catalogPending = null
+    let key: string
+    try {
+      key = this.key()
+    } catch (error) {
+      this.accountCatalog = undefined
+      return fail(error)
+    }
+    const fingerprint = createHash('sha256').update(key).digest('hex')
+    if (this.accountCatalog?.fingerprint !== fingerprint) this.accountCatalog = { fingerprint }
+    const account = this.accountCatalog
+    if (!refresh && account.cached && Date.now() - account.cached.at < CATALOG_TTL_MS)
+      return { ok: true, data: account.cached.models }
+    account.pending ??= this.fetchCatalog(account, key).finally(() => {
+      account.pending = undefined
     })
-    return this.catalogPending
+    return account.pending
   }
   async catalogHealth(): Promise<'online' | 'cached' | 'offline' | 'unconfigured'> {
-    const last = this.catalogCache
+    const last = this.accountCatalog?.cached
     const result = await this.catalog(true)
     if (!result.ok) return result.error === 'no_key' ? 'unconfigured' : 'offline'
-    return last === this.catalogCache ? 'cached' : 'online'
+    return last === this.accountCatalog?.cached ? 'cached' : 'online'
   }
-  private async fetchCatalog(): Promise<Result<NovaMediaModel[]>> {
+  private async fetchCatalog(account: AccountCatalog, key: string): Promise<Result<NovaMediaModel[]>> {
     try {
-      const response = await this.request('/models?output_modalities=all', {}, 30_000)
-      const models = parseCatalog(await response.json())
-      this.catalogCache = { at: Date.now(), models }
+      const response = await this.request('/models?output_modalities=all&available_only=1', {}, 30_000, key)
+      const body = await response.json()
+      if (!Array.isArray(body?.data)) throw new NovaApiError('unavailable')
+      const models = parseCatalog(body)
+      if (account !== this.accountCatalog) return { ok: false, error: 'no_key' }
+      let changed = false
+      for (const row of body.data) {
+        if (row && typeof row === 'object' && rememberNovaContract(row)) changed = true
+      }
+      account.cached = { at: Date.now(), models }
+      if (changed)
+        notifyDataApiDataChange([{ endpoint: '/models', kind: 'projection' }, { endpoint: '/models/:uniqueModelId*' }])
       return { ok: true, data: models }
     } catch (error) {
+      if (account !== this.accountCatalog) return { ok: false, error: 'no_key' }
       if (error instanceof NovaApiError && error.code === 'no_key') {
-        this.catalogCache = null
+        account.cached = undefined
         return fail(error)
       }
-      if (this.catalogCache) return { ok: true, data: this.catalogCache.models }
+      if (account.cached) return { ok: true, data: account.cached.models }
       return fail(error)
     }
   }
 
   /** Rewrites a short idea as a detailed prompt with NOVA's default chat model. */
-  async enhancePrompt(prompt: string, kind: 'video' | 'speech'): Promise<Result<string>> {
+  async enhancePrompt(prompt: string, kind: 'video' | 'speech', modelId?: string): Promise<Result<string>> {
     const instruction =
       kind === 'video'
         ? 'Rewrite the user idea as one vivid prompt for an AI video model: subject, action, setting, camera movement, lighting and style, in under 120 words. Keep the language the user wrote in. Reply with the prompt only.'
         : 'Polish the text so it reads naturally aloud. Keep its meaning and language. Reply with the text only.'
     try {
-      const body = await this.json<{ choices?: Array<{ message?: { content?: unknown } }> }>('/chat/completions', {
-        model: NOVA_DEFAULT_MODEL_ID,
-        messages: [
-          { role: 'system', content: instruction },
-          { role: 'user', content: prompt }
-        ],
-        max_tokens: 600
-      })
+      if (!modelId) {
+        const catalog = await this.catalog()
+        if (!catalog.ok) return catalog
+        modelId = defaultNovaTextModel(catalog.data, NOVA_DEFAULT_MODEL_ID)?.id
+        if (!modelId) throw new NovaApiError('not_found')
+      }
+      const body = await this.json<{ choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }>(
+        '/chat/completions',
+        {
+          model: modelId,
+          messages: [
+            { role: 'system', content: instruction },
+            { role: 'user', content: prompt }
+          ],
+          max_tokens: 600
+        }
+      )
       const text = body.choices?.[0]?.message?.content
-      return typeof text === 'string' && text.trim()
+      return body.choices?.[0]?.finish_reason !== 'error' && typeof text === 'string' && text.trim()
         ? { ok: true, data: text.trim() }
         : fail(new NovaApiError('unavailable'))
     } catch (error) {
@@ -252,9 +297,9 @@ export class NovaMediaService extends BaseService {
     )
   }
 
-  async studioCopilot(context: string): Promise<string> {
+  async studioCopilot(context: string, model: string): Promise<string> {
     const result = await this.json<{ choices?: { message?: { content?: unknown } }[] }>('/chat/completions', {
-      model: NOVA_DEFAULT_MODEL_ID,
+      model,
       max_tokens: 600,
       messages: [
         {
@@ -284,7 +329,12 @@ export class NovaMediaService extends BaseService {
     })
     const answer = result.choices?.[0]
     const text = answer?.message?.content
-    if (answer?.finish_reason === 'length' || typeof text !== 'string' || !text.trim() || text.length > 55000)
+    if (
+      ['length', 'error', 'content_filter'].includes(answer?.finish_reason ?? '') ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.length > 55000
+    )
       throw Error('Storyboard response incomplete')
     return text
   }
@@ -298,6 +348,7 @@ export class NovaMediaService extends BaseService {
         model,
         prompt,
         n: 1,
+        response_format: 'b64_json',
         ...(references.length && {
           input_references: references.map((url) => ({ type: 'image_url', image_url: { url } }))
         })
@@ -741,9 +792,14 @@ export class NovaMediaService extends BaseService {
       try {
         audio = await this.speechAudio(input)
       } catch (error) {
-        // Some voices (Gemini TTS) only send raw audio, which is saved as WAV instead.
-        if (format !== 'mp3' || !(error instanceof NovaApiError) || error.code !== 'invalid_request') throw error
-        format = 'wav'
+        if (!(error instanceof NovaApiError) || error.status !== 400) throw error
+        const alternative = format === 'mp3' ? 'pcm' : 'mp3'
+        const explicitFormat = new RegExp(
+          `only supports? (?:the )?['"]?${alternative}\\b|(?:format|mp3|pcm).*?(?:use|supports?|expected).*?\\b${alternative}\\b`,
+          'i'
+        )
+        if (!explicitFormat.test(error.message)) throw error
+        format = alternative === 'pcm' ? 'wav' : 'mp3'
         audio = await this.speechAudio({ ...input, format })
       }
       const id = randomUUID()
@@ -806,11 +862,20 @@ export class NovaMediaService extends BaseService {
     if (language) form.append('language', language)
     form.append('file', new Blob([new Uint8Array(audio)]), fileName)
     const response = await this.request('/audio/transcriptions', { method: 'POST', body: form }, 300_000)
-    const body = (await response.json()) as { text?: unknown; language?: unknown; duration?: unknown }
+    const body = (await response.json()) as {
+      text?: unknown
+      language?: unknown
+      duration?: unknown
+      usage?: { seconds?: unknown }
+    }
+    if (typeof body.text !== 'string') throw new NovaApiError('unavailable')
+    const seconds = [body.duration, body.usage?.seconds].find(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+    )
     return {
-      text: typeof body.text === 'string' ? body.text : '',
+      text: body.text,
       language: typeof body.language === 'string' ? body.language : (language ?? null),
-      durationSeconds: typeof body.duration === 'number' ? body.duration : null
+      durationSeconds: seconds ?? null
     }
   }
 

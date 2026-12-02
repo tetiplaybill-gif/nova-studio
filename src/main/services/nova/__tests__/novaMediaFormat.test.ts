@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { supportsNovaMediaType, supportsWorkstationRole } from '@shared/types/workstationDefaults'
+
 import { parseCatalog, pcmFormat, pcmToWav, providerOptions, voiceLocale } from '../novaMediaFormat'
 
 describe('parseCatalog', () => {
@@ -107,4 +109,29 @@ describe('providerOptions', () => {
       providerOptions({ model: 'kwaivgi/kling-v3.0-pro', options: { negative_prompt: '' }, providers: [] })
     ).toBeNull()
   })
+})
+
+it('preserves mixed chat, image and video endpoints through the media picker and the workspace', () => {
+  const [m, ...rest] = parseCatalog({
+    data: [
+      {
+        id: 'vendor/mixed',
+        type: 'chat',
+        endpoints: ['/v1/chat/completions', '/v1/videos', '/v1/images'],
+        architecture: { input_modalities: ['text', 'image'], output_modalities: ['text', 'image', 'video'] },
+        supported_parameters: ['tools'],
+        video: { supported_durations: [6, 8] }
+      },
+      { id: 'vendor/unavailable', type: 'video', prepaid_available: false }
+    ]
+  })
+  expect(rest).toEqual([])
+  expect(m.video?.durations).toEqual([6, 8])
+  expect(m.supportsTools).toBe(true)
+  expect(
+    ['chat', 'image', 'video'].map((type) => supportsNovaMediaType(m, type as 'chat' | 'image' | 'video'))
+  ).toEqual([true, true, true])
+  expect(supportsWorkstationRole(m, 'vision')).toBe(true)
+  expect(supportsNovaMediaType({ ...m, outputModalities: ['image'] }, 'chat')).toBe(false)
+  expect(supportsWorkstationRole({ ...m, endpoints: ['/v1/images'] }, 'video')).toBe(false)
 })

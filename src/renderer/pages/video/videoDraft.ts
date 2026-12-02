@@ -1,4 +1,5 @@
 import type { NovaMediaModel, NovaVideoMode } from '@shared/ipc/schemas/novaMedia'
+import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 import { videoEstimateUsd } from '@shared/utils/novaVideo'
 
 /** Everything the composer holds before a job is submitted. */
@@ -57,7 +58,7 @@ export function modelsForMode(models: readonly NovaMediaModel[], mode: NovaVideo
     upscale: isUpscaler,
     avatar: isAvatar
   }
-  return models.filter((model) => model.type === 'video' && fits[mode](model))
+  return models.filter((model) => supportsNovaMediaType(model, 'video') && fits[mode](model))
 }
 
 /** Settings a model does not offer are dropped, and missing ones get the model's first choice. */

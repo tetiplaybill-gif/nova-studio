@@ -136,6 +136,15 @@ async function enrichFetchedModels(providerId: string, fetchedModels: Partial<Mo
     const keepFetchedName = !!base.name && base.name !== base.apiModelId
 
     for (const field of REGISTRY_FIELDS) {
+      if (
+        providerId === 'nova' &&
+        (field === 'reasoning' ||
+          (['capabilities', 'contextWindow', 'maxOutputTokens', 'inputModalities', 'outputModalities'].includes(
+            field
+          ) &&
+            base[field] !== undefined))
+      )
+        continue
       if (field === 'endpointTypes' && base.endpointTypes?.length) {
         continue
       }

@@ -35,6 +35,7 @@ import {
 import { isProviderIdentityAvailable, providerService } from '@data/services/ProviderService'
 import { insertManyWithOrderKey } from '@data/services/utils/orderKey'
 import { loggerService } from '@logger'
+import { applyNovaContract } from '@main/ai/provider/novaModelCatalog'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
 import type { CreateModelDto, ListModelsQuery, UpdateModelDto } from '@shared/data/api/schemas/models'
 import {
@@ -766,7 +767,7 @@ class ModelService {
       tx,
       rows.map((row) => row.providerId)
     )
-    return rows.flatMap((row) => {
+    const models = rows.flatMap<Model>((row) => {
       const providerContext = providerContexts.get(row.providerId)
       if (!providerContext) return []
       if (row.presetModelId) {
@@ -887,6 +888,7 @@ class ModelService {
         return model
       }
     })
+    return models.map(applyNovaContract)
   }
 
   /**

@@ -1,6 +1,7 @@
 import type { NovaMediaModel } from '@shared/ipc/schemas/novaMedia'
 import type { ProjectAnalysis } from '@shared/ipc/schemas/workstation'
 import type { ModelRecommendation, WorkspaceModelRole } from '@shared/types/workstation'
+import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 
 interface Facts {
   context?: number
@@ -36,7 +37,7 @@ export function recommendModels(
       return Number.isFinite(value) && value >= 0 ? value : undefined
     }
     const options = catalog
-      .filter((model) => model.type === type)
+      .filter((model) => supportsNovaMediaType(model, type))
       .sort(
         (a, b) =>
           fit(b) - fit(a) ||
