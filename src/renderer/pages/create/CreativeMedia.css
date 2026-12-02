@@ -1,3 +1,4 @@
+/* NOVA Studio Creative Media Rooms (Image & Video) — Obsidian Atelier & Alabaster Studio */
 .creative-image-room,
 .creative-video-room {
   container: creative-media / inline-size;
@@ -5,12 +6,14 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--background);
+  background: var(--prism-canvas, var(--background));
 }
+
 .creative-image-room {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(238px, 31cqi, 330px);
+  grid-template-columns: minmax(0, 1fr) clamp(256px, 31cqi, 344px);
 }
+
 .creative-image-stage,
 .creative-video-stage,
 .creative-video-room,
@@ -20,34 +23,43 @@
   min-height: 0;
   min-width: 0;
 }
+
 .creative-video-stage,
 .creative-image-stage {
   flex: 1;
 }
+
 .creative-media-head,
 .creative-video-stage > footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   flex: none;
-  height: 34px;
-  padding-inline: 10px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--foreground);
-  font-size: 12px;
+  height: 38px;
+  padding-inline: 14px;
+  background: color-mix(in srgb, var(--prism-panel, var(--card)) 88%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--prism-line, var(--border-subtle));
+  color: var(--prism-ink, var(--foreground));
+  font-size: 12.5px;
+  font-weight: 560;
 }
+
 .creative-video-stage > footer {
-  border-block: 1px solid var(--border-subtle) 0;
-  font-size: 11px;
-  color: var(--muted-foreground);
+  border-bottom: 0;
+  border-top: 1px solid var(--prism-line, var(--border-subtle));
+  font-size: 11.5px;
+  font-weight: 460;
+  color: var(--prism-muted, var(--muted-foreground));
 }
+
 .creative-video-stage > footer span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .creative-image-viewer,
 .creative-video-viewer {
   flex: 1;
@@ -55,99 +67,135 @@
   min-width: 0;
   overflow: hidden;
   position: relative;
-  background-image: radial-gradient(color-mix(in srgb, var(--border) 72%, transparent) 1px, transparent 1px);
-  background-size: 17px 17px;
+  background-color: var(--prism-canvas, var(--background));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--prism-ink, var(--border)) 11%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
 }
+
 .creative-image-viewer {
   display: flex;
   flex-direction: column;
 }
+
 .creative-image-templates {
   display: flex;
-  padding: 12px;
+  padding: 18px;
   align-items: center;
   justify-content: center;
   flex: 1;
   min-height: 0;
 }
+
 .creative-image-settings {
-  border-inline-start: 1px solid var(--border-subtle);
-  background: var(--card);
+  border-inline-start: 1px solid var(--prism-line, var(--border-subtle));
+  background: var(--prism-panel, var(--card));
 }
+
 .creative-image-composer {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 9px;
+  padding: 12px;
 }
+
 .creative-image-expand {
-  padding: 10px;
+  padding: 12px;
 }
+
 .creative-image-composer [data-composer-toolbar] {
   flex-wrap: wrap;
 }
+
 .creative-video-viewer {
   display: grid;
   place-items: center;
-  padding: clamp(10px, 3cqi, 32px);
+  padding: clamp(14px, 3cqi, 36px);
 }
+
 .creative-video-viewer > video {
   width: 100%;
   height: 100%;
   min-height: 0;
   object-fit: contain;
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
+  box-shadow: 0 20px 54px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 56%));
 }
+
 .creative-media-empty {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 7px;
-  width: min(100%, 410px);
+  gap: 9px;
+  width: min(100%, 440px);
   aspect-ratio: 16 / 9;
   min-height: 0;
   max-height: 100%;
   overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--background);
-  color: var(--muted-foreground);
+  padding: 20px;
+  border: 1px solid var(--prism-line, var(--border-subtle));
+  border-radius: calc(16px * var(--prism-radius-scale, 1));
+  background:
+    radial-gradient(
+      ellipse 70% 60% at 50% 0%,
+      color-mix(in srgb, var(--prism-accent, var(--primary)) 12%, transparent),
+      transparent 72%
+    ),
+    var(--prism-panel, var(--card));
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 14px 36px light-dark(rgb(15 23 42 / 7%), rgb(0 0 0 / 34%));
+  color: var(--prism-muted, var(--muted-foreground));
   text-align: center;
 }
+
 .creative-media-empty strong {
-  color: var(--foreground);
-  font-weight: 560;
+  color: var(--prism-ink, var(--foreground));
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
+
 .creative-media-empty span {
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
+
 .creative-video-takes {
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 39%;
+  max-height: 40%;
   overflow: auto;
-  background: var(--card);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--prism-panel, var(--card));
+  border-top: 1px solid var(--prism-line, var(--border-subtle));
 }
+
 .creative-video-takes .creative-video-library-toolbar {
-  padding: 5px 8px;
+  padding: 8px 12px;
 }
+
 .creative-video-takes .creative-video-library-toolbar input {
   max-width: min(100%, 30cqi);
 }
+
 .creative-video-strip {
   min-height: 0;
   overflow: auto;
-  padding: 7px;
+  padding: 10px 12px;
 }
+
 .creative-video-strip-items {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(126px, 160px);
-  gap: 6px;
+  grid-auto-columns: minmax(134px, 168px);
+  gap: 8px;
   width: max-content;
 }
+
 @container optical (max-width: 700px) {
   .creative-image-room {
     grid-template-columns: minmax(0, 1fr);
@@ -156,7 +204,7 @@
   }
   .creative-image-settings {
     border-inline-start: 0;
-    border-top: 1px solid var(--border-subtle);
+    border-top: 1px solid var(--prism-line, var(--border-subtle));
     max-height: 48vh;
   }
   .creative-video-takes {

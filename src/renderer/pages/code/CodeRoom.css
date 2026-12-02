@@ -1,53 +1,69 @@
+/* NOVA Code Room — Obsidian Atelier & Alabaster Studio */
 [data-ui='code.view'] {
   container: code-room / inline-size;
   color: var(--prism-ink, var(--foreground));
   background: var(--prism-canvas, var(--background));
 }
+
 [data-ui='code.navigation'] {
-  width: clamp(176px, 23%, 272px);
+  width: clamp(184px, 23%, 278px);
   background: var(--prism-panel, var(--card));
   border-inline-end: 1px solid var(--prism-line, var(--border));
 }
+
 .prism-code-nav-title {
   display: flex;
   align-items: center;
   flex: none;
   gap: 8px;
   margin: 0;
-  padding: 15px 14px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--prism-line, var(--border));
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
   font-size: 14px;
   font-weight: 640;
   letter-spacing: -0.02em;
 }
+
 .prism-code-nav-title svg {
   color: var(--prism-accent, var(--primary));
 }
+
 [data-ui='code.navigation'] [data-selected] {
   border: 1px solid transparent;
-  min-height: 42px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  min-height: 44px;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
+
 [data-ui='code.navigation'] [data-selected='true'] {
-  border-color: color-mix(in srgb, var(--prism-accent, var(--primary)) 30%, var(--prism-line, var(--border)));
+  border-color: color-mix(in srgb, var(--prism-accent, var(--primary)) 34%, var(--prism-line, var(--border)));
   background: linear-gradient(
-    118deg,
-    color-mix(in srgb, var(--prism-accent, var(--primary)) 13%, var(--prism-panel, var(--card))),
-    var(--prism-panel, var(--card))
+    125deg,
+    color-mix(in srgb, var(--prism-accent, var(--primary)) 16%, var(--prism-raised, var(--card))),
+    var(--prism-raised, var(--card))
   );
+  box-shadow: inset 2.5px 0 0 var(--prism-accent, var(--primary));
 }
+
 .prism-code-sheet {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: clamp(14px, 3cqi, 42px);
+  padding: clamp(16px, 3cqi, 44px);
 }
+
 .prism-code-sheet-inner {
-  max-width: 850px;
+  max-width: 860px;
   margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
+
 @container code-room (max-width: 640px) {
   [data-ui='code.view'] > div:first-child {
     flex-direction: column;
@@ -59,12 +75,12 @@
     border-bottom: 1px solid var(--prism-line, var(--border));
   }
   .prism-code-nav-title {
-    padding: 6px 14px;
+    padding: 8px 14px;
   }
   [data-ui='code.navigation'] [data-radix-scroll-area-viewport] .space-y-2 {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 3px;
+    gap: 4px;
   }
   [data-ui='code.navigation'] [data-selected] {
     margin: 0;

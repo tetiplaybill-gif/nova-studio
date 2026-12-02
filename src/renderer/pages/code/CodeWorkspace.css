@@ -1,3 +1,4 @@
+/* NOVA Code Workspace & Terminal Dock — Obsidian Atelier & Alabaster Studio */
 .obs-code-workspace {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -5,6 +6,7 @@
   min-height: 0;
   min-width: 0;
 }
+
 .obs-code-workspace .optical-scene-switch {
   display: flex;
   flex: 1;
@@ -12,121 +14,155 @@
   align-items: center;
   min-width: 0;
 }
+
 .obs-code-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   margin-inline-start: auto;
 }
+
 .obs-code-actions [aria-pressed='true'] {
-  background: var(--prism-wash);
+  background: var(--prism-accent-soft, var(--prism-wash));
   color: var(--prism-accent);
 }
+
 .obs-code-overview {
-  width: min(288px, calc(100vw - 38px));
+  width: min(296px, calc(100vw - 38px));
   padding: 8px;
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
+
 .obs-code-overview-title {
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
+
 .obs-code-overview button {
   justify-content: start;
 }
+
 .obs-code-terminal-dock {
   min-width: 0;
   overflow: auto;
-  max-height: 40vh;
-  padding: 0 10px 8px;
+  max-height: 42vh;
+  padding: 2px 12px 10px;
   border-top: 1px solid var(--prism-line);
   background: var(--prism-panel);
   color: var(--prism-ink);
+  box-shadow: 0 -8px 24px light-dark(rgb(15 23 42 / 5%), rgb(0 0 0 / 28%));
 }
+
 .obs-code-terminal-dock > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 30px;
+  min-height: 32px;
   font-size: 12px;
+  font-weight: 560;
 }
+
 .obs-code-terminal-dock .nova-repo-controls {
-  margin: 4px 0;
+  margin: 4px 0 6px;
 }
+
 .obs-code-terminal-dock .nova-repo-controls button {
-  padding: 3px 8px;
+  padding: 4px 10px;
   border: 1px solid var(--prism-line);
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
+  background: var(--prism-raised);
   color: var(--prism-ink);
 }
+
 .obs-code-terminal-dock .nova-repo-controls button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
+
 .obs-code-terminal-dock .nova-repo-terminal {
-  height: clamp(115px, 25vh, 220px);
+  height: clamp(120px, 25vh, 228px);
   color: var(--prism-ink);
   border: 1px solid var(--prism-line);
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
   overflow: hidden;
-  background: var(--prism-canvas);
-  padding: 5px;
+  background: var(--prism-well, var(--prism-canvas));
+  padding: 7px 9px;
 }
 
 .nova-code-intro {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 16px 16px 4px;
-  padding: 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--prism-accent, var(--ring)) 35%, var(--prism-line));
-  border-radius: calc(14px * var(--prism-radius-scale, 1));
-  background: color-mix(in srgb, var(--prism-accent, var(--ring)) 7%, var(--prism-panel));
+  margin: 16px 16px 6px;
+  padding: 15px 18px;
+  border: 1px solid color-mix(in srgb, var(--prism-accent, var(--ring)) 36%, var(--prism-line));
+  border-radius: calc(15px * var(--prism-radius-scale, 1));
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--prism-accent, var(--ring)) 13%, var(--prism-panel)),
+    var(--prism-panel) 72%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 8px 22px light-dark(rgb(15 23 42 / 5%), rgb(0 0 0 / 24%));
   color: var(--prism-ink);
 }
+
 .nova-code-intro > svg {
   flex: none;
   color: var(--prism-accent, var(--ring));
 }
+
 .nova-code-intro > div:first-of-type {
   flex: 1;
   min-width: 0;
 }
+
 .nova-code-intro h2 {
-  margin: 0 0 2px;
-  font-size: 14px;
-  font-weight: 600;
+  margin: 0 0 3px;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.018em;
 }
+
 .nova-code-intro p {
   margin: 0;
   color: var(--prism-muted);
   font-size: 12.5px;
+  line-height: 1.45;
 }
+
 .nova-code-intro-actions {
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: 7px;
 }
+
 .nova-code-intro-actions button {
   gap: 6px;
   white-space: nowrap;
 }
+
 @container (max-width: 620px) {
   .nova-code-intro {
     flex-wrap: wrap;
   }
 }
+
 .optical-code-tools:has(> .nova-code-intro) {
   flex-direction: column;
 }
+
 .optical-code-tools > .nova-code-intro {
   flex: none;
 }
+
 .optical-code-tools:has(> .nova-code-intro) > :not(.nova-code-intro) {
   flex: 1;
   min-height: 0;

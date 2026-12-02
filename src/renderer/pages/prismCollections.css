@@ -1,4 +1,4 @@
-/* Local workspace surfaces. Keep asset previews and editor syntax in their native color spaces. */
+/* NOVA Studio Collections (Knowledge, Notes, Files, Marketplace, Settings, Mini-Apps) */
 :is(
   [data-ui='knowledge.view'],
   [data-ui='notes.view'],
@@ -16,6 +16,7 @@
   color: var(--library-ink);
   background: var(--library-canvas);
 }
+
 :is(
   [data-ui='knowledge.navigation'],
   [data-ui='notes.navigation'],
@@ -23,12 +24,13 @@
   [data-ui='settings.navigation']
 ) {
   background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--library-light) 3%, var(--library-paper)),
-    var(--library-paper) 13rem
+    168deg,
+    color-mix(in srgb, var(--library-light) 4%, var(--library-paper)),
+    var(--library-paper) 14rem
   );
   border-inline-end: 1px solid var(--library-line);
 }
+
 :is(
     [data-ui='knowledge.navigation'],
     [data-ui='notes.navigation'],
@@ -37,114 +39,148 @@
   )
   [data-slot='menu-item'][data-active] {
   color: var(--library-ink);
-  border-radius: calc(8px * var(--prism-radius-scale, 1));
-  background: color-mix(in srgb, var(--library-light) 12%, var(--library-paper));
-  box-shadow: inset 2px 0 var(--library-light);
+  font-weight: 560;
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
+  background: color-mix(in srgb, var(--library-light) 14%, var(--library-paper));
+  box-shadow: inset 2.5px 0 0 var(--library-light);
 }
+
 [data-ui='settings.content'] {
   background: var(--library-canvas);
 }
+
 [data-ui='settings.content'] [data-prism-setting='card'] {
   --settings-group-background: var(--library-paper);
   border: 1px solid var(--library-line);
-  border-radius: calc(12px * var(--prism-radius-scale, 1));
-  box-shadow: inset 0 1px color-mix(in srgb, var(--library-ink) 5%, transparent);
+  border-radius: calc(14px * var(--prism-radius-scale, 1));
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 4px 16px light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 20%));
 }
+
 :is([data-ui='knowledge.navigation'], [data-ui='files.navigation'], [data-ui='settings.navigation'])
   [data-slot='page-header'] {
-  padding-block: 3px;
+  padding-block: 5px;
   color: var(--library-ink);
   border-color: var(--library-line);
 }
+
 :is([data-ui='knowledge.navigation'], [data-ui='files.navigation'], [data-ui='settings.navigation'])
   [data-slot='page-header']
   h2 {
-  font-weight: 600;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-weight: 620;
   letter-spacing: -0.02em;
 }
+
 [data-ui='notes.view'] .home-navbar {
-  background: var(--library-paper);
+  background: color-mix(in srgb, var(--library-paper) 90%, transparent);
+  backdrop-filter: blur(12px);
   border-color: var(--library-line);
 }
+
 [data-ui='notes.editor-footer'] {
   background: var(--library-paper);
   border-top: 1px solid var(--library-line);
   color: var(--library-mute);
   font-variant-numeric: tabular-nums;
 }
+
 [data-ui='files.row']:hover {
-  background-color: color-mix(in srgb, var(--library-light) 6%, var(--library-paper));
+  background-color: color-mix(in srgb, var(--library-light) 8%, var(--library-paper));
 }
+
 [data-ui='knowledge.empty'][data-prism-empty] {
   background:
     radial-gradient(
-      ellipse 30rem 17rem at 50% 45%,
-      color-mix(in srgb, var(--library-light) 9%, transparent),
-      transparent 90%
+      ellipse 34rem 18rem at 50% 42%,
+      color-mix(in srgb, var(--library-light) 12%, transparent),
+      transparent 88%
     ),
     var(--library-canvas);
 }
+
 [data-ui='knowledge.empty'][data-prism-empty] h3 {
   margin-bottom: 0.5rem;
   color: var(--library-ink);
-  font-size: clamp(1.1rem, 2.3vw, 1.65rem);
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-size: clamp(1.15rem, 2.3vw, 1.65rem);
   line-height: 1.3;
-  font-weight: 580;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.028em;
 }
+
 [data-ui='knowledge.empty'][data-prism-empty] p {
   font-size: 0.875rem;
   color: var(--library-mute);
 }
+
 [data-ui='marketplace.view'] {
   container: prism-catalog / inline-size;
   min-width: 0;
 }
+
 [data-prism-catalog-item] {
   background: var(--library-paper);
   border-color: var(--library-line);
-  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  border-radius: calc(13px * var(--prism-radius-scale, 1));
+  box-shadow: inset 0 1px 0 var(--prism-glint, transparent);
   transition:
     border-color 0.16s ease-out,
-    background-color 0.16s ease-out;
+    background-color 0.16s ease-out,
+    transform 0.16s ease-out,
+    box-shadow 0.16s ease-out;
 }
+
 [data-prism-catalog-item]:is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--library-light) 5%, var(--library-paper));
-  border-color: color-mix(in srgb, var(--library-light) 45%, var(--library-line));
+  background: color-mix(in srgb, var(--library-light) 6%, var(--prism-raised, var(--library-paper)));
+  border-color: color-mix(in srgb, var(--library-light) 46%, var(--library-line));
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 10px 26px light-dark(rgb(15 23 42 / 7%), rgb(0 0 0 / 32%));
 }
+
 :root[data-prism-motion='reduced'] [data-prism-catalog-item] {
   transition: none;
+  transform: none;
 }
+
 @media (prefers-reduced-motion: reduce) {
   [data-prism-catalog-item] {
     transition: none;
+    transform: none;
   }
 }
+
 [data-ui='notes.editor'] .prism-reading-column {
   width: min(calc(100% - 32px), 76ch);
   margin-inline: auto;
 }
+
 .prism-library-empty > svg {
   box-sizing: border-box;
-  width: 68px;
-  height: 68px;
-  padding: 17px;
+  width: 70px;
+  height: 70px;
+  padding: 18px;
   margin-bottom: 18px;
-  color: color-mix(in srgb, var(--library-light) 40%, var(--library-ink));
-  border: 1px solid color-mix(in srgb, var(--library-light) 26%, var(--library-line));
-  border-radius: 20px 20px 20px 7px;
+  color: var(--library-light);
+  border: 1px solid color-mix(in srgb, var(--library-light) 28%, var(--library-line));
+  border-radius: 20px 20px 20px 8px;
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--library-light) 12%, var(--library-paper)),
+    color-mix(in srgb, var(--library-light) 15%, var(--library-paper)),
     var(--library-paper) 78%
   );
   box-shadow:
-    inset 0 1px color-mix(in srgb, var(--library-ink) 7%, transparent),
-    0 5px 14px #0001;
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 10px 28px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 34%));
 }
+
 .prism-library-empty h3 {
-  font-size: clamp(1rem, 1.8vw, 1.4rem);
-  font-weight: 540;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-size: clamp(1.05rem, 1.8vw, 1.45rem);
+  font-weight: 580;
   letter-spacing: -0.025em;
   color: var(--library-ink);
 }

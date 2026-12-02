@@ -146,39 +146,58 @@
   transition: none;
 }
 
-/* Prism chat-mode start surface. */
+/* NOVA Studio Chat & Agent Start Surface — Obsidian Atelier & Alabaster Studio */
 .prism-greeting {
   gap: 0.55rem;
   padding-bottom: 22px;
 }
 .prism-greeting::before {
   width: min(92%, 980px);
-  height: clamp(300px, 62vh, 620px);
-  transform: translate(-50%, -22%);
-  background: radial-gradient(
-    ellipse 50% 50% at 50% 55%,
-    light-dark(rgb(84 150 214 / 24%), rgb(24 128 172 / 56%)),
-    light-dark(rgb(120 170 230 / 8%), rgb(16 84 128 / 26%)) 50%,
-    transparent 76%
-  );
+  height: clamp(280px, 56vh, 560px);
+  transform: translate(-50%, -24%);
+  background:
+    radial-gradient(
+      ellipse 44% 46% at 50% 50%,
+      light-dark(rgb(99 102 241 / 14%), rgb(99 102 241 / 24%)),
+      light-dark(rgb(139 92 246 / 6%), rgb(79 70 229 / 10%)) 50%,
+      transparent 76%
+    ),
+    radial-gradient(ellipse 34% 38% at 64% 58%, light-dark(rgb(14 165 233 / 9%), rgb(6 182 212 / 14%)), transparent 72%);
 }
 .prism-greeting-identity {
   gap: 8px;
-  font-size: 15px;
-  color: color-mix(in srgb, var(--prism-chat-ink, var(--foreground)) 72%, transparent);
+  font-size: 14.5px;
+  color: var(--prism-muted);
 }
 .prism-greeting h2 {
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
-  font-weight: 500;
-  letter-spacing: -0.028em;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-size: clamp(1.7rem, 3vw, 2.4rem);
+  font-weight: 600;
+  letter-spacing: -0.032em;
 }
 :is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer] {
-  border-radius: calc(18px * var(--prism-radius-scale, 1));
-  background: light-dark(rgb(255 255 255 / 82%), color-mix(in srgb, #23252b 80%, transparent));
-  backdrop-filter: blur(18px) saturate(1.2);
+  border-radius: calc(20px * var(--prism-radius-scale, 1));
+  background: light-dark(rgb(255 255 255 / 88%), rgb(18 21 30 / 84%));
+  backdrop-filter: blur(22px) saturate(1.25);
   box-shadow:
-    inset 0 1px light-dark(#fff, rgb(255 255 255 / 6%)),
-    0 24px 60px light-dark(rgb(40 60 90 / 12%), rgb(0 0 0 / 40%));
+    inset 0 1px 0 var(--prism-glint),
+    0 20px 54px light-dark(rgb(15 23 42 / 9%), rgb(0 0 0 / 46%));
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) [data-prism-composer]::after {
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    var(--prism-chat-accent) 34%,
+    #a78bfa 56%,
+    #22d3ee 74%,
+    transparent 96%
+  );
+}
+:is([data-ui='chat.view'], [data-ui='agent.view']) .message-user .prism-message-bubble {
+  border: 1px solid color-mix(in srgb, var(--prism-chat-accent) 26%, var(--prism-chat-line));
+  border-radius: 18px 18px 6px 18px;
+  background: color-mix(in srgb, var(--prism-chat-accent) 11%, var(--prism-chat-paper));
+  box-shadow: inset 0 1px 0 var(--prism-glint);
 }
 
 /* On-demand thought translation: a quiet control above the reasoning, the translation stacked below. */

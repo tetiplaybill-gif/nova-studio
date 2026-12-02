@@ -1,4 +1,16 @@
-import { ArrowUp, BookOpen, ChevronDown, Clapperboard, Code2, MessageSquare, Plus, Wallet, X } from 'lucide-react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  ChevronDown,
+  Clapperboard,
+  Code2,
+  Image,
+  MessageSquare,
+  Plus,
+  Wallet,
+  X
+} from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -114,13 +126,28 @@ export default function MissionControl() {
             event.currentTarget.style.removeProperty('--aura-y')
           }}>
           <div aria-hidden="true" className="obs-aura nova-mesh" />
-          <header>
+          <header className="obs-hero-header">
+            <button
+              type="button"
+              className="obs-status-pill"
+              data-connected={summary?.keyActive ? 'true' : undefined}
+              onClick={() =>
+                summary?.keyActive ? openTab('/app/nova') : openRoute('/settings/provider', { id: NOVA_PROVIDER_ID })
+              }>
+              <span className="obs-status-dot" aria-hidden="true" />
+              <span className="obs-status-brand">NOVA Studio</span>
+              <span className="obs-status-sep" aria-hidden="true" />
+              <span className="obs-status-meta">
+                {summary?.keyActive ? formatUsd(summary.balanceUsd) : accountLabel}
+              </span>
+              <ArrowUpRight size={12} aria-hidden="true" />
+            </button>
             <h1 id="obs-home-title">
               <small className="obs-intro">
-                <PrismSparkle size={20} />
+                <PrismSparkle size={18} />
                 {greetingName ? (zh ? `你好，${greetingName}` : `Hello, ${greetingName}`) : zh ? '你好' : 'Hello'}
               </small>
-              {zh ? '有什么我可以帮你的？' : 'How can I help you?'}
+              <span className="obs-headline">{zh ? '今天想一起创作什么？' : 'What shall we create today?'}</span>
             </h1>
           </header>
           <form
@@ -226,38 +253,77 @@ export default function MissionControl() {
             </div>
           </form>
           <section className="obs-scenarios" aria-label={zh ? '快速开始场景' : 'Quick start workflows'}>
-            <button type="button" className="obs-scenario-card" onClick={() => openTab('/app/create?autopilot=1')}>
+            <button
+              type="button"
+              className="obs-scenario-card"
+              data-tone="indigo"
+              onClick={() => openTab('/app/create?autopilot=1')}>
               <span className="obs-scenario-icon">
                 <Clapperboard size={16} aria-hidden="true" />
               </span>
-              <strong>{zh ? '小说一键生成动画' : 'Novel to Auto Animation'}</strong>
-              <small>
-                {zh
-                  ? '输入故事自动完成分镜、出图、配音、BGM、字幕与 MP4 成片'
-                  : 'Storyboard, images, voiceover, BGM, captions & MP4 export'}
-              </small>
+              <div className="obs-scenario-copy">
+                <strong>
+                  {zh ? 'Flow AI 短片创作' : 'Flow AI Cinema'}
+                  <ArrowUpRight size={13} className="obs-scenario-arrow" aria-hidden="true" />
+                </strong>
+                <small>
+                  {zh
+                    ? '文生视频、首尾帧运镜、素材融合与小说一键分镜成片'
+                    : 'Text-to-video, frame motion, ingredients & automated storyboards'}
+                </small>
+              </div>
             </button>
-            <button type="button" className="obs-scenario-card" onClick={() => openTab('/app/code')}>
+            <button type="button" className="obs-scenario-card" data-tone="cyan" onClick={() => openTab('/app/code')}>
               <span className="obs-scenario-icon">
                 <Code2 size={16} aria-hidden="true" />
               </span>
-              <strong>{zh ? '打开本地项目写代码' : 'Code in NOVA Code'}</strong>
-              <small>
-                {zh
-                  ? '打开工作区目录，由本地编程 Agent 规划并修改代码'
-                  : 'Open a local folder with the built-in coding agent'}
-              </small>
+              <div className="obs-scenario-copy">
+                <strong>
+                  {zh ? 'NOVA Code 本地编程' : 'NOVA Code Workspace'}
+                  <ArrowUpRight size={13} className="obs-scenario-arrow" aria-hidden="true" />
+                </strong>
+                <small>
+                  {zh
+                    ? '打开工作区目录，由本地编程 Agent 规划、编辑并运行调试'
+                    : 'Open a local folder with the built-in autonomous coding agent'}
+                </small>
+              </div>
             </button>
-            <button type="button" className="obs-scenario-card" onClick={() => void launch(0)}>
+            <button type="button" className="obs-scenario-card" data-tone="violet" onClick={() => void launch(0)}>
               <span className="obs-scenario-icon">
                 <MessageSquare size={16} aria-hidden="true" />
               </span>
-              <strong>{zh ? '多模型深度对话' : 'Multi-Model Chat'}</strong>
-              <small>
-                {zh
-                  ? '直连 Claude、GPT、Gemini 等主流模型，附带知识库检索'
-                  : 'Chat with Claude, GPT, Gemini and your knowledge bases'}
-              </small>
+              <div className="obs-scenario-copy">
+                <strong>
+                  {zh ? '多模型深度对话' : 'Multi-Model Chat'}
+                  <ArrowUpRight size={13} className="obs-scenario-arrow" aria-hidden="true" />
+                </strong>
+                <small>
+                  {zh
+                    ? '直连 Claude、GPT、Gemini、DeepSeek，附带知识库实时检索'
+                    : 'Chat with Claude, GPT, Gemini & DeepSeek with knowledge bases'}
+                </small>
+              </div>
+            </button>
+            <button
+              type="button"
+              className="obs-scenario-card"
+              data-tone="amber"
+              onClick={() => openTab('/app/paintings')}>
+              <span className="obs-scenario-icon">
+                <Image size={16} aria-hidden="true" />
+              </span>
+              <div className="obs-scenario-copy">
+                <strong>
+                  {zh ? 'AI 图像与创作工坊' : 'Image & Media Atelier'}
+                  <ArrowUpRight size={13} className="obs-scenario-arrow" aria-hidden="true" />
+                </strong>
+                <small>
+                  {zh
+                    ? '高精度生图、局部精修、视频与语音音频多模态全流程制作'
+                    : 'High-fidelity image generation, editing, video & audio studio'}
+                </small>
+              </div>
             </button>
           </section>
           {!summary?.keyActive && (

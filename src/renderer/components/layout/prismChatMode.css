@@ -4,10 +4,10 @@
  * NOVA's own implementation of the look; no third-party code.
  */
 
-/* Title bar: blends into the canvas; tabs read as quiet text. */
+/* Title bar: refined Obsidian Atelier top strip with crisp tab pills. */
 .obs-title-strip {
-  background: var(--prism-canvas);
-  border-bottom-color: color-mix(in srgb, var(--prism-line) 55%, transparent);
+  background: var(--prism-rail);
+  border-bottom-color: var(--prism-line);
 }
 .obs-title-nav {
   display: flex;
@@ -22,9 +22,9 @@
 .obs-title-nav button {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  width: 26px;
+  height: 26px;
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
   color: var(--prism-muted);
 }
 .obs-title-nav button:is(:hover, :focus-visible) {
@@ -46,52 +46,55 @@
   color: var(--prism-muted);
 }
 .obs-title-strip [data-ui='app.tab-bar'] .shell-navigation-item[data-active='true'] {
-  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
-  box-shadow: none;
+  background: var(--prism-raised);
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint),
+    inset 0 0 0 1px var(--prism-line);
   color: var(--prism-ink);
+  font-weight: 560;
 }
 
 /* Sidebar */
 .obs-directory {
-  background: light-dark(var(--prism-rail), color-mix(in srgb, #fff 3.5%, var(--prism-canvas)));
-  border-inline-end-color: color-mix(in srgb, var(--prism-line) 60%, transparent);
+  background: var(--prism-rail);
+  border-inline-end-color: var(--prism-line);
 }
 .obs-rail-top {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 2px 0 4px;
 }
 .obs-rail-top .obs-modes {
   flex: 1;
   min-width: 0;
   padding: 2px;
-  border-color: color-mix(in srgb, var(--prism-line) 70%, transparent);
-  background: color-mix(in srgb, var(--prism-ink) 4%, var(--prism-rail));
+  border-color: var(--prism-line);
+  background: var(--prism-well);
   border-radius: 999px;
 }
 .obs-rail-top .obs-modes button {
   flex: 1;
   justify-content: center;
-  min-height: 24px;
+  min-height: 25px;
   border-radius: 999px;
   font-size: 12px;
 }
 .obs-rail-top .obs-modes button[aria-pressed='true'] {
   color: var(--prism-ink);
-  font-weight: 560;
+  font-weight: 580;
 }
 .obs-rail-top > button {
   flex: none;
   justify-content: center;
-  width: 26px;
-  min-height: 26px;
+  width: 28px;
+  min-height: 28px;
   padding: 0;
-  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
 }
 .obs-directory-rail {
   gap: 6px;
-  padding: 10px 10px 10px;
+  padding: 10px;
 }
 .obs-directory-rail button {
   font-size: 13px;
@@ -101,19 +104,20 @@
   color: var(--prism-ink);
 }
 
-/* Conversation rows: titles as text, no icons; folders and sections stay muted. */
+/* Conversation rows: crisp active indigo wash + left bar. */
 .obs-chat-topic-link > svg:first-child {
   display: none;
 }
 .obs-chat-topic-row .obs-chat-topic-link {
-  min-height: 30px;
+  min-height: 31px;
   color: var(--prism-ink);
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 460;
 }
 .obs-chat-topic-row .obs-chat-topic-link[aria-current] {
-  background: color-mix(in srgb, var(--prism-ink) 7%, transparent);
-  box-shadow: none;
+  background: var(--prism-accent-soft);
+  box-shadow: inset 2.5px 0 0 var(--prism-accent);
+  font-weight: 560;
 }
 .obs-rail-foot {
   border-top-color: color-mix(in srgb, var(--prism-line) 55%, transparent);
@@ -304,21 +308,21 @@
   box-shadow: none;
 }
 
-/* All tools: a floating panel beside the rail footer instead of a full-height drawer. */
+/* All tools: frosted floating panel beside the rail footer. */
 .obs-tool-drawer {
   inset-block: auto 10px;
   inset-inline-start: calc(100% + 8px);
   height: auto;
-  max-height: min(70vh, 520px);
-  width: min(260px, calc(100vw - 80px));
+  max-height: min(72vh, 540px);
+  width: min(268px, calc(100vw - 80px));
   padding: 8px;
-  border-color: color-mix(in srgb, var(--prism-line) 80%, transparent);
-  border-radius: calc(14px * var(--prism-radius-scale, 1));
-  background: light-dark(rgb(255 255 255 / 92%), color-mix(in srgb, #1d1f24 88%, transparent));
-  backdrop-filter: blur(18px) saturate(1.2);
+  border-color: var(--prism-line);
+  border-radius: calc(15px * var(--prism-radius-scale, 1));
+  background: light-dark(rgb(255 255 255 / 94%), rgb(18 21 30 / 92%));
+  backdrop-filter: blur(22px) saturate(1.25);
   box-shadow:
-    inset 0 1px light-dark(#fff, rgb(255 255 255 / 6%)),
-    0 18px 50px rgb(0 0 0 / 35%);
+    inset 0 1px 0 var(--prism-glint),
+    0 20px 56px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 56%));
   z-index: 40;
 }
 .obs-tool-drawer .obs-command-list label {
@@ -329,8 +333,8 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 30px;
-  padding: 0 9px;
+  min-height: 31px;
+  padding: 0 10px;
   border-radius: calc(8px * var(--prism-radius-scale, 1));
   color: var(--prism-ink);
   font-size: 13px;
@@ -340,8 +344,10 @@
   color: var(--prism-muted);
 }
 .obs-tool-drawer .obs-command-list button[aria-current] {
-  background: color-mix(in srgb, var(--prism-ink) 8%, transparent);
+  background: var(--prism-accent-soft);
+  box-shadow: inset 2.5px 0 0 var(--prism-accent);
+  font-weight: 560;
 }
 .obs-tool-drawer .obs-command-list button[aria-current] svg {
-  color: var(--prism-accent, var(--prism-ink));
+  color: var(--prism-accent);
 }

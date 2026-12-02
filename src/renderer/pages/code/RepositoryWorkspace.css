@@ -1,3 +1,4 @@
+/* NOVA Repository & Diff Workspace — Obsidian Atelier & Alabaster Studio */
 .nova-repository {
   --surface: var(--prism-panel, var(--card));
   --canvas: var(--prism-canvas, var(--background));
@@ -9,9 +10,10 @@
   flex-direction: column;
   color: var(--ink);
   background: var(--canvas);
-  padding: 16px clamp(12px, 3vw, 34px);
+  padding: 18px clamp(14px, 3vw, 34px);
   border-block: 1px solid var(--line);
 }
+
 .nova-repository header,
 .nova-repo-controls,
 .nova-repo-controls form {
@@ -20,54 +22,69 @@
   gap: 0.55rem;
   flex-wrap: wrap;
 }
+
 .nova-repository header {
   justify-content: space-between;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+
 .nova-repository h2 {
-  font-size: clamp(19px, 2vw, 25px);
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-size: clamp(18px, 2vw, 24px);
   font-weight: 620;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
+
 .nova-repo-controls {
-  margin: 0.65rem 0;
+  margin: 0.7rem 0;
 }
+
 .nova-repository :is(button, input, select) {
   max-width: 100%;
   min-height: 34px;
-  padding: 4px 10px;
-  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  padding: 5px 11px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease;
 }
+
 .nova-repository button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--repo-accent) 14%, var(--surface));
-  border-color: var(--repo-accent);
+  background: color-mix(in srgb, var(--repo-accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--repo-accent) 55%, var(--line));
+  font-weight: 560;
 }
+
 .nova-repository button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
+
 .nova-repository pre {
-  max-height: 280px;
+  max-height: 288px;
   overflow: auto;
-  padding: 0.75rem;
-  background: var(--canvas);
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--canvas));
   color: var(--ink);
   tab-size: 4;
 }
+
 .nova-repository [role='alert'] {
   color: var(--destructive, var(--ink));
 }
 
 .nova-project-editor {
-  height: 230px;
+  height: 236px;
   overflow: auto;
-  background: var(--canvas);
+  background: var(--prism-well, var(--canvas));
   color: var(--ink);
-  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
   border: 1px solid var(--line);
 }
 
@@ -76,35 +93,42 @@
   align-items: center;
   gap: 8px;
 }
+
 .nova-index-lines {
   overflow: auto;
-  max-height: 340px;
-  background: var(--canvas);
+  max-height: 344px;
+  background: var(--prism-well, var(--canvas));
   border: 1px solid var(--line);
-  border-radius: calc(6px * var(--prism-radius-scale, 1));
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
 }
+
 .nova-index-lines .nova-index-line {
   display: grid;
   grid-template-columns: 24px 4ch 4ch minmax(max-content, 1fr);
-  padding: 0 8px;
+  padding: 0 10px;
   min-width: max-content;
   min-height: 30px;
 }
+
 .nova-index-line small {
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
 .nova-index-line code {
   white-space: pre;
   tab-size: 4;
 }
+
 .nova-index-line[data-kind='+'] code {
-  color: var(--prism-diff-add, light-dark(#256242, #a9e7bf));
+  color: var(--prism-diff-add, light-dark(#15803d, #6ee7b7));
 }
+
 .nova-index-line[data-kind='-'] code {
-  color: var(--prism-diff-remove, light-dark(#96343b, #ffb8b4));
+  color: var(--prism-diff-remove, light-dark(#b91c1c, #fca5a5));
 }
+
 .nova-index-selection button[role='checkbox'] {
   min-height: 0;
   padding: 0;
@@ -114,10 +138,11 @@
 .nova-project-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 4px;
-  max-height: 250px;
+  gap: 5px;
+  max-height: 256px;
   overflow: auto;
 }
+
 .nova-project-list button {
   justify-content: flex-start;
   overflow: hidden;
@@ -127,51 +152,59 @@
 .nova-project-suggestions {
   margin-block: 0.75rem;
 }
+
 .nova-project-suggestions summary {
   cursor: pointer;
   font-weight: 600;
 }
+
 .nova-project-suggestions textarea {
   display: block;
   width: 100%;
   min-height: 4rem;
   margin-block: 0.5rem;
-  padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: calc(9px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--canvas));
+  color: var(--ink);
 }
+
 .nova-project-suggestions pre {
-  padding: 0.5rem;
+  padding: 0.65rem 0.85rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .nova-edit-before {
-  border-inline-start: 3px solid #b55361;
+  border-inline-start: 3px solid #f43f5e;
 }
+
 .nova-edit-after {
-  border-inline-start: 3px solid #428e71;
+  border-inline-start: 3px solid #10b981;
 }
 
 .nova-repository nav.nova-repo-controls {
-  padding: 6px;
+  padding: 4px;
   border: 1px solid var(--line);
-  border-radius: calc(9px * var(--prism-radius-scale, 1));
-  background: var(--surface);
+  border-radius: calc(11px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--surface));
   gap: 3px;
 }
+
 .nova-repository nav.nova-repo-controls button:not([aria-pressed='true']) {
   border-color: transparent;
+  background: transparent;
   color: var(--muted);
 }
+
 .nova-repository :is(button, input, select):focus-visible {
-  outline: 2px solid var(--repo-accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--repo-accent);
+  box-shadow: 0 0 0 3px var(--prism-ring, transparent);
 }
-.nova-repository pre {
-  border: 1px solid var(--line);
-  border-radius: calc(7px * var(--prism-radius-scale, 1));
-}
+
 .nova-repository button:enabled:hover {
   border-color: color-mix(in srgb, var(--repo-accent) 50%, var(--line));
 }
@@ -181,6 +214,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
 .nova-repo-body {
   flex: 1;
   min-height: 0;

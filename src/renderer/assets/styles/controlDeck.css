@@ -1,3 +1,4 @@
+/* NOVA Studio Settings & Control Deck — Obsidian Atelier & Alabaster Studio */
 .nova-control-deck {
   --deck-ink: var(--prism-ink, var(--foreground));
   --deck-muted: var(--prism-muted, var(--muted-foreground));
@@ -12,11 +13,13 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: clamp(6px, 1.6%, 20px);
+  padding: clamp(8px, 1.8%, 22px);
 }
+
 .nova-control-deck[data-transparent] {
   background: transparent;
 }
+
 .nova-control-header,
 .nova-control-tabs,
 .nova-control-categories,
@@ -24,29 +27,34 @@
   display: flex;
   align-items: center;
 }
+
 .nova-control-header {
   gap: 12px;
-  padding: 12px 18px 8px;
-  min-height: 50px;
+  padding: 14px 20px 10px;
+  min-height: 54px;
   flex-shrink: 0;
 }
+
 .nova-control-header h1 {
   min-width: 0;
   margin: 0;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
   font-size: 17px;
   font-weight: 650;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .nova-control-search {
   margin-inline-start: auto;
-  width: min(230px, 42%);
+  width: min(240px, 42%);
   flex-shrink: 0;
   display: flex;
   justify-content: end;
 }
+
 .nova-control-search > button,
 .nova-control-directory-toggle,
 .nova-control-categories button,
@@ -56,22 +64,30 @@
   justify-content: center;
   gap: 7px;
   white-space: nowrap;
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
-  padding: 5px 9px;
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  padding: 5px 10px;
   color: var(--deck-muted);
-  font-size: 12px;
+  font-size: 12.5px;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
 }
+
 .nova-control-search > button,
 .nova-control-directory-toggle {
   border: 1px solid var(--deck-edge);
-  min-height: 30px;
-  background: var(--deck-panel);
+  min-height: 31px;
+  background: var(--prism-raised, var(--deck-panel));
+  box-shadow: inset 0 1px 0 var(--prism-glint, transparent);
 }
+
 .nova-control-tabs {
-  padding: 0 18px 10px;
+  padding: 0 20px 12px;
   border-bottom: 1px solid var(--deck-edge);
   flex-shrink: 0;
 }
+
 .nova-control-categories,
 .nova-control-tools {
   min-width: 0;
@@ -79,23 +95,31 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
+
 .nova-control-categories {
   width: fit-content;
   max-width: 100%;
-  padding: 2px;
+  padding: 3px;
   border: 1px solid var(--deck-edge);
-  border-radius: calc(8px * var(--prism-radius-scale, 1));
-  background: var(--deck-panel);
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  background: var(--prism-well, var(--deck-panel));
 }
+
 .nova-control-deck button:hover,
 .nova-control-deck summary:hover {
   color: var(--deck-ink);
 }
+
 .nova-control-categories button[aria-pressed='true'],
 .nova-control-tools button[data-active] {
-  color: var(--deck-glow);
-  background: color-mix(in srgb, var(--deck-glow) 11%, transparent);
+  color: var(--deck-ink);
+  font-weight: 560;
+  background: var(--prism-raised, color-mix(in srgb, var(--deck-glow) 14%, transparent));
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 1px 3px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 28%));
 }
+
 .nova-control-body,
 .nova-control-workspace,
 .nova-control-outlet {
@@ -105,110 +129,146 @@
   min-height: 0;
   overflow: hidden;
 }
+
 .nova-control-body {
-  width: min(100%, 1240px);
+  width: min(100%, 1260px);
   margin-inline: auto;
   border: 1px solid var(--deck-edge);
-  border-radius: calc(14px * var(--prism-radius-scale, 1));
+  border-radius: calc(16px * var(--prism-radius-scale, 1));
   background: var(--prism-canvas, var(--background));
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 16px 48px light-dark(rgb(15 23 42 / 6%), rgb(0 0 0 / 36%));
 }
+
 .nova-control-deck[data-transparent] .nova-control-body {
   background: transparent;
 }
+
 .nova-control-workspace {
   flex-direction: column;
 }
+
 .nova-control-directory {
   display: flex;
   flex-direction: column;
-  width: clamp(160px, 22%, 210px);
+  width: clamp(172px, 22%, 224px);
   flex: none;
   min-height: 0;
   border-inline-end: 1px solid var(--deck-edge);
   background: var(--deck-panel);
 }
+
 .nova-control-directory-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 14px 16px 7px;
+  margin: 16px 16px 8px;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
   font-weight: 650;
   font-size: 14px;
+  letter-spacing: -0.02em;
 }
+
 .nova-control-directory-title svg {
   color: var(--deck-glow);
 }
+
 .nova-control-directory nav {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 8px;
+  padding: 0 8px 10px;
 }
+
 .nova-control-account {
   display: flex;
-  padding-block-start: 8px;
+  padding: 8px;
   border-top: 1px solid var(--deck-edge);
 }
+
 .nova-control-account > * {
   flex: 1;
   min-width: 0;
 }
+
 .nova-control-directory nav section {
-  margin: 10px 0 16px;
+  margin: 12px 0 16px;
 }
+
 .nova-control-directory h2 {
-  margin: 0 8px 5px;
-  font-size: 11px;
-  font-weight: 600;
+  margin: 0 9px 6px;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--deck-muted);
 }
+
 .nova-control-directory nav button {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 32px;
-  padding: 6px 8px;
+  min-height: 33px;
+  padding: 6px 10px;
   gap: 9px;
   text-align: start;
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  color: var(--deck-muted);
   font-size: 13px;
+  font-weight: 480;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
 }
+
 .nova-control-directory nav button > svg,
 .nova-control-tools svg {
   width: 15px;
   height: 15px;
   flex: none;
 }
+
 .nova-control-directory nav button .nova-control-caret {
   margin-inline-start: auto;
   width: 12px;
 }
+
 .nova-control-directory nav button[data-active] {
   color: var(--deck-ink);
-  background: color-mix(in srgb, var(--deck-glow) 11%, transparent);
+  font-weight: 560;
+  background: var(--prism-accent-soft, color-mix(in srgb, var(--deck-glow) 13%, transparent));
+  box-shadow: inset 2.5px 0 0 var(--deck-glow);
 }
+
 .nova-control-directory nav button[data-active] > svg {
   color: var(--deck-glow);
 }
-.nova-control-directory nav button:hover,
-.nova-control-categories button:hover {
-  background: color-mix(in srgb, var(--deck-glow) 7%, transparent);
+
+.nova-control-directory nav button:hover:not([data-active]),
+.nova-control-categories button:hover:not([aria-pressed='true']) {
+  background: var(--prism-wash, color-mix(in srgb, var(--deck-glow) 7%, transparent));
+  color: var(--deck-ink);
 }
+
 .nova-control-tools {
-  padding: 7px 12px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--deck-edge);
   flex-shrink: 0;
 }
+
 .nova-theme-preview {
   display: flex;
   width: 100%;
   aspect-ratio: 2.2;
   overflow: hidden;
   border: 1px solid var(--deck-edge);
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  border-radius: calc(8px * var(--prism-radius-scale, 1));
   pointer-events: none;
 }
+
 .nova-theme-preview-surface {
   display: grid;
   grid-template-columns: 32% minmax(0, 1fr);
@@ -217,11 +277,13 @@
   min-width: 0;
   background: var(--prism-canvas, var(--background));
 }
+
 .nova-theme-preview-title {
   grid-column: span 2;
   border-bottom: 1px solid var(--prism-line, var(--border));
   background: var(--prism-rail, var(--sidebar));
 }
+
 .nova-theme-preview-directory {
   display: flex;
   flex-direction: column;
@@ -230,16 +292,19 @@
   border-inline-end: 1px solid var(--prism-line, var(--border));
   background: var(--prism-panel, var(--card));
 }
+
 .nova-theme-preview i {
   display: block;
   height: clamp(2px, 0.35cqi, 4px);
   border-radius: calc(8px * var(--prism-radius-scale, 1));
   background: var(--prism-line, var(--border));
 }
+
 .nova-theme-preview-directory i:nth-child(2) {
   width: 70%;
   background: var(--prism-accent, var(--primary));
 }
+
 .nova-theme-preview-room {
   display: flex;
   flex-direction: column;
@@ -247,9 +312,11 @@
   gap: 8%;
   margin-inline: 13%;
 }
+
 .nova-theme-preview-room i {
   width: 55%;
 }
+
 .nova-theme-preview-composer {
   display: flex;
   align-items: center;
@@ -261,77 +328,97 @@
   border-radius: calc(5px * var(--prism-radius-scale, 1));
   background: var(--prism-raised, var(--card));
 }
+
 .nova-theme-preview-composer span {
   width: min(23%, 12px);
   aspect-ratio: 1;
   background: var(--prism-accent, var(--primary));
   border-radius: calc(3px * var(--prism-radius-scale, 1));
 }
+
 [data-control-group] {
   margin-block-start: 14px;
   color: var(--foreground);
 }
+
 [data-control-group]:first-child {
   margin-block-start: 0;
 }
+
 [data-control-group='card'] {
   border: 1px solid var(--prism-line, var(--border));
-  border-radius: calc(8px * var(--prism-radius-scale, 1));
+  border-radius: calc(12px * var(--prism-radius-scale, 1));
   background: var(--prism-panel, var(--card));
+  box-shadow: inset 0 1px 0 var(--prism-glint, transparent);
 }
+
 [data-control-group='plain'] {
   border-block-start: 1px solid var(--prism-line, var(--border));
 }
+
 [data-control-fields] {
-  padding: 12px 15px;
+  padding: 14px 16px;
   min-width: 0;
 }
+
 [data-control-group='plain'] > [data-control-fields] {
   padding-inline: 0;
 }
+
 details[data-setting-fold] > summary {
   cursor: pointer;
   list-style: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 15px;
+  padding: 12px 16px;
 }
+
 details[data-setting-fold] > summary::-webkit-details-marker {
   display: none;
 }
+
 [data-fold-indicator] {
   color: var(--prism-accent, var(--primary));
   transform: rotate(-90deg);
+  transition: transform 0.14s ease;
 }
+
 details[open] > summary > [data-fold-indicator] {
   transform: none;
 }
+
 [data-fold-title] {
   min-width: 0;
   flex: 1;
 }
+
 [data-fold-title] > * {
   margin-block: 0;
 }
+
 details[data-setting-fold][open] > summary {
   border-block-end: 1px solid var(--prism-line, var(--border));
 }
+
 [data-setting-fold] > [data-control-fields] > [role='separator']:first-child {
   display: none;
 }
+
 [data-control-field] {
   display: flex;
-  min-height: 32px;
+  min-height: 34px;
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px 14px;
 }
+
 [data-field-label] {
   min-width: 0;
   flex: 1 1 110px;
 }
+
 [data-field-control] {
   min-width: 0;
   max-width: 100%;
@@ -340,6 +427,7 @@ details[data-setting-fold][open] > summary {
   flex-wrap: wrap;
   gap: 6px;
 }
+
 @container nova-controls (max-width: 620px) {
   .nova-control-header {
     padding: 9px 11px;
@@ -387,6 +475,7 @@ details[data-setting-fold][open] > summary {
     padding: 12px;
   }
 }
+
 .nova-provider-bench {
   container: provider-bench / inline-size;
   display: flex;
@@ -394,18 +483,21 @@ details[data-setting-fold][open] > summary {
   min-height: 0;
   flex: 1;
 }
+
 .nova-provider-plane {
   display: flex;
   min-height: 0;
   min-width: 0;
-  width: min(32%, 248px);
+  width: min(32%, 256px);
   flex: none;
 }
+
 .nova-provider-plane > aside {
   width: 100%;
   flex: 1;
   min-width: 0;
 }
+
 .nova-provider-inspector {
   display: flex;
   flex: 1;
@@ -414,9 +506,11 @@ details[data-setting-fold][open] > summary {
   min-height: 0;
   overflow: hidden;
 }
+
 .nova-provider-return {
   display: none;
 }
+
 @container provider-bench (max-width: 560px) {
   .nova-provider-plane {
     width: 100%;
@@ -434,19 +528,23 @@ details[data-setting-fold][open] > summary {
     color: var(--deck-glow);
   }
 }
+
 .nova-control-match-header {
   display: flex;
   gap: 9px;
   align-items: center;
   padding: 8px 0 14px;
 }
+
 .nova-control-match-header h2 {
   font-weight: 600;
 }
+
 .nova-control-match-header output {
   color: var(--deck-muted);
   font-size: 12px;
 }
+
 .nova-control-match {
   display: flex;
   align-items: center;
@@ -456,27 +554,33 @@ details[data-setting-fold][open] > summary {
   border-bottom: 1px solid var(--deck-edge);
   padding: 10px 12px;
 }
+
 .nova-control-match[aria-selected='true'] {
-  background: color-mix(in srgb, var(--deck-glow) 9%, transparent);
-  box-shadow: inset 2px 0 var(--deck-glow);
+  background: var(--prism-accent-soft, color-mix(in srgb, var(--deck-glow) 11%, transparent));
+  box-shadow: inset 2.5px 0 0 var(--deck-glow);
 }
+
 .nova-control-match-icon {
   color: var(--deck-muted);
   flex: none;
 }
+
 .nova-control-match-icon svg {
   width: 16px;
   height: 16px;
 }
+
 .nova-control-match-text {
   display: grid;
   min-width: 0;
   gap: 2px;
 }
+
 .nova-control-match-text small {
   font-size: 11px;
   color: var(--deck-muted);
 }
+
 .nova-data-bench {
   display: flex;
   flex: 1;
@@ -484,6 +588,7 @@ details[data-setting-fold][open] > summary {
   min-width: 0;
   flex-direction: column;
 }
+
 .nova-data-picker {
   display: flex;
   align-items: center;
@@ -492,6 +597,7 @@ details[data-setting-fold][open] > summary {
   padding: 10px 18px;
   border-bottom: 1px solid var(--deck-edge);
 }
+
 .nova-data-picker label {
   display: flex;
   align-items: center;
@@ -500,17 +606,20 @@ details[data-setting-fold][open] > summary {
   font-size: 12px;
   color: var(--deck-muted);
 }
+
 .nova-data-picker select {
   max-width: 100%;
-  padding: 5px 8px;
+  padding: 5px 10px;
   border: 1px solid var(--deck-edge);
-  border-radius: calc(5px * var(--prism-radius-scale, 1));
+  border-radius: calc(7px * var(--prism-radius-scale, 1));
   color: var(--deck-ink);
-  background: var(--prism-panel, var(--card));
+  background: var(--prism-raised, var(--card));
 }
+
 .nova-data-picker > span {
   color: var(--deck-glow);
 }
+
 .nova-control-panel-header {
   display: flex;
   flex: none;
@@ -518,10 +627,11 @@ details[data-setting-fold][open] > summary {
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  padding-block: 4px 12px;
-  margin-block-end: 12px;
+  padding-block: 4px 14px;
+  margin-block-end: 14px;
   border-bottom: 1px solid var(--prism-line, var(--border));
 }
+
 .nova-control-panel-header [data-panel-caption],
 .nova-control-panel-header [data-panel-actions] {
   display: flex;
@@ -530,8 +640,11 @@ details[data-setting-fold][open] > summary {
   align-items: center;
   gap: 8px;
 }
+
 .nova-control-panel-header h2 {
-  font-weight: 600;
-  font-size: 15px;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-weight: 620;
+  font-size: 15.5px;
+  letter-spacing: -0.02em;
   line-height: 1.4;
 }

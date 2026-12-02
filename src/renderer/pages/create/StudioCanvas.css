@@ -63,9 +63,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 12px;
+  padding: 7px 14px;
   flex-wrap: wrap;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--rim);
 }
 .studio-view-actions {
@@ -77,8 +78,8 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: calc(9px * var(--prism-radius-scale, 1));
+  padding: 3px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
   border: 1px solid var(--rim);
   background: var(--prism-well, var(--canvas));
 }
@@ -94,16 +95,22 @@
   gap: 6px;
 }
 .studio-actions .studio-run {
-  background: var(--primary);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 92%, #ffffff), var(--primary));
   color: var(--primary-foreground);
-  font-weight: 560;
+  border-color: color-mix(in srgb, var(--primary) 75%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 2px 10px color-mix(in srgb, var(--primary) 32%, transparent);
+  font-weight: 580;
 }
 .studio-view-actions button[aria-pressed='true'],
 .studio-library button[aria-pressed='true'] {
-  background: var(--surface);
+  background: var(--prism-raised, var(--surface));
   color: var(--ink);
-  font-weight: 560;
-  box-shadow: 0 1px 2px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 32%));
+  font-weight: 580;
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 1px 4px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 34%));
 }
 .studio-script {
   padding: 12px;
@@ -1444,13 +1451,18 @@
 .flow-composer-dock {
   flex: none;
   position: relative;
-  padding: 8px 20px 14px;
+  padding: 10px 20px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--rim) 65%, transparent);
-  background: color-mix(in srgb, var(--canvas) 92%, var(--surface));
+  border-top: 1px solid color-mix(in srgb, var(--rim) 72%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--canvas) 76%, transparent),
+    color-mix(in srgb, var(--canvas) 95%, var(--surface))
+  );
+  backdrop-filter: blur(18px);
 }
 
 .flow-scenebuilder-pill {
@@ -1633,12 +1645,25 @@
   width: min(100%, 880px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--rim) 90%, var(--ink) 10%);
-  background: var(--surface);
-  box-shadow: 0 10px 30px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 34%));
+  gap: 9px;
+  padding: 13px 15px;
+  border-radius: calc(18px * var(--prism-radius-scale, 1));
+  border: 1px solid light-dark(rgb(15 23 42 / 11%), rgb(255 255 255 / 11%));
+  background: light-dark(rgb(255 255 255 / 90%), rgb(18 21 30 / 88%));
+  backdrop-filter: blur(22px) saturate(1.22);
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 16px 44px light-dark(rgb(15 23 42 / 9%), rgb(0 0 0 / 48%));
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.flow-composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--studio-accent) 60%, var(--rim));
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 0 0 3px var(--prism-ring, transparent),
+    0 18px 48px light-dark(rgb(15 23 42 / 11%), rgb(0 0 0 / 52%));
 }
 
 .flow-slots-row {
@@ -1734,9 +1759,12 @@
   color: var(--ink);
 }
 .flow-mode-pill.is-active {
-  background: var(--surface);
+  background: var(--prism-raised, var(--surface));
   color: var(--ink);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+  font-weight: 580;
+  box-shadow:
+    inset 0 1px 0 var(--prism-glint, transparent),
+    0 1px 4px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 28%));
 }
 
 .flow-composer-controls {
@@ -1778,22 +1806,30 @@
 }
 
 .flow-submit-btn {
-  height: 32px;
+  height: 33px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 14px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--primary) 80%, #000);
-  background: var(--primary);
+  padding: 0 15px;
+  border-radius: calc(10px * var(--prism-radius-scale, 1));
+  border: 1px solid color-mix(in srgb, var(--primary) 78%, #ffffff 10%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 92%, #ffffff), var(--primary));
   color: var(--primary-foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    0 4px 14px color-mix(in srgb, var(--primary) 38%, transparent);
   font-size: 12.5px;
   font-weight: 620;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    filter 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
 }
 .flow-submit-btn:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(1.08);
+  transform: translateY(-0.5px);
 }
 .flow-submit-btn:disabled {
   opacity: 0.45;

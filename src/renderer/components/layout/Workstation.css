@@ -29,11 +29,14 @@
 .obs-wordmark {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 16px;
-  font: 600 12px/1 system-ui;
-  letter-spacing: -0.025em;
-  color: var(--prism-muted);
+  gap: 8px;
+  padding: 0 14px;
+  font-family: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  font-weight: 640;
+  font-size: 12.5px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--prism-ink);
   user-select: none;
 }
 .obs-wordmark i,
@@ -41,9 +44,12 @@
   display: inline-block;
   width: 10px;
   height: 10px;
+  border-radius: 2.5px;
   transform: rotate(45deg);
-  background: conic-gradient(from 45deg, #a696dc, #5b90cd, #a5e5df, #a696dc);
-  box-shadow: inset 0 0 0 1px #ffffff42;
+  background: conic-gradient(from 45deg, #818cf8, #6366f1, #22d3ee, #a78bfa, #818cf8);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 35%),
+    0 0 10px rgb(99 102 241 / 40%);
 }
 .obs-workbench-body {
   display: flex;

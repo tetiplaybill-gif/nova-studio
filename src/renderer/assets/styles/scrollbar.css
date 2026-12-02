@@ -1,15 +1,16 @@
+/* NOVA Studio Refined Scrollbars */
 :root {
-  --scrollbar-thumb-dark: rgba(255, 255, 255, 0.15);
-  --scrollbar-thumb-dark-hover: rgba(255, 255, 255, 0.2);
-  --scrollbar-thumb-light: rgba(0, 0, 0, 0.15);
-  --scrollbar-thumb-light-hover: rgba(0, 0, 0, 0.2);
+  --scrollbar-thumb-dark: rgb(255 255 255 / 14%);
+  --scrollbar-thumb-dark-hover: rgb(255 255 255 / 26%);
+  --scrollbar-thumb-light: rgb(15 23 42 / 14%);
+  --scrollbar-thumb-light-hover: rgb(15 23 42 / 26%);
 
   --scrollbar-thumb: var(--scrollbar-thumb-dark);
   --scrollbar-thumb-hover: var(--scrollbar-thumb-dark-hover);
 
   --scrollbar-width: 6px;
   --scrollbar-height: 6px;
-  --scrollbar-thumb-radius: 10px;
+  --scrollbar-thumb-radius: 999px;
 }
 
 body.light {
@@ -17,7 +18,6 @@ body.light {
   --scrollbar-thumb-hover: var(--scrollbar-thumb-light-hover);
 }
 
-/* 全局初始化滚动条样式 */
 ::-webkit-scrollbar {
   width: var(--scrollbar-width);
   height: var(--scrollbar-height);
@@ -31,6 +31,8 @@ body.light {
 ::-webkit-scrollbar-thumb {
   border-radius: var(--scrollbar-thumb-radius);
   background: var(--scrollbar-thumb);
+  border: 1px solid transparent;
+  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -38,12 +40,12 @@ body.light {
 }
 
 pre:not(.shiki)::-webkit-scrollbar-thumb {
-  border-radius: 0;
-  background: rgba(0, 0, 0, 0.08);
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
 }
 
 pre:not(.shiki)::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--scrollbar-thumb-hover);
 }
 
 .shiki-dark {
