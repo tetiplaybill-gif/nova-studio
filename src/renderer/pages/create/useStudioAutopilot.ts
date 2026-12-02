@@ -29,7 +29,7 @@ interface AutopilotParams {
   report: (e: unknown) => void
   onSelect: (id: string | undefined) => void
   onSelectAsset: (key: string | undefined) => void
-  onStage: (stage: 'preview' | 'director' | 'graph') => void
+  onStage: (stage: 'flow' | 'scenebuilder' | 'graph') => void
   onFocusStoryboard: (novelId: string) => void
   onFilm: (film: { url: string; signature: string } | undefined) => void
   onFilmTime: (time: number) => void
@@ -80,7 +80,7 @@ export function useStudioAutopilot({
       generation.current = next
       onSelect(undefined)
       onSelectAsset(undefined)
-      onStage('director')
+      onStage('flow')
       onFocusStoryboard(novelId)
       const nextRev = await ipcApi.request('studio.save', { project: next, revision, scope })
       setRevision(nextRev)
@@ -234,7 +234,7 @@ export function useStudioAutopilot({
         const nextRev = await ipcApi.request('studio.save', { project: next, revision, scope })
         setRevision(nextRev)
         setDirty(false)
-        onStage('preview')
+        onStage('scenebuilder')
         if (options.autoPreview && available && next.clips.some((c) => c.track === 'Video' || c.track === 'B-Roll')) {
           try {
             const url = await ipcApi.request('studio.preview_timeline', { project: next, scope })

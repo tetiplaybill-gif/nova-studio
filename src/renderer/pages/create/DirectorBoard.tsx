@@ -1,7 +1,7 @@
-import { Clapperboard, Film, Image, Music, RefreshCw, Sparkles, Volume2 } from 'lucide-react'
+import { Clapperboard, Film, Image, Music, RefreshCw, Sparkles, Video, Volume2 } from 'lucide-react'
 
 import { Button } from '@cherrystudio/ui'
-import type { StudioNodeState, StudioProject } from '@shared/ipc/schemas/studioCanvas'
+import type { StudioAsset, StudioNodeState, StudioProject } from '@shared/ipc/schemas/studioCanvas'
 
 import { AssetPreview } from './StudioTimeline'
 
@@ -15,6 +15,7 @@ interface Props {
   onRegenerate: (nodeId: string) => void
   onRetryFailed: (targetIds: string[]) => void
   onAssemblePreview: (novelId: string) => void
+  onUseAsStartFrame?: (asset: StudioAsset) => void
   onOpenAutopilot: () => void
 }
 
@@ -39,6 +40,7 @@ export default function DirectorBoard({
   onRegenerate,
   onRetryFailed,
   onAssemblePreview,
+  onUseAsStartFrame,
   onOpenAutopilot
 }: Props) {
   const novels = project.nodes.filter((node) => node.kind === 'novel')
@@ -234,6 +236,16 @@ export default function DirectorBoard({
                   title={zh ? '重新生成本镜动画视频' : 'Regenerate animation'}>
                   <Film size={12} aria-hidden />
                   {zh ? '重生动画' : 'Redo video'}
+                </button>
+              )}
+              {card.imageAsset && onUseAsStartFrame && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onUseAsStartFrame(card.imageAsset!)}
+                  title={zh ? '将此首帧固定到底部「首尾帧生视频」栏续拍新镜头' : 'Pin keyframe as start frame in Flow'}>
+                  <Video size={12} aria-hidden />
+                  {zh ? '设为首帧' : 'Use frame'}
                 </button>
               )}
               <button

@@ -41,6 +41,7 @@ interface Props {
   onImportMedia: () => void
   onAddNode: (kind: CanvasNode['kind'], asset?: StudioAsset, template?: CanvasNode['template']) => void
   onChooseAsset: (asset: StudioAsset) => void
+  onPinStartFrame?: (asset: StudioAsset) => void
   onSelectNode: (id: string) => void
 }
 
@@ -63,6 +64,7 @@ export default function StudioLibraryPanel({
   onImportMedia,
   onAddNode,
   onChooseAsset,
+  onPinStartFrame,
   onSelectNode
 }: Props) {
   const { t } = useTranslation()
@@ -135,22 +137,32 @@ export default function StudioLibraryPanel({
           {assets.map((entry) => {
             const MediaIcon = entry.type === 'audio' ? Volume2 : entry.type === 'video' ? Clapperboard : Image
             return (
-              <Button
-                key={entry.key}
-                variant="ghost"
-                size="sm"
-                type="button"
-                draggable={!locked && !dirty}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData('text/x-nova-asset', entry.key)
-                  event.dataTransfer.effectAllowed = 'copy'
-                }}
-                title={entry.name}
-                aria-pressed={activeAsset?.key === entry.key}
-                onClick={() => onChooseAsset(entry)}>
-                <MediaIcon size={15} aria-hidden />
-                <span>{entry.name}</span>
-              </Button>
+              <div className="studio-library-asset-row" key={entry.key}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  draggable={!locked && !dirty}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData('text/x-nova-asset', entry.key)
+                    event.dataTransfer.effectAllowed = 'copy'
+                  }}
+                  title={entry.name}
+                  aria-pressed={activeAsset?.key === entry.key}
+                  onClick={() => onChooseAsset(entry)}>
+                  <MediaIcon size={15} aria-hidden />
+                  <span>{entry.name}</span>
+                </Button>
+                {entry.type === 'image' && onPinStartFrame && (
+                  <button
+                    type="button"
+                    className="studio-library-pin"
+                    title={label('设为首帧生视频', 'Use as start frame')}
+                    onClick={() => onPinStartFrame(entry)}>
+                    {label('首帧', 'Frame')}
+                  </button>
+                )}
+              </div>
             )
           })}
         </div>

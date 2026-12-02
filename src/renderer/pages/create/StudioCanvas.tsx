@@ -1,12 +1,13 @@
 import { Background, Controls, ReactFlow, type Connection, type ReactFlowInstance } from '@xyflow/react'
 import {
+  Check,
   CirclePause,
   Clapperboard,
+  Film,
   FolderInput,
   PanelLeft,
   PanelRight,
   Play,
-  Save,
   SlidersHorizontal,
   Sparkles,
   Waypoints
@@ -30,12 +31,10 @@ import type {
 } from '@shared/ipc/schemas/studioCanvas'
 import { listNativeCanvasTemplates } from '@shared/types/novaExtension'
 import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
-import { addScript, makeStudioNode, newStudio, orderGraph, outputType } from '@shared/utils/studioGraph'
+import { makeStudioNode, newStudio, orderGraph, outputType } from '@shared/utils/studioGraph'
 
 import CanvasCopilot from './CanvasCopilot'
-import DirectorBoard from './DirectorBoard'
-import { FfmpegSetup } from './FfmpegSetup'
-import StoryboardPanel from './StoryboardPanel'
+import FlowWorkspace, { type FlowSingleRequest } from './FlowWorkspace'
 import StudioLibraryPanel from './StudioLibraryPanel'
 import { StudioFlowBlock, type StudioFlowNode } from './studioNodeCatalog'
 import StudioNodeInspector from './StudioNodeInspector'
@@ -64,7 +63,6 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
   const storyLabel = (key: string) => t('nova_ui.storyboard.' + key)
   const [selection, select] = useState<string>(),
     [kind, setKind] = useState<CanvasNode['kind']>('text'),
-    [script, setScript] = useState(''),
     [error, setError] = useState(''),
     [lod, setLod] = useState(false),
     [available, setAvailable] = useState(false),
@@ -80,29 +78,27 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
   const [localFlows, setLocalFlows] = useState<string[]>([])
   const [savedMedia, setSavedMedia] = useState<StudioAsset[]>([])
   const [library, setLibrary] = useState<{ kind: 'video' | 'speech'; id: string; index: number; name: string }[]>([])
-  const [busy, setBusy] = useState(false),
-    [panel, setPanel] = useState<'manual' | 'storyboard' | null>(() => {
-      if (initialAutopilot) return 'storyboard'
-      const search = window.location.hash.split('?')[1] ?? window.location.search.slice(1)
-      return new URLSearchParams(search).get('autopilot') === '1' ? 'storyboard' : null
-    })
-  const [inspectorOpen, setInspectorOpen] = useState(true)
-  const [libraryOpen, setLibraryOpen] = useState(!initialAutopilot)
-  useEffect(() => {
-    if (initialAutopilot) {
-      setPanel('storyboard')
-      setInspectorOpen(true)
-      setLibraryOpen(false)
-    }
-  }, [initialAutopilot])
+  const [busy, setBusy] = useState(false)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [libraryOpen, setLibraryOpen] = useState(false)
   const [libraryTab, setLibraryTab] = useState<'media' | 'nodes'>('media')
-  const [stage, setStage] = useState<'preview' | 'director' | 'graph'>('preview')
+  const [stage, setStage] = useState<'flow' | 'scenebuilder' | 'graph'>('flow')
   const [selectedAsset, setSelectedAsset] = useState<string>()
+  const [pinnedStartFrame, setPinnedStartFrame] = useState<StudioAsset>()
+  const [pinnedEndFrame, setPinnedEndFrame] = useState<StudioAsset>()
+  const [pinnedStyleRef, setPinnedStyleRef] = useState<StudioAsset>()
   const [film, setFilm] = useState<{ url: string; signature: string }>()
   const [filmTime, setFilmTime] = useState(0)
   const filmElement = useRef<HTMLVideoElement>(null)
-  const scriptShown = panel === 'manual' && inspectorOpen
-  const storyboardShown = panel === 'storyboard' && inspectorOpen
+
+  useEffect(() => {
+    if (initialAutopilot) {
+      setStage('flow')
+      setLibraryOpen(false)
+      setInspectorOpen(false)
+    }
+  }, [initialAutopilot])
+
   const { mcpServers } = useMcpServers()
   const templates = listNativeCanvasTemplates(mcpServers)
   const { models } = useNovaCatalog(
@@ -173,6 +169,9 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             setDirty(false)
             select(undefined)
             setSelectedAsset(undefined)
+            setPinnedStartFrame(undefined)
+            setPinnedEndFrame(undefined)
+            setPinnedStyleRef(undefined)
             setSavedMedia([])
             setFilm(undefined)
             setFilmTime(0)
@@ -309,10 +308,13 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
     setFilm(undefined)
     setFilmTime(0)
     setSelectedAsset(asset?.key)
-    setStage(asset ? 'preview' : 'graph')
-    setLibraryTab(asset ? 'media' : 'nodes')
-    if (asset) setLibraryOpen(true)
-    setInspectorOpen(true)
+    if (!asset) {
+      setStage('graph')
+      setLibraryTab('nodes')
+      setInspectorOpen(true)
+    } else {
+      setLibraryOpen(true)
+    }
   }
 
   const assets = Array.from(
@@ -377,6 +379,96 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
     })
   }
 
+  const runFlowSingle = async (req: FlowSingleRequest) => {
+    if (locked || busy) return
+    await command(async () => {
+      const nextNodes = [...project.nodes]
+      const nextEdges = [...project.edges]
+      const ensureAssetNode = (targetAsset: StudioAsset): string => {
+        const existing = nextNodes.find(
+          (n) =>
+            n.asset?.key === targetAsset.key ||
+            jobs.nodes.some((r) => r.id === n.id && r.asset?.key === targetAsset.key)
+        )
+        if (existing) return existing.id
+        if (nextNodes.length >= 127) throw Error(label('画布节点数已达上限', 'Canvas node limit reached'))
+        const idx = nextNodes.length
+        const created: CanvasNode = {
+          ...makeStudioNode('asset', 40 + (idx % 3) * 260, 40 + Math.floor(idx / 3) * 180),
+          asset: targetAsset
+        }
+        nextNodes.push(created)
+        return created.id
+      }
+
+      if (nextNodes.length >= 127) throw Error(label('画布节点数已达上限', 'Canvas node limit reached'))
+      const idx = nextNodes.length
+      let targetNode: CanvasNode
+      if (req.mode === 'image') {
+        targetNode = {
+          ...makeStudioNode('image', 40 + (idx % 3) * 260, 40 + Math.floor(idx / 3) * 180),
+          model: req.modelId,
+          text: req.prompt
+        }
+        nextNodes.push(targetNode)
+        if (req.styleRef) {
+          const refId = ensureAssetNode(req.styleRef)
+          nextEdges.push({ source: refId, target: targetNode.id, slot: 'style' })
+        }
+      } else {
+        targetNode = {
+          ...makeStudioNode('video', 40 + (idx % 3) * 260, 40 + Math.floor(idx / 3) * 180),
+          model: req.modelId,
+          text: req.prompt,
+          duration: req.duration,
+          videoMode: req.mode === 'frames2video' ? 'frames' : 'text'
+        }
+        nextNodes.push(targetNode)
+        if (req.mode === 'frames2video' && req.startFrame) {
+          const startId = ensureAssetNode(req.startFrame)
+          nextEdges.push({ source: startId, target: targetNode.id, slot: 'first' })
+          if (req.endFrame) {
+            const endId = ensureAssetNode(req.endFrame)
+            nextEdges.push({ source: endId, target: targetNode.id, slot: 'last' })
+          }
+        }
+      }
+
+      const next: StudioProject = { ...project, aspect: req.aspect, nodes: nextNodes, edges: nextEdges }
+      orderGraph(next)
+      setProject(next)
+      generation.current = next
+      const nextRev = await ipcApi.request('studio.save', { project: next, revision, scope })
+      setRevision(nextRev)
+      setDirty(false)
+      const started = await ipcApi.request('studio.run', {
+        project: next,
+        scope,
+        revision: nextRev,
+        targets: [targetNode.id],
+        batchApprove: true
+      })
+      if (started) setJobs((state) => ({ ...state, running: true }))
+    })
+  }
+
+  const importForSlot = (slot: 'start' | 'end' | 'style') =>
+    void command(async () => {
+      const imported = await ipcApi.request('studio.import')
+      if (!imported || imported.type !== 'image') return
+      const i = project.nodes.length
+      if (i < 128) {
+        const nextNode = {
+          ...makeStudioNode('asset', 40 + (i % 3) * 260, 40 + Math.floor(i / 3) * 180),
+          asset: imported
+        }
+        change({ ...project, nodes: [...project.nodes, nextNode] })
+      }
+      if (slot === 'start') setPinnedStartFrame(imported)
+      else if (slot === 'end') setPinnedEndFrame(imported)
+      else setPinnedStyleRef(imported)
+    })
+
   const setJobsRunning = useCallback(() => setJobs((state) => ({ ...state, running: true })), [])
   const { autoRunning, runAutoStoryboard, assembleStoryboard } = useStudioAutopilot({
     project,
@@ -431,7 +523,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
     setSelectedAsset(entry.key)
     setFilm(undefined)
     setFilmTime(0)
-    setStage('preview')
+    setStage('scenebuilder')
     const node =
       project.nodes.find((record) => record.asset?.key === entry.key) ??
       project.nodes.find((record) =>
@@ -454,8 +546,8 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             size="icon-sm"
             variant="ghost"
             type="button"
-            title={t('library.title')}
-            aria-label={t('library.title')}
+            title={label('素材库 / Ingredients', 'Media & Ingredients')}
+            aria-label={label('素材库 / Ingredients', 'Media & Ingredients')}
             aria-expanded={libraryOpen}
             onClick={() => setLibraryOpen(!libraryOpen)}>
             <PanelLeft size={15} aria-hidden />
@@ -465,19 +557,20 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               size="sm"
               variant="ghost"
               type="button"
-              aria-pressed={stage === 'preview'}
-              onClick={() => setStage('preview')}>
-              <Clapperboard size={15} aria-hidden />
-              {t('common.preview')}
+              aria-pressed={stage === 'flow'}
+              onClick={() => setStage('flow')}>
+              <Sparkles size={14} aria-hidden />
+              {label('创作台', 'Flow')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               type="button"
-              aria-pressed={stage === 'director'}
-              onClick={() => setStage('director')}>
-              <Sparkles size={15} aria-hidden />
-              {label('导演板', 'Director')}
+              aria-pressed={stage === 'scenebuilder'}
+              onClick={() => setStage('scenebuilder')}>
+              <Film size={14} aria-hidden />
+              {label('剪辑成片', 'SceneBuilder')}
+              {project.clips.length > 0 && <em className="studio-tab-count">{project.clips.length}</em>}
             </Button>
             <Button
               size="sm"
@@ -487,65 +580,33 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               onClick={() => {
                 setStage('graph')
                 setLibraryTab('nodes')
-                setLibraryOpen(true)
               }}>
-              <Waypoints size={15} aria-hidden />
-              {label('节点', 'Nodes')}
+              <Waypoints size={14} aria-hidden />
+              {label('节点图', 'Nodes')}
             </Button>
           </div>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            type="button"
-            title={t('common.settings')}
-            aria-label={t('common.settings')}
-            aria-expanded={inspectorOpen}
-            onClick={() => setInspectorOpen(!inspectorOpen)}>
-            <PanelRight size={15} aria-hidden />
-          </Button>
         </div>
         <div className="studio-actions" role="group" aria-label={label('画布工具', 'Canvas tools')}>
-          <CanvasCopilot scope={scope} project={project} active={selection} zh={zh} change={change} />
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            onClick={() => {
-              setPanel(scriptShown ? null : 'manual')
-              if (!scriptShown) setInspectorOpen(true)
-            }}
-            aria-expanded={scriptShown}>
-            {label('剧本与风格', 'Script & style')}
-          </Button>
-          <Button
-            variant={storyboardShown ? 'secondary' : 'outline'}
-            size="sm"
-            type="button"
-            aria-expanded={storyboardShown}
-            onClick={() => {
-              const nextOpen = !storyboardShown
-              setPanel(nextOpen ? 'storyboard' : null)
-              if (nextOpen) {
-                setInspectorOpen(true)
-                if (!assets.length && !project.nodes.length) setLibraryOpen(false)
-              }
-            }}>
-            <Sparkles size={14} aria-hidden="true" />
-            {storyLabel('title')}
-          </Button>
-          <Button variant="outline" size="sm" type="button" disabled={!dirty || locked} onClick={() => void save()}>
-            <Save size={14} aria-hidden="true" />
-            {saving ? label('保存中', 'Saving') : label('保存画布', 'Save canvas')}
-          </Button>
-          <Button
-            className="studio-run"
-            size="sm"
-            type="button"
-            disabled={locked || dirty || busy || !project.nodes.length}
-            onClick={() => runNodes()}>
-            <Play size={14} aria-hidden="true" />
-            {label('运行画布', 'Run canvas')}
-          </Button>
+          <span
+            className="studio-save-status"
+            title={dirty ? label('待保存', 'Unsaved') : label('已自动保存', 'Saved')}>
+            <Check size={13} aria-hidden />
+            {saving ? label('保存中…', 'Saving…') : dirty ? label('同步中…', 'Syncing…') : label('已保存', 'Saved')}
+          </span>
+          {stage === 'graph' && (
+            <>
+              <CanvasCopilot scope={scope} project={project} active={selection} zh={zh} change={change} />
+              <Button
+                className="studio-run"
+                size="sm"
+                type="button"
+                disabled={locked || dirty || busy || !project.nodes.length}
+                onClick={() => runNodes()}>
+                <Play size={14} aria-hidden="true" />
+                {label('运行全部节点', 'Run graph')}
+              </Button>
+            </>
+          )}
           {(jobs.running || jobs.exporting) && (
             <Button
               variant="destructive"
@@ -554,6 +615,18 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               onClick={() => void command(() => ipcApi.request('studio.pause'))}>
               <CirclePause size={14} aria-hidden="true" />
               {label('暂停全部', 'Pause all')}
+            </Button>
+          )}
+          {item && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              type="button"
+              title={label('节点参数', 'Node inspector')}
+              aria-label={label('节点参数', 'Node inspector')}
+              aria-expanded={inspectorOpen}
+              onClick={() => setInspectorOpen(!inspectorOpen)}>
+              <PanelRight size={15} aria-hidden />
             </Button>
           )}
         </div>
@@ -567,7 +640,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
         className="studio-work"
         data-library={libraryOpen}
         data-inspector={inspectorOpen}
-        data-inspecting={!!panel || !!item}>
+        data-inspecting={inspectorOpen && !!item}>
         {libraryOpen && (
           <StudioLibraryPanel
             project={project}
@@ -588,6 +661,10 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             onImportMedia={importMedia}
             onAddNode={add}
             onChooseAsset={chooseAsset}
+            onPinStartFrame={(entry) => {
+              setPinnedStartFrame(entry)
+              setStage('flow')
+            }}
             onSelectNode={(id) => {
               select(id)
               setSelectedAsset(undefined)
@@ -596,7 +673,54 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             }}
           />
         )}
-        <section className="studio-stage" aria-label={t('common.preview')}>
+        <section className="studio-stage" aria-label={label('创作主舞台', 'Studio stage')}>
+          {stage === 'flow' && (
+            <FlowWorkspace
+              project={project}
+              scope={scope}
+              assets={assets}
+              results={jobs.nodes}
+              disabled={locked || busy}
+              running={jobs.running}
+              autoRunning={autoRunning}
+              ffmpegAvailable={available}
+              ffmpegChecked={ffmpegChecked}
+              pinnedStartFrame={pinnedStartFrame}
+              pinnedEndFrame={pinnedEndFrame}
+              pinnedStyleRef={pinnedStyleRef}
+              onClearStartFrame={() => setPinnedStartFrame(undefined)}
+              onClearEndFrame={() => setPinnedEndFrame(undefined)}
+              onClearStyleRef={() => setPinnedStyleRef(undefined)}
+              onPinStartFrame={setPinnedStartFrame}
+              onPinEndFrame={setPinnedEndFrame}
+              onPinStyleRef={setPinnedStyleRef}
+              onImportForSlot={importForSlot}
+              onFfmpegInstalled={() => setAvailable(true)}
+              onAspectChange={(aspect) => change({ ...project, aspect })}
+              onAutoRun={runAutoStoryboard}
+              onBuildGraph={(next, novelId) => {
+                change(next)
+                select(undefined)
+                setSelectedAsset(undefined)
+                setStage('graph')
+                setLibraryTab('nodes')
+                setFocusStoryboard(novelId)
+              }}
+              onRunSingle={runFlowSingle}
+              onSelectNode={(id) => {
+                select(id)
+                setInspectorOpen(true)
+              }}
+              onRegenerateNode={(nodeId) => runNodes([nodeId], nodeId)}
+              onRetryFailed={(targetIds) => runNodes(targetIds, undefined, true)}
+              onAssemblePreview={(novelId) =>
+                assembleStoryboard(novelId, { autoPreview: available, autoExport: false, autoSubtitles: true }, true)
+              }
+              onAddClipsToTimeline={addStoryboardVideos}
+              onOpenSceneBuilder={() => setStage('scenebuilder')}
+            />
+          )}
+
           <div className="studio-flow" hidden={stage !== 'graph'}>
             <ReactFlow<StudioFlowNode>
               nodeTypes={components}
@@ -653,33 +777,15 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             {!project.nodes.length && (
               <p className="studio-empty">
                 <Waypoints size={26} aria-hidden="true" />
-                {label('添加第一个节点，或将剧本转换为分镜。', 'Add the first node or turn a script into shots.')}
+                {label(
+                  '在「创作台」生成内容会自动构建节点图，也可从左侧素材库手动添加节点。',
+                  'Create in Flow to auto-build nodes, or add nodes from the left panel.'
+                )}
               </p>
             )}
           </div>
-          {stage === 'director' && (
-            <DirectorBoard
-              project={project}
-              results={jobs.nodes}
-              zh={zh}
-              disabled={locked || busy}
-              running={jobs.running}
-              onSelectNode={(id) => {
-                select(id)
-                setInspectorOpen(true)
-              }}
-              onRegenerate={(nodeId) => runNodes([nodeId], nodeId)}
-              onRetryFailed={(targetIds) => runNodes(targetIds, undefined, true)}
-              onAssemblePreview={(novelId) =>
-                assembleStoryboard(novelId, { autoPreview: available, autoExport: false, autoSubtitles: true }, true)
-              }
-              onOpenAutopilot={() => {
-                setPanel('storyboard')
-                setInspectorOpen(true)
-              }}
-            />
-          )}
-          {stage === 'preview' && (
+
+          {stage === 'scenebuilder' && (
             <div className="studio-viewer" data-aspect={project.aspect}>
               {filmSource ? (
                 <video
@@ -697,177 +803,102 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               ) : (
                 <div className="studio-viewfinder">
                   <Clapperboard size={30} strokeWidth={1.4} aria-hidden />
-                  <strong>{label('AI 全自动创作工作台', 'AI Autopilot Studio')}</strong>
+                  <strong>{label('剪辑成片 · SceneBuilder', 'SceneBuilder')}</strong>
                   <p>
                     {label(
-                      '粘贴一段小说或故事，AI 自动完成分镜拆解、出图、配音、配乐、字幕与 MP4 动画成片。',
-                      'Paste a story and let AI handle storyboarding, visuals, narration, BGM, captions, and MP4 rendering.'
+                      '先在「创作台」生成分镜或视频镜头，再在这里拼装时间线、配音、BGM、字幕并导出 MP4。',
+                      'Generate shots or video clips in Flow first, then assemble, preview, and export your MP4 film here.'
                     )}
                   </p>
-                  <div className="studio-viewfinder-steps" aria-hidden="true">
-                    <span>{label('1. 小说分镜', '1. Storyboard')}</span>
-                    <span>{label('2. 首帧出图', '2. Keyframes')}</span>
-                    <span>{label('3. 配音 + BGM', '3. Voice & BGM')}</span>
-                    <span>{label('4. 动画成片', '4. Animation')}</span>
-                  </div>
                   <div className="studio-viewfinder-actions">
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="default"
-                      disabled={locked || busy}
-                      onClick={() => {
-                        setPanel('storyboard')
-                        setInspectorOpen(true)
-                        if (!assets.length && !project.nodes.length) setLibraryOpen(false)
-                      }}>
+                    <Button size="sm" type="button" variant="default" onClick={() => setStage('flow')}>
                       <Sparkles size={15} aria-hidden />
-                      {label('一键全自动创作', 'Start AI Autopilot')}
+                      {label('返回创作台生成镜头', 'Back to Flow')}
                     </Button>
-                    {!libraryOpen && (
-                      <Button size="sm" type="button" variant="outline" disabled={locked || busy} onClick={importMedia}>
-                        <FolderInput size={15} aria-hidden />
-                        {label('导入素材', 'Import media')}
-                      </Button>
-                    )}
+                    <Button size="sm" type="button" variant="outline" disabled={locked || busy} onClick={importMedia}>
+                      <FolderInput size={15} aria-hidden />
+                      {label('导入本地视频/图片', 'Import media')}
+                    </Button>
                   </div>
-                  {ffmpegChecked && !available && (
-                    <div className="studio-viewfinder-ffmpeg">
-                      <FfmpegSetup available={available} installed={() => setAvailable(true)} zh={zh} />
-                    </div>
-                  )}
                 </div>
               )}
             </div>
           )}
-          <footer className="studio-view-status">
-            <span>
-              {stage === 'graph'
-                ? label('节点画布', 'Node graph')
-                : stage === 'director'
-                  ? label('AI 导演故事板', 'AI Director Storyboard')
+
+          {stage !== 'flow' && (
+            <footer className="studio-view-status">
+              <span>
+                {stage === 'graph'
+                  ? label('节点画布', 'Node graph')
                   : filmSource
                     ? label('时间线预览', 'Timeline preview')
-                    : (asset?.name ?? t('common.preview'))}
-            </span>
-            {stage === 'preview' && <span>{project.aspect}</span>}
-          </footer>
+                    : (asset?.name ?? label('剪辑成片', 'SceneBuilder'))}
+              </span>
+              {stage === 'scenebuilder' && <span>{project.aspect}</span>}
+            </footer>
+          )}
         </section>
-        {inspectorOpen && (panel || item) && (
-          <aside className="studio-property-panel" aria-label={t('common.settings')}>
+        {inspectorOpen && item && (
+          <aside className="studio-property-panel" aria-label={label('节点参数', 'Node settings')}>
             <header className="studio-panel-heading">
               <span>
                 <SlidersHorizontal size={15} aria-hidden />
-                {t('common.settings')}
+                {label('节点参数', 'Inspector')}
               </span>
             </header>
             <div className="studio-property-scroll">
-              <>
-                {panel === 'storyboard' && (
-                  <StoryboardPanel
-                    key={scope}
-                    project={project}
-                    scope={scope}
-                    disabled={locked || busy}
-                    canRun={!dirty && !locked && !busy}
-                    results={jobs.nodes}
-                    autoRunning={autoRunning}
-                    ffmpegAvailable={available}
-                    onFfmpegInstalled={() => setAvailable(true)}
-                    onAddVideos={addStoryboardVideos}
-                    onBuild={(next, novelId) => {
-                      change(next)
-                      select(undefined)
-                      setSelectedAsset(undefined)
-                      setStage('graph')
-                      setLibraryTab('nodes')
-                      setFocusStoryboard(novelId)
-                    }}
-                    onRun={runNodes}
-                    onAutoRun={runAutoStoryboard}
-                  />
-                )}
-                {panel === 'manual' && (
-                  <div className="studio-script">
-                    <label>
-                      {label('固定角色与风格', 'Cast & style bible')}
-                      <textarea
-                        disabled={locked}
-                        maxLength={2000}
-                        value={project.cast}
-                        onChange={(e) => change({ ...project, cast: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {label('剧本 · 每行一个镜头', 'Script · one shot per line')}
-                      <textarea value={script} onChange={(e) => setScript(e.target.value)} />
-                    </label>
-                    <button
-                      disabled={locked || !script.trim()}
-                      onClick={() => {
-                        try {
-                          change(addScript(project, script))
-                          setStage('graph')
-                          setLibraryTab('nodes')
-                          setScript('')
-                        } catch (e) {
-                          report(e)
-                        }
-                      }}>
-                      {label('生成分镜', 'Create shots')}
-                    </button>
-                  </div>
-                )}
-                {item && (
-                  <StudioNodeInspector
-                    item={item}
-                    project={project}
-                    jobsNodes={jobs.nodes}
-                    storyMedia={storyMedia}
-                    models={models}
-                    localFlows={localFlows}
-                    setLocalFlows={setLocalFlows}
-                    locked={locked}
-                    busy={busy}
-                    dirty={dirty}
-                    zh={zh}
-                    change={change}
-                    replace={replace}
-                    command={command}
-                    report={report}
-                    onClose={() => select(undefined)}
-                    onRunNodes={runNodes}
-                    onChooseAsset={chooseAsset}
-                  />
-                )}
-              </>
+              <StudioNodeInspector
+                item={item}
+                project={project}
+                jobsNodes={jobs.nodes}
+                storyMedia={storyMedia}
+                models={models}
+                localFlows={localFlows}
+                setLocalFlows={setLocalFlows}
+                locked={locked}
+                busy={busy}
+                dirty={dirty}
+                zh={zh}
+                change={change}
+                replace={replace}
+                command={command}
+                report={report}
+                onClose={() => {
+                  select(undefined)
+                  setInspectorOpen(false)
+                }}
+                onRunNodes={runNodes}
+                onChooseAsset={chooseAsset}
+              />
             </div>
           </aside>
         )}
       </div>
-      <StudioTimeline
-        scope={scope}
-        project={project}
-        change={change}
-        zh={zh}
-        defaultOpen={!initialAutopilot}
-        ffmpeg={available}
-        installed={() => setAvailable(true)}
-        exporting={jobs.exporting}
-        progress={jobs.exportProgress}
-        result={jobs.exportResult}
-        assets={assets}
-        locked={locked}
-        currentTime={filmSource ? filmTime : 0}
-        onSeek={filmSource ? seek : undefined}
-        onPreview={(next) => {
-          setFilm(next)
-          setFilmTime(0)
-          setStage('preview')
-        }}
-        onError={report}
-        onExport={() => void command(() => ipcApi.request('studio.export', { project, scope }))}
-      />
+      {stage !== 'flow' && (
+        <StudioTimeline
+          scope={scope}
+          project={project}
+          change={change}
+          zh={zh}
+          defaultOpen={stage === 'scenebuilder'}
+          ffmpeg={available}
+          installed={() => setAvailable(true)}
+          exporting={jobs.exporting}
+          progress={jobs.exportProgress}
+          result={jobs.exportResult}
+          assets={assets}
+          locked={locked}
+          currentTime={filmSource ? filmTime : 0}
+          onSeek={filmSource ? seek : undefined}
+          onPreview={(next) => {
+            setFilm(next)
+            setFilmTime(0)
+            setStage('scenebuilder')
+          }}
+          onError={report}
+          onExport={() => void command(() => ipcApi.request('studio.export', { project, scope }))}
+        />
+      )}
     </section>
   )
 }
