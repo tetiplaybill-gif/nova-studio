@@ -197,6 +197,22 @@ export default function StoryboardPanel({
   const fits = expected > 0 && expected <= max
   const T = (key: string) => t('nova_ui.storyboard.' + key)
 
+  function formatStoryboardError(reason: unknown): string {
+    const raw = reason instanceof Error ? reason.message : String(reason)
+    if (!zh) return raw
+    if (/safety filter|content_filter/i.test(raw))
+      return '剧情内容触发了当前模型的安全审核，请调整描述或展开「高级设置」切换其他文本模型。'
+    if (/token limit/i.test(raw))
+      return '分镜输出达到长度上限，请适当减少「分镜上限」或在「高级设置」切换更精简的文本模型。'
+    if (/Storyboard response incomplete/i.test(raw))
+      return '模型未完整返回分镜结果，请重试或在「高级设置」切换其他文本模型。'
+    if (/valid storyboard/i.test(raw)) return '模型返回的分镜格式不完整，请重试或换一个文本模型。'
+    if (/Server Error|unavailable|500|502|503/i.test(raw))
+      return '服务暂时异常，请稍后重试；若持续报错可在「高级设置」切换其他文本模型。'
+    if (/offline|network|fetch/i.test(raw)) return '网络连接异常，请检查网络后重试。'
+    return raw
+  }
+
   async function analyze() {
     if (!ready || latch.current || !fits || !text.trim() || !textId) return
     latch.current = true
@@ -213,7 +229,7 @@ export default function StoryboardPanel({
       })
       if (plan) setDraft({ source, plan })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(formatStoryboardError(reason))
     } finally {
       latch.current = false
       setPending(false)
@@ -294,7 +310,7 @@ export default function StoryboardPanel({
       }
       await launchDraftAutopilot(source, plan)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(formatStoryboardError(reason))
     } finally {
       latch.current = false
       setPending(false)
@@ -509,7 +525,7 @@ export default function StoryboardPanel({
             {zh ? '分镜后先确认台词与画面提示词' : 'Review & edit shots before generating'}
           </label>
         )}
-        {onAutoRun && !ffmpegAvailable && onFfmpegInstalled && (
+        {onAutoRun && !ffmpegAvailable && onFfmpegInstalled && project.nodes.length > 0 && (
           <div className="studio-inline-ffmpeg">
             <FfmpegSetup available={ffmpegAvailable} installed={onFfmpegInstalled} zh={zh} />
           </div>
@@ -665,7 +681,11 @@ export default function StoryboardPanel({
           )}
         </div>
       </details>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="studio-sb-error">
+          {error}
+        </p>
+      )}
       {draft && (
         <div className="studio-storyboard-draft">
           <h4>

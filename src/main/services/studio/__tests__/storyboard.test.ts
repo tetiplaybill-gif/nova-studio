@@ -38,6 +38,30 @@ it('keeps the original novel and rejects malformed, truncated or wrong-count mod
   const request = storyboardRequest(source, 'zh')
   expect(JSON.parse(request.input).paragraphs).toEqual(['雾从江上升起。', '她举灯向桥头走去。'])
   expect(readStoryboard('```json\n' + JSON.stringify(plan) + '\n```', source, request.limit)).toEqual(plan)
+  expect(
+    readStoryboard(
+      '好的，以下是分镜方案：\n```json\n' +
+        JSON.stringify({
+          title: '雾渡',
+          castBible: null,
+          bgmPrompt: null,
+          shots: [
+            { ...shot, characters: ['白衣女子', '纸灯'], negativePrompt: null, narration: null },
+            { ...shot, summary: '灯火靠近桥头', negativePrompt: null }
+          ]
+        }) +
+        '\n```\n希望满意！',
+      source,
+      request.limit
+    ).shots[0].characters
+  ).toBe('白衣女子、纸灯')
+  expect(
+    readStoryboard(
+      JSON.stringify({ title: '自动分镜', shots: [shot, shot, shot] }),
+      { text: '一段故事。', split: 'auto', maxShots: 2 },
+      2
+    ).shots
+  ).toHaveLength(2)
   expect(() => readStoryboard(JSON.stringify({ ...plan, shots: [shot] }), source, 2)).toThrow('valid storyboard')
   expect(() => readStoryboard('{"shots":[', source, 2)).toThrow('valid storyboard')
   expect(() => storyboardRequest({ ...source, maxShots: 1 }, 'zh')).toThrow('paragraphs')

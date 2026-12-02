@@ -42,13 +42,24 @@ const videoCapabilitiesSchema = z.object({
   skus: z.record(z.string(), z.number())
 })
 
+const reasoningCapabilitiesSchema = z.object({
+  supportedEfforts: z.array(z.string()).nullable().optional(),
+  defaultEffort: z.string().optional(),
+  defaultEnabled: z.boolean().optional(),
+  mandatory: z.boolean().optional(),
+  supportsMaxTokens: z.boolean().optional()
+})
+
 const novaMediaModelSchema = z.object({
   id: z.string(),
   name: z.string(),
   type: z.enum(NOVA_MEDIA_MODEL_TYPES),
   endpoints: z.array(z.string()),
   contextWindow: z.number().int().positive().optional(),
+  maxOutputTokens: z.number().int().positive().optional(),
   supportsTools: z.boolean().optional(),
+  supportsReasoning: z.boolean().optional(),
+  reasoning: reasoningCapabilitiesSchema.optional(),
   inputModalities: z.array(z.string()),
   outputModalities: z.array(z.string()).optional(),
   /** Customer prices in USD, per OpenRouter's pricing keys (per token, per image, per request …). */

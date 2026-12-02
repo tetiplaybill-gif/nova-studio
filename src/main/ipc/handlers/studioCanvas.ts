@@ -23,7 +23,7 @@ import {
 } from '@main/services/studio/graphRunner'
 import { comfyMaskBytes, expandImage, imageTransform, saveGeneratedImage } from '@main/services/studio/imageNodes'
 import { localWorkflows, runLocalWorkflow } from '@main/services/studio/localWorkflow'
-import { readStoryboard, storyboardRequest } from '@main/services/studio/planStoryboard'
+import { extractJsonObject, readStoryboard, storyboardRequest } from '@main/services/studio/planStoryboard'
 import { StudioRenderCache } from '@main/services/studio/renderCache'
 import { synthesizeEffect } from '@main/services/studio/soundEffects'
 import { separateVocals } from '@main/services/studio/stems'
@@ -702,15 +702,20 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
           )
         : undefined
       const inputTokens = Buffer.byteLength(request.input + request.instruction) + 128
+      const effectiveMaxTokens = model?.maxOutputTokens
+        ? Math.min(request.maxTokens, model.maxOutputTokens)
+        : request.maxTokens
       if (
         !model ||
         model.pricing.prompt === undefined ||
         model.pricing.completion === undefined ||
-        (model.contextWindow && model.contextWindow < inputTokens + request.maxTokens)
+        (model.contextWindow && model.contextWindow < inputTokens + effectiveMaxTokens)
       )
         throw Error('Choose a text model with published prices and enough context for this passage.')
       const cost =
-        model.pricing.prompt * inputTokens + model.pricing.completion * request.maxTokens + (model.pricing.request ?? 0)
+        model.pricing.prompt * inputTokens +
+        model.pricing.completion * effectiveMaxTokens +
+        (model.pricing.request ?? 0)
       if (!Number.isFinite(cost) || cost < 0) throw Error('Storyboard price unavailable')
       const zh = language === 'zh'
       if (who.win.isDestroyed()) return null
@@ -725,7 +730,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
       })
       if (approval.response !== 1 || who.win.isDestroyed()) return null
       await canvasWorkspace(who.id, scope)
-      const text = await media().studioStoryboard(model.id, request.instruction, request.input, request.maxTokens)
+      const text = await media().studioStoryboard(model.id, request.instruction, request.input, effectiveMaxTokens)
       await canvasWorkspace(who.id, scope)
       return readStoryboard(text, source, request.limit)
     } finally {
@@ -772,7 +777,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     if (approval.response !== 1 || who.win.isDestroyed()) return null
     await canvasWorkspace(ctx.senderId, scope)
     const text = await media().studioCopilot(context, model.id)
-    const suggestion = studioSuggestion.parse(JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/gi, '')))
+    const suggestion = studioSuggestion.parse(JSON.parse(extractJsonObject(text)))
     applySuggestion(project, suggestion)
     return suggestion
   },

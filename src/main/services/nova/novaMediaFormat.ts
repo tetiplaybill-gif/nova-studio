@@ -70,6 +70,38 @@ export function parseCatalog(body: unknown): NovaMediaModel[] {
       : 'chat'
     const pricing = row.pricing && typeof row.pricing === 'object' ? (row.pricing as Record<string, unknown>) : {}
     const architecture = (row.architecture ?? {}) as Record<string, unknown>
+    const topProvider = (row.top_provider ?? {}) as Record<string, unknown>
+    const maxOutputTokens =
+      typeof topProvider.max_completion_tokens === 'number' &&
+      Number.isSafeInteger(topProvider.max_completion_tokens) &&
+      topProvider.max_completion_tokens > 0
+        ? topProvider.max_completion_tokens
+        : undefined
+    const rawReasoning =
+      row.reasoning && typeof row.reasoning === 'object' ? (row.reasoning as Record<string, unknown>) : null
+    const reasoning = rawReasoning
+      ? {
+          ...('supported_efforts' in rawReasoning && {
+            supportedEfforts:
+              rawReasoning.supported_efforts === null
+                ? null
+                : Array.isArray(rawReasoning.supported_efforts)
+                  ? asStrings(rawReasoning.supported_efforts)
+                  : undefined
+          }),
+          ...(typeof rawReasoning.default_effort === 'string' && { defaultEffort: rawReasoning.default_effort }),
+          ...(typeof rawReasoning.default_enabled === 'boolean' && { defaultEnabled: rawReasoning.default_enabled }),
+          ...(typeof rawReasoning.mandatory === 'boolean' && { mandatory: rawReasoning.mandatory }),
+          ...(typeof rawReasoning.supports_max_tokens === 'boolean' && {
+            supportsMaxTokens: rawReasoning.supports_max_tokens
+          })
+        }
+      : undefined
+    const supportsReasoning =
+      row.supports_reasoning === true ||
+      Boolean(reasoning) ||
+      (Array.isArray(row.supported_parameters) &&
+        (row.supported_parameters.includes('reasoning') || row.supported_parameters.includes('reasoning_effort')))
     models.push({
       id: row.id,
       name: typeof row.name === 'string' && row.name ? row.name : row.id,
@@ -78,7 +110,10 @@ export function parseCatalog(body: unknown): NovaMediaModel[] {
       ...(typeof row.context_length === 'number' && Number.isSafeInteger(row.context_length) && row.context_length > 0
         ? { contextWindow: row.context_length }
         : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(Array.isArray(row.supported_parameters) ? { supportsTools: row.supported_parameters.includes('tools') } : {}),
+      ...(supportsReasoning ? { supportsReasoning: true } : {}),
+      ...(reasoning && Object.keys(reasoning).length > 0 ? { reasoning } : {}),
       inputModalities: asStrings(architecture.input_modalities),
       ...(Array.isArray(architecture.output_modalities) && {
         outputModalities: asStrings(architecture.output_modalities)
