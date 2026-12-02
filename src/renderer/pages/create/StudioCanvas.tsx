@@ -34,11 +34,16 @@ import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 import { makeStudioNode, newStudio, orderGraph, outputType } from '@shared/utils/studioGraph'
 
 import CanvasCopilot from './CanvasCopilot'
-import FlowWorkspace, { type FlowSingleRequest } from './FlowWorkspace'
+import FlowWorkspace, { type FlowMode, type FlowSingleRequest } from './FlowWorkspace'
 import StudioLibraryPanel from './StudioLibraryPanel'
 import { StudioFlowBlock, type StudioFlowNode } from './studioNodeCatalog'
 import StudioNodeInspector from './StudioNodeInspector'
-import StudioTimeline, { AssetPreview, readStudioVideoDuration, timelineKey } from './StudioTimeline'
+import StudioTimeline, {
+  AssetPreview,
+  captureStudioVideoLastFrame,
+  readStudioVideoDuration,
+  timelineKey
+} from './StudioTimeline'
 import { useStudioAutopilot } from './useStudioAutopilot'
 
 import './StudioCanvas.css'
@@ -87,6 +92,8 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
   const [pinnedStartFrame, setPinnedStartFrame] = useState<StudioAsset>()
   const [pinnedEndFrame, setPinnedEndFrame] = useState<StudioAsset>()
   const [pinnedStyleRef, setPinnedStyleRef] = useState<StudioAsset>()
+  const [modeSignal, setModeSignal] = useState<{ mode: FlowMode; seq: number }>()
+  const signalMode = (mode: FlowMode) => setModeSignal((cur) => ({ mode, seq: (cur?.seq ?? 0) + 1 }))
   const [film, setFilm] = useState<{ url: string; signature: string }>()
   const [filmTime, setFilmTime] = useState(0)
   const filmElement = useRef<HTMLVideoElement>(null)
@@ -335,14 +342,15 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
     preview = nodeStatus?.asset ?? item?.asset
 
   function addStoryboardVideos(videos: StudioAsset[]) {
-    if (locked || dirty || busy) return
+    if (locked || busy) return
     void command(async () => {
-      const existing = new Set(project.clips.filter((clip) => clip.track === 'Video').map((clip) => clip.asset.key))
+      const current = generation.current
+      const existing = new Set(current.clips.filter((clip) => clip.track === 'Video').map((clip) => clip.asset.key))
       const pending = Array.from(new Map(videos.map((entry) => [entry.key, entry])).values()).filter(
         (entry) => !existing.has(entry.key)
       )
       if (!pending.length) return
-      if (project.clips.length + pending.length > 64) throw Error(label('时间线已满', 'Timeline is full'))
+      if (current.clips.length + pending.length > 64) throw Error(label('时间线已满', 'Timeline is full'))
       const durations = await Promise.all(
         pending.map(async (entry) => {
           try {
@@ -352,12 +360,12 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
           }
         })
       )
-      if (generation.current !== project || activeScope.current !== scope) {
+      if (generation.current !== current || activeScope.current !== scope) {
         throw Error(t('nova_ui.storyboard.timeline_changed'))
       }
       let start = Math.max(
         0,
-        ...project.clips.filter((clip) => clip.track === 'Video').map((clip) => clip.start + clip.length)
+        ...current.clips.filter((clip) => clip.track === 'Video').map((clip) => clip.start + clip.length)
       )
       const clips = pending.map((entry, index) => {
         const length = durations[index]
@@ -375,15 +383,16 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
         start += length
         return clip
       })
-      change({ ...project, clips: [...project.clips, ...clips] })
+      change({ ...current, clips: [...current.clips, ...clips] })
     })
   }
 
   const runFlowSingle = async (req: FlowSingleRequest) => {
     if (locked || busy) return
     await command(async () => {
-      const nextNodes = [...project.nodes]
-      const nextEdges = [...project.edges]
+      const base = generation.current
+      const nextNodes = [...base.nodes]
+      const nextEdges = [...base.edges]
       const ensureAssetNode = (targetAsset: StudioAsset): string => {
         const existing = nextNodes.find(
           (n) =>
@@ -421,7 +430,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
           model: req.modelId,
           text: req.prompt,
           duration: req.duration,
-          videoMode: req.mode === 'frames2video' ? 'frames' : 'text'
+          videoMode: req.mode === 'frames2video' ? 'frames' : req.mode === 'text2video' ? 'text' : undefined
         }
         nextNodes.push(targetNode)
         if (req.mode === 'frames2video' && req.startFrame) {
@@ -431,10 +440,13 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             const endId = ensureAssetNode(req.endFrame)
             nextEdges.push({ source: endId, target: targetNode.id, slot: 'last' })
           }
+        } else if (req.mode === 'ingredients2video' && req.styleRef) {
+          const refId = ensureAssetNode(req.styleRef)
+          nextEdges.push({ source: refId, target: targetNode.id, slot: 'style' })
         }
       }
 
-      const next: StudioProject = { ...project, aspect: req.aspect, nodes: nextNodes, edges: nextEdges }
+      const next: StudioProject = { ...base, aspect: req.aspect, nodes: nextNodes, edges: nextEdges }
       orderGraph(next)
       setProject(next)
       generation.current = next
@@ -450,6 +462,25 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
       })
       if (started) setJobs((state) => ({ ...state, running: true }))
     })
+  }
+
+  const extendFromVideo = async (videoAsset: StudioAsset) => {
+    const dataUrl = await captureStudioVideoLastFrame(videoAsset)
+    const baseName = videoAsset.name.replace(/\.[^.]+$/, '') + '-last-frame'
+    const frameAsset = await ipcApi.request('studio.save_frame', { dataUrl, name: baseName })
+    const current = generation.current
+    if (current.nodes.length < 128) {
+      const i = current.nodes.length
+      const nextNode: CanvasNode = {
+        ...makeStudioNode('asset', 40 + (i % 3) * 260, 40 + Math.floor(i / 3) * 180),
+        asset: frameAsset
+      }
+      change({ ...current, nodes: [...current.nodes, nextNode] })
+    }
+    setPinnedStartFrame(frameAsset)
+    setPinnedEndFrame(undefined)
+    setStage('flow')
+    signalMode('frames2video')
   }
 
   const importForSlot = (slot: 'start' | 'end' | 'style') =>
@@ -664,6 +695,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
             onPinStartFrame={(entry) => {
               setPinnedStartFrame(entry)
               setStage('flow')
+              signalMode('frames2video')
             }}
             onSelectNode={(id) => {
               select(id)
@@ -688,6 +720,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               pinnedStartFrame={pinnedStartFrame}
               pinnedEndFrame={pinnedEndFrame}
               pinnedStyleRef={pinnedStyleRef}
+              modeSignal={modeSignal}
               onClearStartFrame={() => setPinnedStartFrame(undefined)}
               onClearEndFrame={() => setPinnedEndFrame(undefined)}
               onClearStyleRef={() => setPinnedStyleRef(undefined)}
@@ -695,6 +728,7 @@ export default function StudioCanvas({ initialAutopilot = false }: { initialAuto
               onPinEndFrame={setPinnedEndFrame}
               onPinStyleRef={setPinnedStyleRef}
               onImportForSlot={importForSlot}
+              onExtendFromVideo={extendFromVideo}
               onFfmpegInstalled={() => setAvailable(true)}
               onAspectChange={(aspect) => change({ ...project, aspect })}
               onAutoRun={runAutoStoryboard}

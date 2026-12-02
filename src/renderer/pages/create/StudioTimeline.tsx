@@ -55,6 +55,66 @@ export async function readStudioVideoDuration(asset: StudioAsset): Promise<numbe
   })
 }
 
+/** Captures the final visible frame of a generated video clip as a PNG data URL (Google Flow Jump-To / Extend). */
+export async function captureStudioVideoLastFrame(asset: StudioAsset): Promise<string> {
+  const url = await ipcApi.request('studio.preview', asset)
+  if (!url) throw Error(asset.name)
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    let settled = false
+    const cleanup = () => {
+      clearTimeout(timer)
+      video.onloadedmetadata = null
+      video.onseeked = null
+      video.onerror = null
+      video.removeAttribute('src')
+      video.load()
+    }
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(Error(message))
+    }
+    const timer = setTimeout(() => fail('Frame capture timed out'), 15000)
+    video.preload = 'auto'
+    video.muted = true
+    video.playsInline = true
+    video.onloadedmetadata = () => {
+      const target = Number.isFinite(video.duration) && video.duration > 0.15 ? Math.max(0, video.duration - 0.08) : 0
+      try {
+        video.currentTime = target
+      } catch {
+        fail('Cannot seek video')
+      }
+    }
+    video.onseeked = () => {
+      if (settled) return
+      const w = video.videoWidth || 1280
+      const h = video.videoHeight || 720
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        fail('Canvas unavailable')
+        return
+      }
+      ctx.drawImage(video, 0, 0, w, h)
+      try {
+        const dataUrl = canvas.toDataURL('image/png')
+        settled = true
+        cleanup()
+        resolve(dataUrl)
+      } catch {
+        fail('Could not encode video frame')
+      }
+    }
+    video.onerror = () => fail('Could not decode video')
+    video.src = url
+  })
+}
+
 export async function readStudioAudioDuration(asset: StudioAsset, fallback = 4): Promise<number> {
   try {
     const url = await ipcApi.request('studio.preview', asset)

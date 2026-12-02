@@ -1,6 +1,9 @@
 import {
   ArrowRight,
+  Camera,
   Clapperboard,
+  Copy,
+  Expand,
   Film,
   FolderInput,
   Image as ImageIcon,
@@ -9,7 +12,9 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  StepForward,
   Video,
+  Wand2,
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -37,16 +42,16 @@ import {
   storyboardParagraphs
 } from '@shared/utils/studioGraph'
 
-import { modelsForMode } from '../video/videoDraft'
+import { CAMERA_PHRASES, type CameraMove, modelsForMode } from '../video/videoDraft'
 import DirectorBoard from './DirectorBoard'
 import { FfmpegSetup } from './FfmpegSetup'
 import type { AutoRunOptions } from './StoryboardPanel'
 import { AssetPreview } from './StudioTimeline'
 
-export type FlowMode = 'story' | 'text2video' | 'frames2video' | 'image'
+export type FlowMode = 'story' | 'text2video' | 'frames2video' | 'ingredients2video' | 'image'
 
 export interface FlowSingleRequest {
-  mode: 'text2video' | 'frames2video' | 'image'
+  mode: 'text2video' | 'frames2video' | 'ingredients2video' | 'image'
   prompt: string
   aspect: StudioProject['aspect']
   modelId: string
@@ -69,6 +74,7 @@ interface Props {
   pinnedStartFrame?: StudioAsset
   pinnedEndFrame?: StudioAsset
   pinnedStyleRef?: StudioAsset
+  modeSignal?: { mode: FlowMode; seq: number }
   onClearStartFrame: () => void
   onClearEndFrame: () => void
   onClearStyleRef: () => void
@@ -76,6 +82,7 @@ interface Props {
   onPinEndFrame: (asset: StudioAsset) => void
   onPinStyleRef: (asset: StudioAsset) => void
   onImportForSlot: (slot: 'start' | 'end' | 'style') => void
+  onExtendFromVideo: (asset: StudioAsset) => Promise<void>
   onFfmpegInstalled: () => void
   onAspectChange: (aspect: StudioProject['aspect']) => void
   onAutoRun: (project: StudioProject, novelId: string, targets: string[], options: AutoRunOptions) => Promise<void>
@@ -88,6 +95,20 @@ interface Props {
   onAddClipsToTimeline: (assets: StudioAsset[]) => void
   onOpenSceneBuilder: () => void
 }
+
+const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMove; zh: string; en: string }> = [
+  { id: 'push_in', zh: '缓慢推镜', en: 'Dolly In' },
+  { id: 'pull_out', zh: '缓慢拉镜', en: 'Dolly Out' },
+  { id: 'pan_left', zh: '平滑左移', en: 'Pan Left' },
+  { id: 'pan_right', zh: '平滑右移', en: 'Pan Right' },
+  { id: 'tilt_up', zh: '缓慢上摇', en: 'Tilt Up' },
+  { id: 'orbit', zh: '环绕镜头', en: 'Orbit' },
+  { id: 'tracking', zh: '跟拍主体', en: 'Tracking' },
+  { id: 'crane_up', zh: '摇臂升起', en: 'Crane Up' },
+  { id: 'drone', zh: '航拍俯瞰', en: 'Aerial Drone' },
+  { id: 'handheld', zh: '手持纪实', en: 'Handheld' },
+  { id: 'static', zh: '固定机位', en: 'Static' }
+]
 
 const STARTER_PRESETS = [
   {
@@ -109,8 +130,8 @@ const STARTER_PRESETS = [
     aspect: '16:9' as StudioProject['aspect'],
     zhTitle: '单镜大片 · 文生视频',
     enTitle: 'Single Shot · Text to Video',
-    zhDesc: '一句画面描述直接生成高质量动态视频镜头',
-    enDesc: 'Turn one vivid shot description directly into motion video',
+    zhDesc: '一句画面描述 + 运镜控制直接生成电影动态镜头',
+    enDesc: 'Turn one vivid shot description + camera control into video',
     zhPrompt:
       '清晨薄雾缭绕的中式庭院，镜头贴着湿润的青石板缓缓向前推进，屋檐下的铜铃在微风中轻轻晃动，金色晨光穿过竹叶洒下斑驳光影。',
     enPrompt:
@@ -122,14 +143,20 @@ const STARTER_PRESETS = [
     aspect: '9:16' as StudioProject['aspect'],
     zhTitle: '角色参考图 · 首帧锁定',
     enTitle: 'Character Ingredient · Keyframe',
-    zhDesc: '先生成主角或场景参考图，再一键「设为首帧」生视频',
-    enDesc: 'Generate a consistent character or scene frame, then animate it',
+    zhDesc: '先生成主角或场景参考图，再一键「设为首帧」或「素材生视频」',
+    enDesc: 'Generate a consistent character/scene frame, then animate it',
     zhPrompt:
       '一只背着复古探险背包的橘色柴犬站在星空列车窗边向外张望，皮克斯质感 3D 渲染，暖色车厢灯光与窗外发光的蓝色云海形成柔和对比。',
     enPrompt:
       'A Shiba Inu wearing a vintage explorer backpack looking out the window of a starlight train, stylized 3D animation lighting, warm cabin glow against luminous blue clouds outside.'
   }
 ]
+
+function shortModelName(name: string | undefined): string {
+  if (!name) return ''
+  const afterColon = name.includes(':') ? name.split(':').slice(1).join(':').trim() : name
+  return afterColon.length > 20 ? afterColon.slice(0, 19) + '…' : afterColon
+}
 
 export default function FlowWorkspace({
   project,
@@ -144,6 +171,7 @@ export default function FlowWorkspace({
   pinnedStartFrame,
   pinnedEndFrame,
   pinnedStyleRef,
+  modeSignal,
   onClearStartFrame,
   onClearEndFrame,
   onClearStyleRef,
@@ -151,6 +179,7 @@ export default function FlowWorkspace({
   onPinEndFrame,
   onPinStyleRef,
   onImportForSlot,
+  onExtendFromVideo,
   onFfmpegInstalled,
   onAspectChange,
   onAutoRun,
@@ -170,6 +199,7 @@ export default function FlowWorkspace({
   const [split, setSplit] = useState<NovelSource['split']>('auto')
   const [shotCount, setShotCount] = useState(4)
   const [stylePresetId, setStylePresetId] = useState('')
+  const [cameraMove, setCameraMove] = useState<CameraMove | ''>('')
   const [lockCharacters, setLockCharacters] = useState(true)
   const [autoSubtitles, setAutoSubtitles] = useState(true)
   const [reviewBeforeRun, setReviewBeforeRun] = useState(true)
@@ -187,17 +217,26 @@ export default function FlowWorkspace({
   const [selectedDuration, setSelectedDuration] = useState<number>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [framePicker, setFramePicker] = useState<'start' | 'end' | 'style' | null>(null)
+  const [lightbox, setLightbox] = useState<{ asset: StudioAsset; prompt: string; title: string } | null>(null)
   const [draft, setDraft] = useState<{ source: NovelSource; plan: StoryboardPlan }>()
   const [pending, setPending] = useState(false)
+  const [enhancing, setEnhancing] = useState(false)
+  const [extending, setExtending] = useState(false)
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [error, setError] = useState('')
   const latch = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const lastModeSignal = useRef(0)
 
+  // Only switch mode when an explicit external pin/extend action fires (never trap manual tab clicks).
   useEffect(() => {
-    if (pinnedStartFrame && flowMode !== 'frames2video') {
-      setFlowMode('frames2video')
+    if (modeSignal && modeSignal.seq !== lastModeSignal.current) {
+      lastModeSignal.current = modeSignal.seq
+      setFlowMode(modeSignal.mode)
+      setError('')
+      composerRef.current?.focus()
     }
-  }, [pinnedStartFrame, flowMode])
+  }, [modeSignal])
 
   const {
     models,
@@ -225,13 +264,19 @@ export default function FlowWorkspace({
     chat.find((model) => model.id === NOVA_DEFAULT_MODEL_ID)?.id ??
     chat[0]?.id ??
     ''
-  const imageChoices = models.filter(
+
+  const allImageChoices = models.filter(
     (model) =>
       supportsNovaMediaType(model, 'image') &&
       model.inputModalities.includes('text') &&
       (model.pricing.image > 0 || model.pricing.image_output > 0)
   )
+  const needsImageInput = flowMode === 'image' && !!pinnedStyleRef
+  const imageChoices = needsImageInput
+    ? allImageChoices.filter((model) => model.inputModalities.includes('image'))
+    : allImageChoices
   const imageId = imageChoices.find((model) => model.id === imageModel)?.id ?? imageChoices[0]?.id ?? ''
+
   const speechModels = models.filter((model) => supportsNovaMediaType(model, 'speech'))
   const speech = speechModels.find((model) => model.id === speechModel) ?? speechModels[0]
   const voiceChoices = speech?.voices ?? []
@@ -243,14 +288,21 @@ export default function FlowWorkspace({
   const music = musicModels.find((model) => model.id === musicModel) ?? musicModels[0]
   const useMusic = includeMusic && !!music?.id
 
-  const videoTypeMode = flowMode === 'text2video' ? 'text' : 'frames'
+  const videoTypeMode = flowMode === 'text2video' ? 'text' : flowMode === 'ingredients2video' ? 'references' : 'frames'
   const allVideos = models.filter((model) => supportsNovaMediaType(model, 'video'))
   const videoChoices = modelsForMode(allVideos, videoTypeMode).filter((model) => {
     const caps = model.video
     if (!caps?.durations.some((seconds) => videoEstimateUsd(caps.skus, { seconds, count: 1 }) !== null)) return false
+    if (flowMode === 'ingredients2video' && !model.inputModalities.includes('image')) return false
     return model.inputModalities.includes('text')
   })
-  const video = videoChoices.find((model) => model.id === videoModel) ?? videoChoices[0]
+  const preferredLastFrameVideo =
+    flowMode === 'frames2video' && pinnedEndFrame
+      ? (videoChoices.find((m) => m.id === videoModel && m.video?.frames.includes('last_frame')) ??
+        videoChoices.find((m) => m.video?.frames.includes('last_frame')))
+      : undefined
+  const video = preferredLastFrameVideo ?? videoChoices.find((model) => model.id === videoModel) ?? videoChoices[0]
+  const supportsLastFrame = !!video?.video?.frames.includes('last_frame')
   const supportedDurations =
     video?.video?.durations.filter((seconds) => videoEstimateUsd(video.video!.skus, { seconds, count: 1 }) !== null) ??
     []
@@ -270,7 +322,7 @@ export default function FlowWorkspace({
     )
   )
 
-  const ready = !disabled && !pending && !running
+  const ready = !disabled && !pending && !running && !extending
   const expectedShots = split === 'paragraph' ? storyboardParagraphs(prompt).length : shotCount
   const storyFits = expectedShots > 0 && expectedShots <= maxShotsAllowed
 
@@ -292,18 +344,58 @@ export default function FlowWorkspace({
     const raw = reason instanceof Error ? reason.message : String(reason)
     if (!zh) return raw
     if (/safety filter|content_filter/i.test(raw))
-      return '当前内容触发了模型安全审核，请调整描述或点击下方「模型与选项」切换其他模型。'
+      return '当前内容触发了模型安全审核，请调整描述或点击下方「模型」切换其他模型。'
     if (/token limit/i.test(raw)) return '分镜输出达到长度上限，请适当减少分镜数或切换更精简的文本模型。'
     if (/Storyboard response incomplete/i.test(raw)) return '模型未完整返回分镜结果，请重试或切换其他文本模型。'
     if (/valid storyboard/i.test(raw)) return '模型返回的分镜格式不完整，请重试或切换其他文本模型。'
+    if (/Model cannot accept style images/i.test(raw))
+      return '所选模型不支持参考图输入，请在「模型」中选择支持图生图/参考图的模型。'
+    if (/Last frame unsupported/i.test(raw))
+      return '当前视频模型仅支持首帧，请移除尾帧图或在「模型」中切换支持首尾帧的视频模型。'
     if (/Server Error|unavailable|500|502|503/i.test(raw)) return '服务暂时异常，请稍后重试或切换其他模型。'
     if (/offline|network|fetch/i.test(raw)) return '网络连接异常，请检查网络后重试。'
     return raw
   }
 
+  async function enhanceCurrentPrompt() {
+    if (!ready || enhancing || !prompt.trim()) return
+    setEnhancing(true)
+    setError('')
+    try {
+      const res = await ipcApi.request('nova.media.enhance_prompt', {
+        prompt: prompt.trim(),
+        kind: 'video'
+      })
+      if (!res.ok) {
+        setError(novaErrorText(t, res))
+        return
+      }
+      setPrompt(res.data)
+      composerRef.current?.focus()
+    } catch (reason) {
+      setError(formatError(reason))
+    } finally {
+      setEnhancing(false)
+    }
+  }
+
+  async function handleExtendVideo(asset: StudioAsset) {
+    if (extending || disabled) return
+    setExtending(true)
+    setError('')
+    try {
+      await onExtendFromVideo(asset)
+      setLightbox(null)
+    } catch (reason) {
+      setError(formatError(reason))
+    } finally {
+      setExtending(false)
+    }
+  }
+
   function buildAutopilotGraph(source: NovelSource, plan: StoryboardPlan) {
     const stylePreset = STUDIO_STYLE_PRESETS.find((p) => p.id === stylePresetId)
-    const chosenImageModel = imageChoices.find((m) => m.id === imageId)
+    const chosenImageModel = allImageChoices.find((m) => m.id === imageId)
     const imageSupportsReference = !!chosenImageModel?.inputModalities.includes('image')
     const shotDurations = useSpeech
       ? plan.shots.map((shot) =>
@@ -353,7 +445,8 @@ export default function FlowWorkspace({
   async function submitComposer() {
     if (!ready || latch.current || !prompt.trim()) return
     const stylePreset = STUDIO_STYLE_PRESETS.find((p) => p.id === stylePresetId)
-    const styledPrompt = stylePreset ? `${prompt.trim()}\n${stylePreset.stylePrompt}` : prompt.trim()
+    const cameraLine = cameraMove && flowMode !== 'image' && flowMode !== 'story' ? CAMERA_PHRASES[cameraMove] : ''
+    const styledPrompt = [prompt.trim(), stylePreset?.stylePrompt, cameraLine].filter(Boolean).join('\n')
 
     if (flowMode === 'story') {
       if (!storyFits || !textId) return
@@ -389,9 +482,25 @@ export default function FlowWorkspace({
       setError(zh ? '首尾帧生视频需要先选择或上传一张首帧图。' : 'Pick or upload a start frame image first.')
       return
     }
+    if (flowMode === 'ingredients2video' && !pinnedStyleRef) {
+      setError(
+        zh
+          ? '素材生视频需要先选择或上传一张角色/物品/场景参考图。'
+          : 'Pick or upload an ingredient reference image first.'
+      )
+      return
+    }
     const chosenModel = flowMode === 'image' ? imageId : (video?.id ?? '')
     if (!chosenModel) {
-      setError(zh ? '当前账号暂无可用模型，请检查模型目录或密钥权限。' : 'No available model for this mode.')
+      setError(
+        needsImageInput
+          ? zh
+            ? '当前账号没有支持参考图输入的图片模型，请清除参考图或检查密钥模型权限。'
+            : 'No image model supports reference images. Clear the reference or check key permissions.'
+          : zh
+            ? '当前账号暂无可用模型，请检查模型目录或密钥权限。'
+            : 'No available model for this mode.'
+      )
       return
     }
 
@@ -407,8 +516,8 @@ export default function FlowWorkspace({
         modelId: chosenModel,
         duration,
         startFrame: flowMode === 'frames2video' ? pinnedStartFrame : undefined,
-        endFrame: flowMode === 'frames2video' ? pinnedEndFrame : undefined,
-        styleRef: flowMode === 'image' ? pinnedStyleRef : undefined
+        endFrame: flowMode === 'frames2video' && supportsLastFrame ? pinnedEndFrame : undefined,
+        styleRef: flowMode === 'image' || flowMode === 'ingredients2video' ? pinnedStyleRef : undefined
       })
     } catch (reason) {
       setError(formatError(reason))
@@ -434,11 +543,19 @@ export default function FlowWorkspace({
 
   const hasContent = !!draft || novels.length > 0 || standaloneNodes.length > 0
 
+  const activeModelName =
+    flowMode === 'story'
+      ? shortModelName(chat.find((m) => m.id === textId)?.name)
+      : flowMode === 'image'
+        ? shortModelName(imageChoices.find((m) => m.id === imageId)?.name)
+        : shortModelName(video?.name)
+
   const submitDisabled =
     !ready ||
     !prompt.trim() ||
     (flowMode === 'story' && (!storyFits || !textId)) ||
     (flowMode === 'frames2video' && (!pinnedStartFrame || !video?.id)) ||
+    (flowMode === 'ingredients2video' && (!pinnedStyleRef || !video?.id)) ||
     (flowMode === 'text2video' && !video?.id) ||
     (flowMode === 'image' && !imageId)
 
@@ -466,18 +583,22 @@ export default function FlowWorkspace({
     flowMode === 'story'
       ? zh
         ? '粘贴一段小说、剧本或故事创意…（按 ⌘+Enter 拆解分镜并生成全自动动画短片）'
-        : 'Paste a story or script… (Press Cmd/Ctrl+Enter to plan shots & generate film)'
+        : 'Paste a story or script… (Cmd/Ctrl+Enter to plan shots & generate film)'
       : flowMode === 'text2video'
         ? zh
-          ? '描述一个电影镜头：主体、动作、景别、光影与镜头运动…'
-          : 'Describe one cinematic shot: subject, action, framing, lighting & camera motion…'
+          ? '描述一个电影镜头：主体、动作、景别、光影与氛围（右侧可选运镜或点「AI 扩写」）…'
+          : 'Describe one cinematic shot: subject, action, lighting & mood…'
         : flowMode === 'frames2video'
           ? zh
             ? '描述从首帧开始发生的动态与运镜（如：镜头缓慢推近，风吹起发丝与窗帘）…'
             : 'Describe the motion and camera movement starting from the start frame…'
-          : zh
-            ? '描述要生成的角色或场景参考图（生成后可一键「设为首帧」生视频）…'
-            : 'Describe a character or scene keyframe image (pin it as a start frame once generated)…'
+          : flowMode === 'ingredients2video'
+            ? zh
+              ? '描述固定参考素材（角色/商品/场景）在新环境中的动作与剧情…'
+              : 'Describe your pinned character/object/scene ingredient acting in a new scene…'
+            : zh
+              ? '描述要生成的角色或场景参考图（生成后可一键「设为首帧」或「素材生视频」）…'
+              : 'Describe a character or scene keyframe image (pin it as a frame or ingredient once generated)…'
 
   return (
     <div className="flow-workspace">
@@ -609,7 +730,7 @@ export default function FlowWorkspace({
             project={project}
             results={results}
             zh={zh}
-            disabled={disabled || pending}
+            disabled={disabled || pending || extending}
             running={running || autoRunning}
             onSelectNode={onSelectNode}
             onRegenerate={onRegenerateNode}
@@ -620,6 +741,7 @@ export default function FlowWorkspace({
               setFlowMode('frames2video')
               composerRef.current?.focus()
             }}
+            onExtendFromVideo={(asset) => void handleExtendVideo(asset)}
             onOpenAutopilot={() => {
               setFlowMode('story')
               composerRef.current?.focus()
@@ -631,7 +753,7 @@ export default function FlowWorkspace({
           <section className="flow-clips-section" aria-label={zh ? '单镜作品与参考素材' : 'Generated Clips & Frames'}>
             <header className="flow-section-head">
               <div>
-                <strong>{zh ? '单镜作品与参考图' : 'Generated Clips & Ingredients'}</strong>
+                <strong>{zh ? '单镜作品与参考素材 (Ingredients & Clips)' : 'Generated Clips & Ingredients'}</strong>
                 <span>
                   {standaloneNodes.length} {zh ? '项' : 'items'}
                 </span>
@@ -649,22 +771,25 @@ export default function FlowWorkspace({
                 const produced = state?.asset ?? node.asset
                 const isVideo = node.kind === 'video'
                 const inTimeline = produced ? onTimelineKeys.has(produced.key) : false
+                const badgeTitle = isVideo
+                  ? node.videoMode === 'frames'
+                    ? zh
+                      ? '首尾帧视频'
+                      : 'Frames Video'
+                    : node.videoMode === 'text'
+                      ? zh
+                        ? '文生视频'
+                        : 'Text Video'
+                      : zh
+                        ? '素材生视频'
+                        : 'Ingredients Video'
+                  : zh
+                    ? '参考素材 / 首帧'
+                    : 'Ingredient Frame'
                 return (
                   <article className="studio-shot-card" key={node.id}>
                     <div className="studio-shot-card-head">
-                      <span className="studio-shot-num">
-                        {isVideo
-                          ? node.videoMode === 'frames'
-                            ? zh
-                              ? '首尾帧视频'
-                              : 'Frames Video'
-                            : zh
-                              ? '文生视频'
-                              : 'Text Video'
-                          : zh
-                            ? '参考图 / 首帧'
-                            : 'Ingredient Frame'}
-                      </span>
+                      <span className="studio-shot-num">{badgeTitle}</span>
                       <span className="studio-shot-status" data-status={state?.state}>
                         {!state
                           ? zh
@@ -684,9 +809,19 @@ export default function FlowWorkspace({
                       </span>
                     </div>
                     <p className="studio-shot-narration">{node.text}</p>
-                    <div className="studio-shot-media" data-aspect={project.aspect}>
+                    <div className="studio-shot-media flow-media-clickable" data-aspect={project.aspect}>
                       {produced ? (
-                        <AssetPreview asset={produced} />
+                        <>
+                          <AssetPreview asset={produced} />
+                          <button
+                            type="button"
+                            className="flow-media-expand"
+                            title={zh ? '大图预览' : 'Expand preview'}
+                            aria-label={zh ? '大图预览' : 'Expand preview'}
+                            onClick={() => setLightbox({ asset: produced, prompt: node.text, title: badgeTitle })}>
+                            <Expand size={13} />
+                          </button>
+                        </>
                       ) : (
                         <div className="studio-shot-placeholder">
                           {isVideo ? <Video size={18} aria-hidden /> : <ImageIcon size={18} aria-hidden />}
@@ -712,28 +847,46 @@ export default function FlowWorkspace({
                               composerRef.current?.focus()
                             }}>
                             <Video size={12} aria-hidden />
-                            {zh ? '设为首帧生视频' : 'Use as Start Frame'}
+                            {zh ? '设为首帧' : 'Start Frame'}
                           </button>
                           <button
                             type="button"
                             onClick={() => {
                               onPinStyleRef(produced)
-                              setFlowMode('image')
+                              setFlowMode('ingredients2video')
                               composerRef.current?.focus()
                             }}>
                             <Layers size={12} aria-hidden />
-                            {zh ? '设为参考' : 'Reference'}
+                            {zh ? '素材生视频' : 'Ingredient → Video'}
                           </button>
                         </>
                       )}
                       {produced?.type === 'video' && (
-                        <button
-                          type="button"
-                          disabled={disabled || inTimeline}
-                          onClick={() => onAddClipsToTimeline([produced])}>
-                          <Plus size={12} aria-hidden />
-                          {inTimeline ? (zh ? '已在剪辑轨' : 'In Timeline') : zh ? '加入剪辑轨' : 'Add to SceneBuilder'}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={disabled || extending}
+                            onClick={() => void handleExtendVideo(produced)}
+                            title={
+                              zh ? '提取此视频最后一帧作为下镜首帧无缝续拍' : 'Capture last frame to continue shot'
+                            }>
+                            <StepForward size={12} aria-hidden />
+                            {extending ? (zh ? '提取中…' : 'Capturing…') : zh ? '尾帧续拍' : 'Extend'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disabled || inTimeline}
+                            onClick={() => onAddClipsToTimeline([produced])}>
+                            <Plus size={12} aria-hidden />
+                            {inTimeline
+                              ? zh
+                                ? '已在剪辑轨'
+                                : 'In Timeline'
+                              : zh
+                                ? '加入剪辑轨'
+                                : 'Add to SceneBuilder'}
+                          </button>
+                        </>
                       )}
                       <button type="button" disabled={disabled || running} onClick={() => onRegenerateNode(node.id)}>
                         <RefreshCw size={12} aria-hidden />
@@ -759,8 +912,8 @@ export default function FlowWorkspace({
               <h2>{zh ? '从一句话开始拍你的 AI 短片' : 'Direct Your AI Film from One Prompt'}</h2>
               <p>
                 {zh
-                  ? '像 Google Flow 一样创作：在下方输入框选择「故事成片 / 文生视频 / 首尾帧视频 / 参考图」，画面、分镜与成片都在这里直观展开。'
-                  : 'Create like Google Flow: choose Story to Film, Text to Video, Frames to Video, or Reference Image below—review shots and assemble scenes right on stage.'}
+                  ? '对标 Google Flow 工作流：故事全自动成片 · 文生视频 · 首尾帧控制 · 素材生视频 · 一键提取尾帧续拍 · SceneBuilder 成片导出。'
+                  : 'Google Flow-class studio: Story to Film · Text to Video · Frames to Video · Ingredients to Video · Last-Frame Extend · SceneBuilder.'}
               </p>
             </div>
             <div className="flow-starter-grid">
@@ -793,6 +946,102 @@ export default function FlowWorkspace({
           </div>
         )}
       </div>
+
+      {lightbox && (
+        <div className="flow-lightbox-backdrop" role="dialog" aria-modal="true" onClick={() => setLightbox(null)}>
+          <div className="flow-lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <header className="flow-popover-head">
+              <strong>
+                {lightbox.title} · {lightbox.asset.name}
+              </strong>
+              <button type="button" onClick={() => setLightbox(null)} aria-label={t('common.close')}>
+                <X size={14} />
+              </button>
+            </header>
+            <div className="flow-lightbox-media">
+              <AssetPreview asset={lightbox.asset} />
+            </div>
+            {lightbox.prompt && <p className="flow-lightbox-prompt">{lightbox.prompt}</p>}
+            <div className="flow-lightbox-actions">
+              {lightbox.asset.type === 'video' && (
+                <>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="default"
+                    disabled={disabled || extending}
+                    onClick={() => void handleExtendVideo(lightbox.asset)}>
+                    <StepForward size={14} aria-hidden />
+                    {zh ? '提取尾帧无缝续拍' : 'Extend from Last Frame'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    disabled={disabled || onTimelineKeys.has(lightbox.asset.key)}
+                    onClick={() => {
+                      onAddClipsToTimeline([lightbox.asset])
+                      setLightbox(null)
+                    }}>
+                    <Plus size={14} aria-hidden />
+                    {onTimelineKeys.has(lightbox.asset.key)
+                      ? zh
+                        ? '已在剪辑轨'
+                        : 'In SceneBuilder'
+                      : zh
+                        ? '加入剪辑成片轨'
+                        : 'Add to SceneBuilder'}
+                  </Button>
+                </>
+              )}
+              {lightbox.asset.type === 'image' && (
+                <>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="default"
+                    onClick={() => {
+                      onPinStartFrame(lightbox.asset)
+                      setFlowMode('frames2video')
+                      setLightbox(null)
+                      composerRef.current?.focus()
+                    }}>
+                    <Video size={14} aria-hidden />
+                    {zh ? '设为首帧生视频' : 'Use as Start Frame'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      onPinStyleRef(lightbox.asset)
+                      setFlowMode('ingredients2video')
+                      setLightbox(null)
+                      composerRef.current?.focus()
+                    }}>
+                    <Layers size={14} aria-hidden />
+                    {zh ? '作为素材生视频' : 'Use as Ingredient'}
+                  </Button>
+                </>
+              )}
+              {lightbox.prompt && (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(lightbox.prompt)
+                    setCopiedPrompt(true)
+                    setTimeout(() => setCopiedPrompt(false), 1600)
+                  }}>
+                  <Copy size={13} aria-hidden />
+                  {copiedPrompt ? (zh ? '已复制' : 'Copied') : zh ? '复制提示词' : 'Copy prompt'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flow-composer-dock">
         {project.clips.length > 0 && (
@@ -870,6 +1119,11 @@ export default function FlowWorkspace({
                     {videoChoices.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
+                        {m.video?.frames.includes('last_frame') && flowMode === 'frames2video'
+                          ? zh
+                            ? ' (支持首尾帧)'
+                            : ' (Start+End)'
+                          : ''}
                       </option>
                     ))}
                   </select>
@@ -996,7 +1250,7 @@ export default function FlowWorkspace({
                       ? '选择尾帧图'
                       : 'Choose End Frame'
                     : zh
-                      ? '选择参考风格/角色图'
+                      ? '选择参考素材（角色 / 物品 / 风格）'
                       : 'Choose Reference Ingredient'}
               </strong>
               <div>
@@ -1045,18 +1299,26 @@ export default function FlowWorkspace({
         )}
 
         <div className="flow-composer-card">
-          {(flowMode === 'frames2video' || flowMode === 'image') && (
+          {(flowMode === 'frames2video' || flowMode === 'ingredients2video' || flowMode === 'image') && (
             <div className="flow-slots-row">
               {flowMode === 'frames2video' && (
                 <>
                   <div className="flow-slot-chip" data-filled={!!pinnedStartFrame}>
                     <button type="button" onClick={() => setFramePicker('start')}>
-                      <ImageIcon size={13} aria-hidden />
-                      {pinnedStartFrame
-                        ? `${zh ? '首帧' : 'Start'}: ${pinnedStartFrame.name}`
-                        : zh
-                          ? '+ 选择首帧图（必选）'
-                          : '+ Start Frame (required)'}
+                      {pinnedStartFrame ? (
+                        <span className="flow-slot-thumb">
+                          <AssetPreview asset={pinnedStartFrame} />
+                        </span>
+                      ) : (
+                        <ImageIcon size={13} aria-hidden />
+                      )}
+                      <span>
+                        {pinnedStartFrame
+                          ? `${zh ? '首帧' : 'Start'}: ${pinnedStartFrame.name}`
+                          : zh
+                            ? '+ 选择首帧图（必选）'
+                            : '+ Start Frame (required)'}
+                      </span>
                     </button>
                     {pinnedStartFrame && (
                       <button
@@ -1068,14 +1330,38 @@ export default function FlowWorkspace({
                       </button>
                     )}
                   </div>
-                  <div className="flow-slot-chip" data-filled={!!pinnedEndFrame}>
-                    <button type="button" onClick={() => setFramePicker('end')}>
-                      <ImageIcon size={13} aria-hidden />
-                      {pinnedEndFrame
-                        ? `${zh ? '尾帧' : 'End'}: ${pinnedEndFrame.name}`
-                        : zh
-                          ? '+ 尾帧图（可选）'
-                          : '+ End Frame (optional)'}
+                  <div className="flow-slot-chip" data-filled={!!pinnedEndFrame && supportsLastFrame}>
+                    <button
+                      type="button"
+                      disabled={!supportsLastFrame}
+                      title={
+                        supportsLastFrame
+                          ? zh
+                            ? '设置过渡目标尾帧'
+                            : 'Pick optional end frame'
+                          : zh
+                            ? '当前所选视频模型仅支持首帧，可在「模型」切换支持首尾帧的模型'
+                            : 'Selected video model supports start frame only'
+                      }
+                      onClick={() => setFramePicker('end')}>
+                      {pinnedEndFrame && supportsLastFrame ? (
+                        <span className="flow-slot-thumb">
+                          <AssetPreview asset={pinnedEndFrame} />
+                        </span>
+                      ) : (
+                        <ImageIcon size={13} aria-hidden />
+                      )}
+                      <span>
+                        {!supportsLastFrame
+                          ? zh
+                            ? '当前模型仅支持首帧'
+                            : 'Start-frame only model'
+                          : pinnedEndFrame
+                            ? `${zh ? '尾帧' : 'End'}: ${pinnedEndFrame.name}`
+                            : zh
+                              ? '+ 尾帧图（可选）'
+                              : '+ End Frame (optional)'}
+                      </span>
                     </button>
                     {pinnedEndFrame && (
                       <button
@@ -1089,15 +1375,27 @@ export default function FlowWorkspace({
                   </div>
                 </>
               )}
-              {flowMode === 'image' && (
+              {(flowMode === 'ingredients2video' || flowMode === 'image') && (
                 <div className="flow-slot-chip" data-filled={!!pinnedStyleRef}>
                   <button type="button" onClick={() => setFramePicker('style')}>
-                    <Layers size={13} aria-hidden />
-                    {pinnedStyleRef
-                      ? `${zh ? '参考图' : 'Ref'}: ${pinnedStyleRef.name}`
-                      : zh
-                        ? '+ 角色 / 风格参考图（可选）'
-                        : '+ Character / Style Ingredient (optional)'}
+                    {pinnedStyleRef ? (
+                      <span className="flow-slot-thumb">
+                        <AssetPreview asset={pinnedStyleRef} />
+                      </span>
+                    ) : (
+                      <Layers size={13} aria-hidden />
+                    )}
+                    <span>
+                      {pinnedStyleRef
+                        ? `${zh ? '参考素材' : 'Ingredient'}: ${pinnedStyleRef.name}`
+                        : flowMode === 'ingredients2video'
+                          ? zh
+                            ? '+ 选择角色 / 物品 / 场景参考图（必选）'
+                            : '+ Character / Object / Scene Ingredient (required)'
+                          : zh
+                            ? '+ 角色 / 风格参考图（可选）'
+                            : '+ Character / Style Ingredient (optional)'}
+                    </span>
                   </button>
                   {pinnedStyleRef && (
                     <button
@@ -1113,25 +1411,40 @@ export default function FlowWorkspace({
             </div>
           )}
 
-          <textarea
-            ref={composerRef}
-            className="flow-composer-input"
-            rows={flowMode === 'story' ? 3 : 2}
-            maxLength={10000}
-            disabled={!ready}
-            placeholder={placeholder}
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value)
-              setError('')
-            }}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                event.preventDefault()
-                void submitComposer()
-              }
-            }}
-          />
+          <div className="flow-input-row">
+            <textarea
+              ref={composerRef}
+              className="flow-composer-input"
+              rows={flowMode === 'story' ? 3 : 2}
+              maxLength={10000}
+              disabled={!ready}
+              placeholder={placeholder}
+              value={prompt}
+              onChange={(event) => {
+                setPrompt(event.target.value)
+                setError('')
+              }}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                  event.preventDefault()
+                  void submitComposer()
+                }
+              }}
+            />
+            {flowMode !== 'story' && (
+              <button
+                type="button"
+                className="flow-enhance-btn"
+                disabled={!ready || enhancing || !prompt.trim()}
+                title={
+                  zh ? '用 AI 将简短想法扩写为电影级画面提示词' : 'Expand rough idea into a cinematic prompt with AI'
+                }
+                onClick={() => void enhanceCurrentPrompt()}>
+                <Wand2 size={13} aria-hidden />
+                {enhancing ? (zh ? '扩写中…' : 'Expanding…') : zh ? 'AI 扩写' : 'Enhance'}
+              </button>
+            )}
+          </div>
 
           <div className="flow-composer-footer">
             <div className="flow-mode-pills" role="tablist" aria-label={zh ? '创作模式' : 'Creation mode'}>
@@ -1140,7 +1453,8 @@ export default function FlowWorkspace({
                   ['story', zh ? '故事成片' : 'Story → Film'],
                   ['text2video', zh ? '文生视频' : 'Text → Video'],
                   ['frames2video', zh ? '首尾帧视频' : 'Frames → Video'],
-                  ['image', zh ? '参考图' : 'Ingredient']
+                  ['ingredients2video', zh ? '素材生视频' : 'Ingredients'],
+                  ['image', zh ? '参考图' : 'Image']
                 ] as const
               ).map(([m, title]) => (
                 <button
@@ -1178,6 +1492,25 @@ export default function FlowWorkspace({
                 ))}
               </select>
 
+              {(flowMode === 'text2video' || flowMode === 'frames2video' || flowMode === 'ingredients2video') && (
+                <label className="flow-camera-wrap" title={zh ? '镜头运动控制' : 'Camera motion'}>
+                  <Camera size={12} aria-hidden />
+                  <select
+                    aria-label={zh ? '运镜' : 'Camera'}
+                    className="flow-mini-select flow-camera-select"
+                    disabled={!ready}
+                    value={cameraMove}
+                    onChange={(e) => setCameraMove(e.target.value as CameraMove | '')}>
+                    <option value="">{zh ? '运镜：自动' : 'Camera: Auto'}</option>
+                    {CAMERA_OPTIONS.map((cam) => (
+                      <option key={cam.id} value={cam.id}>
+                        {zh ? cam.zh : cam.en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               <select
                 aria-label={zh ? '画面比例' : 'Aspect ratio'}
                 className="flow-mini-select"
@@ -1206,7 +1539,7 @@ export default function FlowWorkspace({
                 </select>
               )}
 
-              {(flowMode === 'text2video' || flowMode === 'frames2video') && supportedDurations.length > 0 && (
+              {flowMode !== 'story' && flowMode !== 'image' && supportedDurations.length > 0 && (
                 <select
                   aria-label={zh ? '视频时长' : 'Duration'}
                   className="flow-mini-select"
@@ -1236,12 +1569,13 @@ export default function FlowWorkspace({
                 type="button"
                 className={'flow-toggle-chip' + (settingsOpen ? ' is-active' : '')}
                 aria-expanded={settingsOpen}
+                title={activeModelName || (zh ? '模型与高级选项' : 'Models & options')}
                 onClick={() => {
                   setSettingsOpen(!settingsOpen)
                   setFramePicker(null)
                 }}>
                 <SlidersHorizontal size={13} aria-hidden />
-                {zh ? '模型' : 'Models'}
+                <span>{activeModelName || (zh ? '模型' : 'Models')}</span>
               </button>
 
               <button

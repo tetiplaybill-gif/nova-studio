@@ -1799,3 +1799,149 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.flow-slot-thumb {
+  width: 26px;
+  height: 18px;
+  border-radius: 4px;
+  overflow: hidden;
+  flex: none;
+  display: inline-block;
+  border: 1px solid var(--rim);
+}
+.flow-slot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.flow-input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.flow-enhance-btn {
+  flex: none;
+  margin-top: 2px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--rim);
+  background: var(--canvas);
+  color: var(--dim);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.flow-enhance-btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--studio-accent);
+}
+.flow-enhance-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.flow-camera-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--rim);
+  background: var(--canvas);
+  color: var(--dim);
+}
+.flow-camera-select {
+  border: none !important;
+  height: 26px !important;
+  padding: 0 4px 0 0 !important;
+  background: transparent !important;
+}
+
+.flow-media-clickable {
+  position: relative;
+}
+.flow-media-expand {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(15 16 18 / 72%);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0.85;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+.flow-media-expand:hover {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.flow-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgb(0 0 0 / 72%);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.flow-lightbox-card {
+  width: min(100%, 820px);
+  max-height: 90vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--rim);
+  background: var(--surface);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 50%);
+}
+.flow-lightbox-media {
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  display: grid;
+  place-items: center;
+}
+.flow-lightbox-media img,
+.flow-lightbox-media video {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+.flow-lightbox-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--rim);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.flow-lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

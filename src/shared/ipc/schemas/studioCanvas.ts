@@ -183,6 +183,16 @@ export const studioCanvasRequestSchemas = {
     output: asset
   }),
   'studio.import': defineRoute({ input: z.void(), output: asset.nullable() }),
+  'studio.save_frame': defineRoute({
+    input: z.object({
+      dataUrl: z
+        .string()
+        .max(28_000_000)
+        .regex(/^data:image\/(png|jpeg|jpg|webp);base64,/),
+      name: z.string().trim().min(1).max(180)
+    }),
+    output: asset
+  }),
   'studio.preview': defineRoute({ input: asset, output: z.string().nullable() }),
   'studio.load': defineRoute({
     input: z.void(),

@@ -11,6 +11,7 @@ import which from 'which'
 
 import { application } from '@application'
 import { mcpServerService } from '@data/services/McpServerService'
+import { decodeImageDataUrl } from '@main/services/nova/novaMediaFormat'
 import { NovaApiError } from '@main/services/nova/NovaMediaService'
 import { StudioFiles, mediaTypes } from '@main/services/studio/assets'
 import { streamWaveToDisk } from '@main/services/studio/audioStream'
@@ -848,6 +849,19 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
       filters: [{ name: 'Media', extensions: Object.keys(mediaTypes) }]
     })
     return !picked.canceled && picked.filePaths[0] && !win.isDestroyed() ? files().import(picked.filePaths[0]) : null
+  },
+  'studio.save_frame': async ({ dataUrl, name }, ctx) => {
+    owner(ctx.senderId)
+    const image = decodeImageDataUrl(dataUrl)
+    if (!image || image.bytes.byteLength === 0 || image.bytes.byteLength > 20 * 1024 * 1024) {
+      throw Error('Invalid frame image')
+    }
+    const safeName =
+      name
+        .replace(/[^a-zA-Z0-9_\u4e00-\u9fff -]/g, '')
+        .trim()
+        .slice(0, 80) || 'frame'
+    return files().output('png', safeName, (out) => writeFile(out, image.bytes))
   },
   'studio.preview': async (asset, ctx) => {
     const { win } = owner(ctx.senderId)

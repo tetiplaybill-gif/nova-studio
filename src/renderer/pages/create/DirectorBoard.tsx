@@ -1,4 +1,4 @@
-import { Clapperboard, Film, Image, Music, RefreshCw, Sparkles, Video, Volume2 } from 'lucide-react'
+import { Clapperboard, Film, Image, Music, RefreshCw, Sparkles, StepForward, Video, Volume2 } from 'lucide-react'
 
 import { Button } from '@cherrystudio/ui'
 import type { StudioAsset, StudioNodeState, StudioProject } from '@shared/ipc/schemas/studioCanvas'
@@ -16,6 +16,7 @@ interface Props {
   onRetryFailed: (targetIds: string[]) => void
   onAssemblePreview: (novelId: string) => void
   onUseAsStartFrame?: (asset: StudioAsset) => void
+  onExtendFromVideo?: (asset: StudioAsset) => void
   onOpenAutopilot: () => void
 }
 
@@ -41,6 +42,7 @@ export default function DirectorBoard({
   onRetryFailed,
   onAssemblePreview,
   onUseAsStartFrame,
+  onExtendFromVideo,
   onOpenAutopilot
 }: Props) {
   const novels = project.nodes.filter((node) => node.kind === 'novel')
@@ -236,6 +238,18 @@ export default function DirectorBoard({
                   title={zh ? '重新生成本镜动画视频' : 'Regenerate animation'}>
                   <Film size={12} aria-hidden />
                   {zh ? '重生动画' : 'Redo video'}
+                </button>
+              )}
+              {card.videoAsset && onExtendFromVideo && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onExtendFromVideo(card.videoAsset!)}
+                  title={
+                    zh ? '提取本镜视频最后一帧作为下镜首帧无缝续拍' : 'Capture last frame as start frame for next shot'
+                  }>
+                  <StepForward size={12} aria-hidden />
+                  {zh ? '尾帧续拍' : 'Extend'}
                 </button>
               )}
               {card.imageAsset && onUseAsStartFrame && (
