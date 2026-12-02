@@ -297,7 +297,8 @@ export default defineConfig({
         target: 'react',
         autoCodeSplitting: true,
         routesDirectory: resolve('src/renderer/routes'),
-        generatedRouteTree: resolve('src/renderer/routeTree.gen.ts')
+        generatedRouteTree: resolve('src/renderer/routeTree.gen.ts'),
+        routeFileIgnorePattern: '(__tests__|\\.test\\.tsx?$)'
       }),
       tailwindcss(),
       react(),
