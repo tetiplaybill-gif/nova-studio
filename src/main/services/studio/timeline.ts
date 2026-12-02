@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import type { StudioProject } from '@shared/ipc/schemas/studioCanvas'
+import type { StudioProject, SubtitleCue } from '@shared/ipc/schemas/studioCanvas'
 
 export const demux: Record<string, string> = {
   '.png': 'png_pipe',
@@ -16,12 +16,38 @@ export const demux: Record<string, string> = {
   '.flac': 'flac'
 }
 const dec = (v: number) => Number(v.toFixed(5)).toString()
+
+function srtStamp(seconds: number): string {
+  const ms = Math.max(0, Math.round(seconds * 1000))
+  const h = Math.floor(ms / 3600000)
+  const m = Math.floor((ms % 3600000) / 60000)
+  const s = Math.floor((ms % 60000) / 1000)
+  const rem = ms % 1000
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(rem).padStart(3, '0')}`
+}
+
+export function formatSrt(subtitles: readonly SubtitleCue[]): string {
+  return subtitles
+    .filter((cue) => cue.end > cue.start && cue.text.trim())
+    .toSorted((a, b) => a.start - b.start)
+    .map(
+      (cue, idx) =>
+        `${idx + 1}\n${srtStamp(cue.start)} --> ${srtStamp(cue.end)}\n${cue.text.replace(/\r?\n/g, ' ').trim()}\n`
+    )
+    .join('\n')
+}
+
+function escapeSubtitlesPath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
+}
+
 export function timelineArgs(
   project: StudioProject,
   files: Map<string, string>,
   output: string,
   effect?: 'monochrome' | 'mirror-horizontal' | 'mirror-vertical',
-  preview = false
+  preview = false,
+  subtitlePath?: string
 ): { args: string[]; seconds: number } {
   if (!project.clips.length) throw Error('Timeline is empty')
   const ordered = [...project.clips].sort(
@@ -39,7 +65,9 @@ export function timelineArgs(
     'anullsrc=r=48000:cl=stereo,atrim=duration=' + dec(seconds) + '[silence]'
   ]
   let pictures = 0
-  const sounds = ['[silence]']
+  const voiceSounds: string[] = []
+  const bgmSounds: string[] = []
+  const hasVoiceover = ordered.some((c) => c.track === 'Voiceover')
   for (const [i, c] of ordered.entries()) {
     const file = files.get(c.asset.key),
       ext = path.extname(c.asset.key).toLowerCase()
@@ -131,6 +159,7 @@ export function timelineArgs(
       )
       pictures++
     } else {
+      const bgmGain = c.track === 'BGM' && hasVoiceover ? ',volume=0.22' : ''
       vf.push(
         input +
           'asetpts=PTS-STARTPTS,atempo=' +
@@ -138,22 +167,51 @@ export function timelineArgs(
           ',atrim=duration=' +
           dec(c.length) +
           (fade ? ',afade=t=in:d=' + fin + ',afade=t=out:st=' + fout + ':d=' + fin : '') +
+          bgmGain +
           ',adelay=' +
           Math.round(c.start * 1000) +
           ':all=1[a' +
           i +
           ']'
       )
-      sounds.push('[a' + i + ']')
+      if (c.track === 'BGM') bgmSounds.push('[a' + i + ']')
+      else voiceSounds.push('[a' + i + ']')
     }
   }
-  vf.push(sounds.join('') + 'amix=inputs=' + sounds.length + ':duration=first:normalize=0,alimiter=latency=1[audio]')
+  if (voiceSounds.length > 0 && bgmSounds.length > 0) {
+    // Auto-duck BGM cleanly underneath Voiceover using sidechain compression + -13dB bed level.
+    vf.push(
+      '[silence]' +
+        voiceSounds.join('') +
+        'amix=inputs=' +
+        (voiceSounds.length + 1) +
+        ':duration=first:normalize=0,asplit=2[vo_main][vo_sc]'
+    )
+    vf.push(
+      bgmSounds.length > 1
+        ? bgmSounds.join('') + 'amix=inputs=' + bgmSounds.length + ':duration=longest:normalize=0[bgm_bus]'
+        : bgmSounds[0] + 'anull[bgm_bus]'
+    )
+    vf.push('[bgm_bus][vo_sc]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=350[bgm_duck]')
+    vf.push('[vo_main][bgm_duck]amix=inputs=2:duration=first:normalize=0,alimiter=latency=1[audio]')
+  } else {
+    const sounds = ['[silence]', ...voiceSounds, ...bgmSounds]
+    vf.push(sounds.join('') + 'amix=inputs=' + sounds.length + ':duration=first:normalize=0,alimiter=latency=1[audio]')
+  }
   let videoOut = '[v' + pictures + ']'
   if (effect) {
     const filter = { monochrome: 'hue=s=0', 'mirror-horizontal': 'hflip', 'mirror-vertical': 'vflip' }[effect]
     if (!filter) throw Error('Unsupported effect')
     vf.push(videoOut + filter + '[filtered]')
     videoOut = '[filtered]'
+  }
+  if (subtitlePath) {
+    const fontSize = preview ? 15 : 22
+    const marginV = preview ? 16 : 28
+    vf.push(
+      `${videoOut}subtitles='${escapeSubtitlesPath(subtitlePath)}':force_style='FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=${marginV}'[subbed]`
+    )
+    videoOut = '[subbed]'
   }
   args.push(
     '-filter_complex_threads',

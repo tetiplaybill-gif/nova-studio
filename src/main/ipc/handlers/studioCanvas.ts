@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, rename, unlink } from 'node:fs/promises'
+import { lstat, rename, unlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -26,7 +27,7 @@ import { readStoryboard, storyboardRequest } from '@main/services/studio/planSto
 import { StudioRenderCache } from '@main/services/studio/renderCache'
 import { synthesizeEffect } from '@main/services/studio/soundEffects'
 import { separateVocals } from '@main/services/studio/stems'
-import { demux, timelineArgs } from '@main/services/studio/timeline'
+import { demux, formatSrt, timelineArgs } from '@main/services/studio/timeline'
 import { NOVA_DEFAULT_MODEL_ID } from '@shared/data/presets/nova'
 import {
   studioSuggestion,
@@ -37,6 +38,7 @@ import {
 } from '@shared/ipc/schemas/studioCanvas'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 import { listNativeVideoFilters } from '@shared/types/novaExtension'
+import { defaultNovaTextModel, supportsNovaMediaType } from '@shared/types/workstationDefaults'
 import { videoEstimateUsd } from '@shared/utils/novaVideo'
 import { applySuggestion, graphForTargets, orderGraph, slots } from '@shared/utils/studioGraph'
 
@@ -146,7 +148,8 @@ async function execute(
   cache: StudioRenderCache,
   key: string,
   scope: string,
-  phase: (value: StudioNodeState['phase']) => void
+  phase: (value: StudioNodeState['phase']) => void,
+  approvedCaps?: ReadonlyMap<string, number>
 ): Promise<StudioValue> {
   signal.throwIfAborted()
   if (node.kind === 'novel') return { text: '' }
@@ -339,13 +342,15 @@ async function execute(
     )
   const catalog = await media().catalog()
   if (!catalog.ok) throw Error(catalog.message ?? catalog.error)
-  const model = catalog.data.find((m) =>
+  const model =
     node.kind === 'enhance'
-      ? m.type === 'chat' && m.id === NOVA_DEFAULT_MODEL_ID
-      : node.kind === 'music'
-        ? m.id === node.model && m.outputModalities?.includes('audio') && m.id.startsWith('google/lyria-')
-        : m.id === node.model && m.type === (node.kind === 'restyle' || node.kind === 'lipSync' ? 'video' : node.kind)
-  )
+      ? defaultNovaTextModel(catalog.data, NOVA_DEFAULT_MODEL_ID)
+      : catalog.data.find((m) =>
+          node.kind === 'music'
+            ? m.id === node.model && m.outputModalities?.includes('audio') && m.id.startsWith('google/lyria-')
+            : m.id === node.model &&
+              supportsNovaMediaType(m, node.kind === 'image' || node.kind === 'speech' ? node.kind : 'video')
+        )
   if (!model) throw Error('Select an available model')
   const caps = model.video
   let price: number | null = null
@@ -457,27 +462,30 @@ async function execute(
   }
   if (price === null || !Number.isFinite(price) || price < 0) throw Error('No compatible price quote for this model')
   if (who.win.isDestroyed() || signal.aborted) throw Error('Paused')
-  const zh = app.getLocale().startsWith('zh')
-  const approval = approvalQueue.then(async () => {
-    if (who.win.isDestroyed() || signal.aborted) return false
-    await canvasWorkspace(who.id, scope)
-    const response = await dialog.showMessageBox(who.win, {
-      type: 'question',
-      message: zh ? '运行付费创作节点？' : 'Run metered creation node?',
-      detail:
-        model.name + ' · ' + (zh ? '预估' : 'Estimate') + ' $' + price.toFixed(6) + ' USD\n' + prompt.slice(0, 300),
-      buttons: zh ? ['取消', '生成'] : ['Cancel', 'Generate'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true
+  const preApprovedCap = approvedCaps?.get(node.id)
+  if (preApprovedCap === undefined || price > preApprovedCap) {
+    const zh = app.getLocale().startsWith('zh')
+    const approval = approvalQueue.then(async () => {
+      if (who.win.isDestroyed() || signal.aborted) return false
+      await canvasWorkspace(who.id, scope)
+      const response = await dialog.showMessageBox(who.win, {
+        type: 'question',
+        message: zh ? '运行付费创作节点？' : 'Run metered creation node?',
+        detail:
+          model.name + ' · ' + (zh ? '预估' : 'Estimate') + ' $' + price.toFixed(6) + ' USD\n' + prompt.slice(0, 300),
+        buttons: zh ? ['取消', '生成'] : ['Cancel', 'Generate'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      })
+      return response.response === 1
     })
-    return response.response === 1
-  })
-  approvalQueue = approval.then(
-    () => {},
-    () => {}
-  )
-  if (!(await approval) || who.win.isDestroyed() || signal.aborted) throw Error('Cancelled')
+    approvalQueue = approval.then(
+      () => {},
+      () => {}
+    )
+    if (!(await approval) || who.win.isDestroyed() || signal.aborted) throw Error('Cancelled')
+  }
   await canvasWorkspace(who.id, scope)
   signal.throwIfAborted()
   phase('submitting')
@@ -507,7 +515,7 @@ async function execute(
     }
   }
   if (node.kind === 'enhance') {
-    const result = await media().enhancePrompt(prompt, 'video')
+    const result = await media().enhancePrompt(prompt, 'video', model.id)
     if (!result.ok) throw Error(result.message ?? result.error)
     return { text: result.data }
   }
@@ -591,10 +599,31 @@ async function resumeVideo(
   }
 }
 
+const subtitleFilterCache = new Map<string, boolean>()
+
+async function ffmpegSupportsSubtitles(bin: string): Promise<boolean> {
+  const cached = subtitleFilterCache.get(bin)
+  if (cached !== undefined) return cached
+  try {
+    const { stdout } = await promisify(execFile)(bin, ['-hide_banner', '-filters'], {
+      timeout: 8000,
+      maxBuffer: 256 * 1024,
+      windowsHide: true
+    })
+    const ok = /\bsubtitles\b/.test(stdout)
+    subtitleFilterCache.set(bin, ok)
+    return ok
+  } catch {
+    subtitleFilterCache.set(bin, false)
+    return false
+  }
+}
+
 async function prepareRender(
   project: StudioProject,
   output: string,
   preview: boolean,
+  bin?: string,
   paths = new Map<string, string>()
 ) {
   for (const c of project.clips) if (!paths.has(c.asset.key)) paths.set(c.asset.key, await files().resolve(c.asset))
@@ -604,7 +633,24 @@ async function prepareRender(
       )?.effect
     : undefined
   if (project.filterId && !effect) throw Error('Export filter extension was disabled')
-  return timelineArgs(project, paths, output, effect, preview)
+  let subtitlePath: string | undefined
+  if (bin && project.subtitles?.length && (await ffmpegSupportsSubtitles(bin))) {
+    const srt = formatSrt(project.subtitles)
+    if (srt.trim()) {
+      const tmpSrt = path.join(os.tmpdir(), `nova-subtitles-${randomUUID()}.srt`)
+      await writeFile(tmpSrt, srt, 'utf8')
+      subtitlePath = tmpSrt
+    }
+  }
+  const cleanup = async () => {
+    if (subtitlePath) await unlink(subtitlePath).catch(() => {})
+  }
+  try {
+    return { ...timelineArgs(project, paths, output, effect, preview, subtitlePath), cleanup }
+  } catch (error) {
+    await cleanup()
+    throw error
+  }
 }
 function renderTimeline(
   bin: string,
@@ -649,7 +695,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
         ? catalog.data.find(
             (entry) =>
               entry.id === modelId &&
-              entry.type === 'chat' &&
+              supportsNovaMediaType(entry, 'chat') &&
               entry.inputModalities.includes('text') &&
               (entry.endpoints.length === 0 ||
                 entry.endpoints.some((endpoint) => endpoint.endsWith('/chat/completions')))
@@ -690,7 +736,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     const who = owner(ctx.senderId)
     orderGraph(project)
     const catalog = await media().catalog()
-    const model = catalog.ok ? catalog.data.find((m) => m.type === 'chat' && m.id === NOVA_DEFAULT_MODEL_ID) : undefined
+    const model = catalog.ok ? defaultNovaTextModel(catalog.data, NOVA_DEFAULT_MODEL_ID) : undefined
     if (!model || model.pricing.prompt === undefined || model.pricing.completion === undefined)
       throw Error('Copilot price unavailable')
     const context = JSON.stringify({
@@ -725,7 +771,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     })
     if (approval.response !== 1 || who.win.isDestroyed()) return null
     await canvasWorkspace(ctx.senderId, scope)
-    const text = await media().studioCopilot(context)
+    const text = await media().studioCopilot(context, model.id)
     const suggestion = studioSuggestion.parse(JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/gi, '')))
     applySuggestion(project, suggestion)
     return suggestion
@@ -841,7 +887,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     owner(ctx.senderId)
     return !!(await systemFfmpeg())
   },
-  'studio.run': async ({ project, scope, targets, regenerate, revision }, ctx) => {
+  'studio.run': async ({ project, scope, targets, regenerate, revision, batchApprove }, ctx) => {
     const who = owner(ctx.senderId)
     const workspace = await canvasWorkspace(who.id, scope)
     if (!project.nodes.length || activeRuns.has(scope)) return false
@@ -857,17 +903,111 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     if (
       regenerate &&
       (!targets?.includes(regenerate) ||
-        !project.nodes.some((node) => node.id === regenerate && (node.kind === 'image' || node.kind === 'video')))
+        !project.nodes.some(
+          (node) => node.id === regenerate && ['image', 'video', 'speech', 'music'].includes(node.kind)
+        ))
     )
-      throw Error('Select an image or video node to regenerate')
-    orderGraph(graphForTargets(project, targets))
+      throw Error('Select a media node to regenerate')
+    const planned = orderGraph(graphForTargets(project, targets))
+    let approvedCaps: Map<string, number> | undefined
+    if (batchApprove) {
+      const catalog = await media().catalog()
+      if (!catalog.ok) throw Error(catalog.message ?? catalog.error)
+      const byId = new Map(project.nodes.map((n) => [n.id, n]))
+      const caps = new Map<string, number>()
+      const counts = { image: 0, speech: 0, video: 0, music: 0 }
+      let totalUsd = 0
+      for (const node of planned) {
+        if (!['image', 'speech', 'video', 'music'].includes(node.kind)) continue
+        const model = catalog.data.find((m) =>
+          node.kind === 'music'
+            ? m.id === node.model && m.outputModalities?.includes('audio') && m.id.startsWith('google/lyria-')
+            : m.id === node.model &&
+              supportsNovaMediaType(m, node.kind === 'image' || node.kind === 'speech' ? node.kind : 'video')
+        )
+        if (!model) continue
+        const promptEdge = project.edges.find((e) => e.target === node.id && e.slot === 'prompt')
+        const upstreamText = promptEdge ? (byId.get(promptEdge.source)?.text ?? '') : ''
+        const estPrompt = [
+          upstreamText,
+          node.text,
+          ['video', 'image'].includes(node.kind) ? project.cast : '',
+          node.kind === 'image' && node.negativePrompt?.trim() ? 'Avoid: ' + node.negativePrompt.trim() : ''
+        ]
+          .filter(Boolean)
+          .join('\n')
+        let est: number | null = null
+        if (node.kind === 'video' && model.video) {
+          est = videoEstimateUsd(model.video.skus, { seconds: node.duration, count: 1 })
+        } else if (node.kind === 'image') {
+          const each =
+            model.pricing.image > 0
+              ? model.pricing.image
+              : model.pricing.image_output > 0
+                ? 8000 * model.pricing.image_output
+                : null
+          if (each !== null) {
+            est = each + (model.pricing.prompt ?? 0) * (64 + Math.ceil(Buffer.byteLength(estPrompt) / 3))
+          }
+        } else if (node.kind === 'speech') {
+          const chars = Array.from(estPrompt).length
+          const { prompt: charRate, completion: secondRate } = model.pricing
+          if (charRate !== undefined || secondRate !== undefined) {
+            est = chars * (charRate ?? 0) + (Math.floor(chars / 12) + 1) * (secondRate ?? 0)
+          }
+        } else if (node.kind === 'music') {
+          const perSong = model.pricing.per_song ?? model.pricing.request
+          if (perSong !== undefined && perSong > 0) {
+            est = perSong + (model.pricing.prompt ?? 0) * Buffer.byteLength(estPrompt)
+          }
+        }
+        if (est !== null && Number.isFinite(est) && est >= 0) {
+          // Small buffer for minor prompt-byte differences while keeping an explicit cap.
+          const cap = est * 1.15 + 0.0005
+          caps.set(node.id, cap)
+          totalUsd += est
+          counts[node.kind as keyof typeof counts]++
+        }
+      }
+      if (caps.size > 0) {
+        const zh = app.getLocale().startsWith('zh')
+        const summaryParts: string[] = []
+        if (counts.image) summaryParts.push(zh ? `${counts.image} 张图片` : `${counts.image} image(s)`)
+        if (counts.speech) summaryParts.push(zh ? `${counts.speech} 段配音` : `${counts.speech} voice(s)`)
+        if (counts.video) summaryParts.push(zh ? `${counts.video} 段动画视频` : `${counts.video} video(s)`)
+        if (counts.music) summaryParts.push(zh ? `${counts.music} 首 BGM` : `${counts.music} BGM track(s)`)
+        const approval = approvalQueue.then(async () => {
+          if (who.win.isDestroyed()) return false
+          await canvasWorkspace(who.id, scope)
+          const response = await dialog.showMessageBox(who.win, {
+            type: 'question',
+            message: zh ? '一键全自动运行多个付费节点？' : 'Run full-auto metered creation batch?',
+            detail: zh
+              ? `本次将自动生成：${summaryParts.join(' · ')}\n合计预估：$${totalUsd.toFixed(4)} USD（确认一次后将全自动完成，不再逐个弹窗）`
+              : `This batch will generate: ${summaryParts.join(' · ')}\nEstimated total: $${totalUsd.toFixed(4)} USD (runs hands-free after one confirmation).`,
+            buttons: zh ? ['取消', '确认并全自动生成'] : ['Cancel', 'Approve & Run All'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true
+          })
+          return response.response === 1
+        })
+        approvalQueue = approval.then(
+          () => {},
+          () => {}
+        )
+        if (!(await approval) || who.win.isDestroyed() || activeRuns.has(scope)) return false
+        await canvasWorkspace(who.id, scope)
+        approvedCaps = caps
+      }
+    }
     const { runner } = session(who, scope)
     activeRuns.set(scope, runner)
     void runner
       .run(
         project,
         (node, inputs, signal, key, phase) =>
-          execute(who, project, node, inputs, signal, runner.disk!, key, scope, phase),
+          execute(who, project, node, inputs, signal, runner.disk!, key, scope, phase, approvedCaps),
         application.get('PreferenceService').get('workstation.render_workers'),
         { targets, regenerate }
       )
@@ -920,9 +1060,13 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
       const bin = await systemFfmpeg()
       if (!bin) throw Error('FFmpeg is unavailable')
       const asset = await files().output('mp4', 'timeline-preview', async (dest) => {
-        const render = await prepareRender(project, dest, true)
-        if (who.win.isDestroyed() || epoch !== s.cancelEpoch) throw Error('Preview cancelled')
-        await renderTimeline(bin, render, s)
+        const render = await prepareRender(project, dest, true, bin)
+        try {
+          if (who.win.isDestroyed() || epoch !== s.cancelEpoch) throw Error('Preview cancelled')
+          await renderTimeline(bin, render, s)
+        } finally {
+          await render.cleanup()
+        }
       })
       const dest = await files().resolve(asset)
       if (who.win.isDestroyed() || epoch !== s.cancelEpoch) {
@@ -962,12 +1106,24 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
       if (path.extname(save.filePath).toLowerCase() !== '.' + ext) throw Error('Incorrect output extension')
       const dest = save.filePath,
         tmp = path.join(path.dirname(dest), '.nova-render-' + randomUUID() + '.' + ext)
-      const render = await prepareRender(project, tmp, false)
-      if (who.win.isDestroyed() || epoch !== s.cancelEpoch) return false
+      const render = await prepareRender(project, tmp, false, bin)
+      if (who.win.isDestroyed() || epoch !== s.cancelEpoch) {
+        await render.cleanup()
+        return false
+      }
       const running = renderTimeline(bin, render, s)
       dispatched = true
       void running
-        .then(() => rename(tmp, dest))
+        .then(async () => {
+          await rename(tmp, dest)
+          if (project.subtitles?.length) {
+            const srt = formatSrt(project.subtitles)
+            if (srt.trim()) {
+              const srtDest = dest.replace(/\.(mp4|mov)$/i, '.srt')
+              if (srtDest !== dest) await writeFile(srtDest, srt, 'utf8').catch(() => {})
+            }
+          }
+        })
         .then(() => {
           s.progress = 100
           s.result = dest
@@ -976,7 +1132,8 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
           s.result = errorText(e)
           await unlink(tmp).catch(() => {})
         })
-        .finally(() => {
+        .finally(async () => {
+          await render.cleanup()
           s.exporting = false
           s.child = undefined
         })

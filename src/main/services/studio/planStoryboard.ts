@@ -12,9 +12,9 @@ export function storyboardRequest(source: NovelSource, language: 'zh' | 'en') {
     byParagraph
       ? 'Create exactly one shot per provided paragraph in order.'
       : 'Split the excerpt into sequential visual beats.',
-    'Return only a JSON object with title and shots. Each shot must have summary, scene, characters, camera, imagePrompt, negativePrompt, videoPrompt. All fields are strings.',
-    'Summarize the original passage faithfully. Describe recurring characters consistently. Image prompts describe an individual frame. Video prompts describe motion, continuity and timing. Do not include a code block.',
-    'Use concise prompts (image/video each below 300 characters, summary 120, scene and characters 180 each, camera and negativePrompt 100 each). Use an empty string for absent characters or exclusions.',
+    'Return only a JSON object with title, castBible, bgmPrompt and shots. Each shot must have summary, narration, scene, characters, camera, imagePrompt, negativePrompt, videoPrompt. All fields are strings.',
+    'Summarize the original passage faithfully. Write narration as natural spoken voiceover/dialogue suitable for TTS (15-35 Chinese characters or 10-25 English words per shot). Put recurring character appearance & outfit anchors into castBible so every frame keeps consistent faces and clothes. Put an instrumental soundtrack mood description into bgmPrompt. Image prompts describe an individual frame. Video prompts describe motion, continuity and timing. Do not include a code block.',
+    'Use concise prompts (image/video each below 300 characters, summary and narration 120 each, scene and characters 180 each, camera and negativePrompt 100 each, castBible below 400, bgmPrompt below 200). Use an empty string for absent characters or exclusions.',
     `Write in ${language === 'zh' ? 'Chinese' : 'English'}. Use at most ${limit} shots.`
   ].join('\n')
   return {

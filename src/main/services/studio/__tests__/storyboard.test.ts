@@ -5,12 +5,21 @@ import path from 'node:path'
 import { expect, it } from 'vitest'
 
 import { studioProject, type NovelSource } from '@shared/ipc/schemas/studioCanvas'
-import { addStoryboard, graphForTargets, makeStudioNode, newStudio } from '@shared/utils/studioGraph'
+import {
+  addStoryboard,
+  estimateNarrationSeconds,
+  graphForTargets,
+  makeStudioNode,
+  newStudio,
+  pickShotDuration,
+  STUDIO_STYLE_PRESETS
+} from '@shared/utils/studioGraph'
 
 import { StudioFiles } from '../assets'
 import { GraphRunner, StudioUnconfirmedSubmission } from '../graphRunner'
 import { readStoryboard, storyboardRequest } from '../planStoryboard'
 import { StudioRenderCache } from '../renderCache'
+import { formatSrt, timelineArgs } from '../timeline'
 
 const source: NovelSource = { text: '雾从江上升起。\n她举灯向桥头走去。', split: 'paragraph', maxShots: 2 }
 const shot = {
@@ -118,4 +127,133 @@ it('blocks downstream work after failure, retries a known rejection, and does no
   await reopened.run(graph, execute, 2, { targets: [image.id], regenerate: image.id })
   expect(calls).toEqual(['image', 'image'])
   expect(reopened.nodes.find((state) => state.id === image.id)?.retryable).toBe(false)
+})
+
+it('wires optional narration speech per shot and a BGM music node for full-auto pipelines', () => {
+  const graph = addStoryboard(newStudio(), source, plan, {
+    ...settings,
+    speech: 'fixture/speech',
+    voice: 'alloy',
+    music: 'google/lyria-2',
+    musicPrompt: 'soft guzheng and mist ambient soundtrack'
+  })
+  const parsed = studioProject.parse(JSON.parse(JSON.stringify(graph)))
+  const novel = parsed.nodes.find((node) => node.kind === 'novel')!
+  const shots = parsed.nodes.filter((node) => node.kind === 'shot')
+  const speeches = parsed.nodes.filter((node) => node.kind === 'speech')
+  const musics = parsed.nodes.filter((node) => node.kind === 'music')
+  expect(shots).toHaveLength(2)
+  expect(speeches).toHaveLength(2)
+  expect(speeches.map((n) => [n.model, n.voice, n.text])).toEqual([
+    ['fixture/speech', 'alloy', '渡口起雾，女子提灯走上石桥'],
+    ['fixture/speech', 'alloy', '灯火靠近桥头']
+  ])
+  expect(musics).toHaveLength(1)
+  expect(musics[0].model).toBe('google/lyria-2')
+  expect(musics[0].text).toBe('soft guzheng and mist ambient soundtrack')
+  expect(parsed.edges.some((edge) => edge.source === novel.id && edge.target === musics[0].id)).toBe(true)
+  for (const [index, shotNode] of shots.entries()) {
+    expect(parsed.edges.some((edge) => edge.source === shotNode.id && edge.target === speeches[index].id)).toBe(true)
+  }
+})
+
+it('locks character cast, links shot-1 style reference, matches audio duration, ducks BGM, and formats SRT subtitles', () => {
+  const richPlan = {
+    ...plan,
+    castBible: '白衣女子，黑色长发，手提红纸灯笼',
+    bgmPrompt: 'poetic guzheng score',
+    shots: [
+      { ...shot, narration: '薄雾从江面升起，她提着纸灯走向石桥。' },
+      { ...shot, summary: '灯火靠近桥头', narration: '远处的钟声在夜色里缓缓回荡，桥头隐约出现一道人影。' }
+    ]
+  }
+  const durations = richPlan.shots.map((s) => pickShotDuration(estimateNarrationSeconds(s.narration), [5, 8, 10], 5))
+  expect(durations[0]).toBe(5)
+  expect(durations[1]).toBe(8)
+  const preset = STUDIO_STYLE_PRESETS[0]
+  const graph = addStoryboard(newStudio(), source, richPlan, {
+    ...settings,
+    speech: 'fixture/speech',
+    voice: 'alloy',
+    music: 'google/lyria-2',
+    stylePrefix: preset.stylePrompt,
+    lockCharacters: true,
+    imageSupportsReference: true,
+    shotDurations: durations
+  })
+  expect(graph.cast).toContain(preset.stylePrompt)
+  expect(graph.cast).toContain('白衣女子')
+  const images = graph.nodes.filter((n) => n.kind === 'image')
+  const videos = graph.nodes.filter((n) => n.kind === 'video')
+  const speeches = graph.nodes.filter((n) => n.kind === 'speech')
+  expect(videos.map((v) => v.duration)).toEqual([5, 8])
+  expect(speeches[0].text).toBe('薄雾从江面升起，她提着纸灯走向石桥。')
+  const styleAnchor = graph.nodes.find((n) => n.kind === 'style')!
+  expect(styleAnchor).toBeDefined()
+  expect(graph.edges.some((e) => e.source === images[0].id && e.target === styleAnchor.id && e.slot === 'input')).toBe(
+    true
+  )
+  expect(graph.edges.some((e) => e.source === styleAnchor.id && e.target === images[1].id && e.slot === 'style')).toBe(
+    true
+  )
+  const srt = formatSrt([
+    { start: 0, end: 4.5, text: '薄雾从江面升起。' },
+    { start: 5, end: 10.25, text: '灯火靠近桥头。' }
+  ])
+  expect(srt).toContain('00:00:00,000 --> 00:00:04,500')
+  expect(srt).toContain('00:00:05,000 --> 00:00:10,250')
+
+  const vKey = '11111111-1111-4111-8111-111111111111.mp4'
+  const voKey = '22222222-2222-4222-8222-222222222222.wav'
+  const bgmKey = '33333333-3333-4333-8333-333333333333.wav'
+  const rendered = timelineArgs(
+    {
+      ...newStudio(),
+      clips: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          asset: { key: vKey, name: 'v', type: 'video' },
+          track: 'Video',
+          start: 0,
+          trim: 0,
+          length: 5,
+          speed: 1,
+          fade: 0
+        },
+        {
+          id: '55555555-5555-4555-8555-555555555555',
+          asset: { key: voKey, name: 'vo', type: 'audio' },
+          track: 'Voiceover',
+          start: 0,
+          trim: 0,
+          length: 4,
+          speed: 1,
+          fade: 0
+        },
+        {
+          id: '66666666-6666-4666-8666-666666666666',
+          asset: { key: bgmKey, name: 'bgm', type: 'audio' },
+          track: 'BGM',
+          start: 0,
+          trim: 0,
+          length: 5,
+          speed: 1,
+          fade: 0.5
+        }
+      ]
+    },
+    new Map([
+      [vKey, '/tmp/v.mp4'],
+      [voKey, '/tmp/vo.wav'],
+      [bgmKey, '/tmp/bgm.wav']
+    ]),
+    '/tmp/out.mp4',
+    undefined,
+    false,
+    '/tmp/subs.srt'
+  )
+  const fc = rendered.args[rendered.args.indexOf('-filter_complex') + 1]
+  expect(fc).toContain('volume=0.22')
+  expect(fc).toContain('sidechaincompress=')
+  expect(fc).toContain("subtitles='/tmp/subs.srt'")
 })

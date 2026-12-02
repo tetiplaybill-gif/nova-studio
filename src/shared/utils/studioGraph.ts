@@ -146,33 +146,144 @@ export function storyboardParagraphs(text: string): string[] {
     .filter(Boolean)
 }
 
+export interface StudioStylePreset {
+  id: string
+  zh: string
+  en: string
+  stylePrompt: string
+  bgmPrompt: string
+}
+
+export const STUDIO_STYLE_PRESETS: readonly StudioStylePreset[] = [
+  {
+    id: 'anime',
+    zh: '日漫二次元',
+    en: 'Anime',
+    stylePrompt:
+      'Japanese anime feature film aesthetic, luminous cel shading, expressive character eyes, rich atmospheric lighting, Makoto Shinkai sky palette, consistent character design',
+    bgmPrompt:
+      'Emotional Japanese anime orchestral piano and strings soundtrack, uplifting and cinematic, instrumental only'
+  },
+  {
+    id: 'cinema',
+    zh: '电影写实',
+    en: 'Cinematic',
+    stylePrompt:
+      'Live-action 35mm cinema cinematography, dramatic natural chiaroscuro lighting, shallow depth of field, realistic textures, consistent wardrobe and facial features',
+    bgmPrompt:
+      'Epic atmospheric Hollywood film score, warm strings and subtle brass, cinematic tension, instrumental only'
+  },
+  {
+    id: 'ink',
+    zh: '水墨国风',
+    en: 'Chinese Ink',
+    stylePrompt:
+      'Traditional Chinese ink-wash and gongbi painting aesthetic, misty peaks, flowing silk robes, refined brushwork, jade and gold accents, consistent character appearance',
+    bgmPrompt:
+      'Traditional Chinese guzheng, dizi bamboo flute, and soft cinematic strings, poetic and serene, instrumental only'
+  },
+  {
+    id: 'pixar3d',
+    zh: '3D 动画',
+    en: '3D Animation',
+    stylePrompt:
+      'Stylized 3D animated film aesthetic, soft subsurface scattering, warm volumetric lighting, expressive character proportions, consistent outfits across shots',
+    bgmPrompt:
+      'Whimsical heartwarming 3D animated movie orchestral score, playful woodwinds and bright strings, instrumental only'
+  },
+  {
+    id: 'cyber',
+    zh: '赛博霓虹',
+    en: 'Cyberpunk',
+    stylePrompt:
+      'Cyberpunk neo-noir rain-slicked metropolis, volumetric cyan and magenta neon reflections, futuristic techwear, cinematic anamorphic lens flare, consistent character design',
+    bgmPrompt:
+      'Atmospheric cyberpunk synthwave electronic soundtrack, deep analog bass and shimmering pads, instrumental only'
+  }
+] as const
+
+/** Estimates natural TTS speaking seconds for Chinese or English narration text. */
+export function estimateNarrationSeconds(text: string): number {
+  const clean = text.trim()
+  if (!clean) return 0
+  const cjk = (clean.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length
+  const latinWords = (clean.match(/[A-Za-z0-9]+/g) ?? []).length
+  return Math.max(1.5, cjk / 4.2 + latinWords / 2.4 + 0.6)
+}
+
+/** Picks the shortest supported video duration that comfortably covers narration length. */
+export function pickShotDuration(narrationSeconds: number, supported: readonly number[], fallback: number): number {
+  if (!supported.length) return fallback
+  const sorted = [...supported].sort((a, b) => a - b)
+  if (narrationSeconds <= 0) return sorted.includes(fallback) ? fallback : sorted[0]
+  return sorted.find((d) => d >= narrationSeconds) ?? sorted[sorted.length - 1]
+}
+
 export function addStoryboard(
   graph: StudioProject,
   source: NovelSource,
   plan: StoryboardPlan,
-  settings: { image: string; video: string; duration: number; mode: 'frames' | 'text' }
+  settings: {
+    image: string
+    video: string
+    duration: number
+    mode: 'frames' | 'text'
+    speech?: string
+    voice?: string
+    music?: string
+    musicPrompt?: string
+    stylePrefix?: string
+    lockCharacters?: boolean
+    imageSupportsReference?: boolean
+    shotDurations?: number[]
+  }
 ): StudioProject {
-  const base = Math.max(0, ...graph.nodes.map((node) => node.y + 320))
-  const edgesPerShot = settings.mode === 'frames' ? 4 : 3
+  const hasSpeech = !!settings.speech
+  const hasMusic = !!settings.music
+  const linkStyleRef = !!settings.lockCharacters && !!settings.imageSupportsReference && plan.shots.length > 1
+  const rowStep = hasSpeech ? 400 : 320
+  const nodesPerShot = hasSpeech ? 4 : 3
+  const base = Math.max(0, ...graph.nodes.map((node) => node.y + rowStep))
+  const edgesPerShot = (settings.mode === 'frames' ? 4 : 3) + (hasSpeech ? 1 : 0) + (linkStyleRef ? 1 : 0)
+  const extraNodes = 1 + (hasMusic ? 1 : 0) + (linkStyleRef ? 1 : 0)
+  const extraEdges = (hasMusic ? 1 : 0) + (linkStyleRef ? 1 : 0)
   if (
-    graph.nodes.length + 1 + plan.shots.length * 3 > 128 ||
-    graph.edges.length + plan.shots.length * edgesPerShot > 512 ||
-    base + (plan.shots.length - 1) * 320 > 100000
+    graph.nodes.length + extraNodes + plan.shots.length * nodesPerShot > 128 ||
+    graph.edges.length + extraEdges + plan.shots.length * edgesPerShot > 512 ||
+    base + (plan.shots.length - 1) * rowStep > 100000
   ) {
     throw Error('Storyboard exceeds canvas limits')
   }
   const novel = { ...makeStudioNode('novel', 40, base), text: plan.title, novel: source }
   const nodes = [...graph.nodes, novel]
   const edges = [...graph.edges]
+  if (hasMusic) {
+    const defaultBgmPrompt = `Cinematic instrumental background score for "${plan.title}", atmospheric, emotional, seamless soundtrack without vocals.`
+    const bgm = {
+      ...makeStudioNode('music', 40, base + 220),
+      model: settings.music!,
+      text: settings.musicPrompt?.trim() || plan.bgmPrompt?.trim() || defaultBgmPrompt
+    }
+    nodes.push(bgm)
+    edges.push({ source: novel.id, target: bgm.id, slot: 'prompt' })
+  }
+  const styleAnchor = linkStyleRef
+    ? {
+        ...makeStudioNode('style', 660, base + 240),
+        text: [settings.stylePrefix?.trim(), plan.castBible?.trim()].filter(Boolean).join('\n').slice(0, 2000)
+      }
+    : undefined
+  if (styleAnchor) nodes.push(styleAnchor)
   for (const [index, entry] of plan.shots.entries()) {
-    const y = base + index * 320
+    const y = base + index * rowStep
     const { imagePrompt, negativePrompt, videoPrompt, ...shot } = entry
     const scene = { ...makeStudioNode('shot', 350, y), text: shot.summary, shot: { ...shot, number: index + 1 } }
     const image = { ...makeStudioNode('image', 660, y), model: settings.image, text: imagePrompt, negativePrompt }
+    const shotDuration = settings.shotDurations?.[index] ?? settings.duration
     const video = {
       ...makeStudioNode('video', 970, y),
       model: settings.video,
-      duration: settings.duration,
+      duration: shotDuration,
       text: videoPrompt,
       videoMode: settings.mode
     }
@@ -183,8 +294,34 @@ export function addStoryboard(
       { source: scene.id, target: video.id, slot: 'prompt' }
     )
     if (settings.mode === 'frames') edges.push({ source: image.id, target: video.id, slot: 'first' })
+    if (index === 0 && styleAnchor) {
+      edges.push({ source: image.id, target: styleAnchor.id, slot: 'input' })
+    } else if (index > 0 && styleAnchor) {
+      edges.push({ source: styleAnchor.id, target: image.id, slot: 'style' })
+    }
+    if (hasSpeech) {
+      const spoken = entry.narration?.trim() || shot.summary
+      const speech = {
+        ...makeStudioNode('speech', 660, y + 170),
+        model: settings.speech!,
+        voice: settings.voice ?? '',
+        text: spoken
+      }
+      nodes.push(speech)
+      edges.push({ source: scene.id, target: speech.id, slot: 'prompt' })
+    }
   }
-  const result = { ...graph, nodes, edges }
+  let nextCast = graph.cast
+  if (settings.lockCharacters || settings.stylePrefix?.trim()) {
+    const recurringChars = Array.from(new Set(plan.shots.map((s) => s.characters.trim()).filter(Boolean))).join('; ')
+    const parts = [settings.stylePrefix?.trim(), plan.castBible?.trim() || recurringChars, graph.cast.trim()].filter(
+      Boolean
+    )
+    if (parts.length) {
+      nextCast = Array.from(new Set(parts)).join('\n').slice(0, 2000)
+    }
+  }
+  const result = { ...graph, nodes, edges, cast: nextCast }
   orderGraph(result)
   return result
 }

@@ -14,7 +14,7 @@ async function openCanvas(page: Page) {
     await window.api.preference.set('app.onboarding.provider_setup.status', 'skipped')
   })
   await page.reload()
-  const home = page.getByRole('heading', { name: 'Mission Control' }),
+  const home = page.locator('.obs-home:visible h1'),
     decline = page.getByRole('button', { name: 'Decline', exact: true })
   await expect(home.or(decline).first()).toBeVisible()
   if (await decline.isVisible()) await decline.click()
@@ -40,7 +40,7 @@ test('runs local canvas nodes, restores its on-disk document, and creates storyb
   await rail.getByRole('button', { name: 'Render queue' }).click()
   await expect(page.getByRole('dialog').getByText('Cached', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await rail.getByRole('button', { name: 'Home', exact: true }).click()
+  await page.locator('button[data-workstation-home]:visible').click()
   await openWorkspaceTool(page, 'Studio')
   await nodes.click()
   await expect(canvas.locator('.studio-block')).toHaveCount(1)
@@ -172,6 +172,7 @@ test('turns a novel into linked images and videos, then restores its real media 
         if (url.host !== 'api.cdkai.cc') return original(target, init)
         const request = JSON.parse(String(init?.body ?? '{}'))
         if (url.pathname === '/v1/models') {
+          if (url.searchParams.get('available_only') !== '1') throw Error('Expected the account-specific catalogue')
           return Response.json({
             data: [
               {
@@ -185,17 +186,17 @@ test('turns a novel into linked images and videos, then restores its real media 
               {
                 id: 'fixture/image',
                 name: 'Storyboard Image',
-                type: 'image',
-                endpoints: ['/v1/images'],
-                architecture: { input_modalities: ['text'] },
+                type: 'chat',
+                endpoints: ['/v1/chat/completions', '/v1/images'],
+                architecture: { input_modalities: ['text'], output_modalities: ['text', 'image'] },
                 pricing: { image: 0.01 }
               },
               {
                 id: 'fixture/video',
                 name: 'Storyboard Video',
-                type: 'video',
-                endpoints: ['/v1/videos'],
-                architecture: { input_modalities: ['text', 'image'] },
+                type: 'chat',
+                endpoints: ['/v1/chat/completions', '/v1/videos'],
+                architecture: { input_modalities: ['text', 'image'], output_modalities: ['text', 'video'] },
                 pricing: { video: { usd_per_second: 0.01 } },
                 video: { supported_durations: [5], supported_frame_images: ['first_frame'] }
               }

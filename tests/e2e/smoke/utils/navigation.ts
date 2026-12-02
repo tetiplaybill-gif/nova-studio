@@ -19,5 +19,10 @@ export async function openWorkspaceTool(page: Page, name: string): Promise<void>
     .getByRole('navigation', { name: 'Workspaces' })
     .getByRole('button', { name: 'All tools', exact: true })
     .click()
-  await page.getByRole('region', { name: 'Tool directory' }).getByRole('button', { name, exact: true }).click()
+  const routes: Record<string, string> = { Studio: '/app/create', Voice: '/app/audio', Extensions: '/app/marketplace' }
+  const directory = page.getByRole('region', { name: 'Tool directory' })
+  const target = routes[name]
+    ? directory.locator(`button[data-tool-route="${routes[name]}"]`)
+    : directory.getByRole('button', { name, exact: true })
+  await target.click()
 }

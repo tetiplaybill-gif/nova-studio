@@ -22,7 +22,7 @@ test('paints and erases a mask on a real disk image, then saves vector strokes',
     await window.api.preference.set('app.onboarding.provider_setup.status', 'skipped')
   })
   await page.reload()
-  const home = page.getByRole('heading', { name: 'Mission Control' }),
+  const home = page.locator('.obs-home:visible h1'),
     decline = page.getByRole('button', { name: 'Decline', exact: true })
   await expect(home.or(decline).first()).toBeVisible()
   if (await decline.isVisible()) await decline.click()

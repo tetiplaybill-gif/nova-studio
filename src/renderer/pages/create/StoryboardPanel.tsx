@@ -12,10 +12,24 @@ import type {
   StudioNodeState,
   StudioProject
 } from '@shared/ipc/schemas/studioCanvas'
+import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 import { videoEstimateUsd } from '@shared/utils/novaVideo'
-import { addStoryboard, storyboardParagraphs } from '@shared/utils/studioGraph'
+import {
+  addStoryboard,
+  estimateNarrationSeconds,
+  pickShotDuration,
+  STUDIO_STYLE_PRESETS,
+  storyboardParagraphs
+} from '@shared/utils/studioGraph'
 
 import { modelsForMode } from '../video/videoDraft'
+import { FfmpegSetup } from './FfmpegSetup'
+
+export interface AutoRunOptions {
+  autoPreview: boolean
+  autoExport: boolean
+  autoSubtitles: boolean
+}
 
 interface Props {
   project: StudioProject
@@ -23,9 +37,13 @@ interface Props {
   disabled: boolean
   canRun: boolean
   results: StudioNodeState[]
+  autoRunning?: boolean
+  ffmpegAvailable?: boolean
+  onFfmpegInstalled?: () => void
   onAddVideos: (assets: StudioAsset[]) => void
   onBuild: (project: StudioProject, novelId: string) => void
   onRun: (targets: string[]) => void
+  onAutoRun?: (project: StudioProject, novelId: string, targets: string[], options: AutoRunOptions) => Promise<void>
 }
 
 export default function StoryboardPanel({
@@ -34,17 +52,33 @@ export default function StoryboardPanel({
   disabled,
   canRun,
   results,
+  autoRunning = false,
+  ffmpegAvailable = false,
+  onFfmpegInstalled,
   onAddVideos,
   onBuild,
-  onRun
+  onRun,
+  onAutoRun
 }: Props) {
   const { t, i18n } = useTranslation()
+  const zh = i18n.language.startsWith('zh')
   const [text, setText] = useState('')
   const [split, setSplit] = useState<NovelSource['split']>('auto')
   const [count, setCount] = useState(4)
+  const [stylePresetId, setStylePresetId] = useState<string>('')
+  const [lockCharacters, setLockCharacters] = useState(true)
+  const [autoSubtitles, setAutoSubtitles] = useState(true)
   const [textModel, setTextModel] = useState('')
   const [imageModel, setImageModel] = useState('')
   const [videoModel, setVideoModel] = useState('')
+  const [speechModel, setSpeechModel] = useState('')
+  const [voice, setVoice] = useState('')
+  const [includeSpeech, setIncludeSpeech] = useState(true)
+  const [musicModel, setMusicModel] = useState('')
+  const [musicPrompt, setMusicPrompt] = useState('')
+  const [includeMusic, setIncludeMusic] = useState(true)
+  const [autoPreview, setAutoPreview] = useState(true)
+  const [autoExport, setAutoExport] = useState(false)
   const [mode, setMode] = useState<'frames' | 'text'>('frames')
   const [selected, setSelected] = useState('')
   const [draft, setDraft] = useState<{ source: NovelSource; plan: StoryboardPlan }>()
@@ -56,16 +90,26 @@ export default function StoryboardPanel({
     loading,
     error: catalogError,
     refresh
-  } = useNovaCatalog((model) => model.type === 'chat' || model.type === 'image' || model.type === 'video')
-  const chatModels = models.filter((model) => model.type === 'chat')
-  const images = models.filter((model) => model.type === 'image')
-  const videos = models.filter((model) => model.type === 'video')
+  } = useNovaCatalog(
+    (model) =>
+      supportsNovaMediaType(model, 'chat') ||
+      supportsNovaMediaType(model, 'image') ||
+      supportsNovaMediaType(model, 'video') ||
+      supportsNovaMediaType(model, 'speech') ||
+      (!!model.outputModalities?.includes('audio') && model.id.startsWith('google/lyria-'))
+  )
+  const chatModels = models.filter((model) => supportsNovaMediaType(model, 'chat'))
+  const images = models.filter((model) => supportsNovaMediaType(model, 'image'))
+  const videos = models.filter((model) => supportsNovaMediaType(model, 'video'))
+  const speechModels = models.filter((model) => supportsNovaMediaType(model, 'speech'))
+  const musicModels = models.filter(
+    (model) => !!model.outputModalities?.includes('audio') && model.id.startsWith('google/lyria-')
+  )
   const chat = chatModels.filter(
     (model) =>
       model.inputModalities.includes('text') &&
       model.pricing.prompt !== undefined &&
-      model.pricing.completion !== undefined &&
-      (model.endpoints.length === 0 || model.endpoints.some((endpoint) => endpoint.endsWith('/chat/completions')))
+      model.pricing.completion !== undefined
   )
   const textId =
     chat.find((model) => model.id === textModel)?.id ??
@@ -76,6 +120,12 @@ export default function StoryboardPanel({
     (model) => model.inputModalities.includes('text') && (model.pricing.image > 0 || model.pricing.image_output > 0)
   )
   const imageId = imageChoices.find((model) => model.id === imageModel)?.id ?? imageChoices[0]?.id ?? ''
+  const speech = speechModels.find((model) => model.id === speechModel) ?? speechModels[0]
+  const voiceChoices = speech?.voices ?? []
+  const voiceId = voiceChoices.includes(voice) ? voice : (voiceChoices[0] ?? '')
+  const useSpeech = includeSpeech && !!speech?.id
+  const music = musicModels.find((model) => model.id === musicModel) ?? musicModels[0]
+  const useMusic = includeMusic && !!music?.id
   const videoChoices = modelsForMode(videos, mode).filter((model) => {
     const caps = model.video
     if (!caps?.durations.some((seconds) => videoEstimateUsd(caps.skus, { seconds, count: 1 }) !== null)) return false
@@ -85,12 +135,16 @@ export default function StoryboardPanel({
   const duration =
     video?.video?.durations.find((seconds) => videoEstimateUsd(video.video!.skus, { seconds, count: 1 }) !== null) ?? 5
 
+  const nodesPerShot = useSpeech ? 4 : 3
+  const edgesPerShot = (mode === 'frames' ? 4 : 3) + (useSpeech ? 1 : 0)
+  const extraNodes = 1 + (useMusic ? 1 : 0)
+  const extraEdges = useMusic ? 1 : 0
   const max = Math.max(
     0,
     Math.min(
       12,
-      Math.floor((127 - project.nodes.length) / 3),
-      Math.floor((512 - project.edges.length) / (mode === 'frames' ? 4 : 3))
+      Math.floor((128 - extraNodes - project.nodes.length) / nodesPerShot),
+      Math.floor((512 - extraEdges - project.edges.length) / edgesPerShot)
     )
   )
   const novels = project.nodes.filter((node) => node.kind === 'novel')
@@ -99,6 +153,7 @@ export default function StoryboardPanel({
   const shots = project.nodes
     .filter((node) => node.kind === 'shot' && shotIds.has(node.id))
     .toSorted((a, b) => (a.shot?.number ?? 0) - (b.shot?.number ?? 0))
+  const musicTargets = project.nodes.filter((node) => node.kind === 'music' && shotIds.has(node.id))
   const media = new Map<string, number>()
   for (const [index, shot] of shots.entries()) {
     for (const edge of project.edges) {
@@ -106,6 +161,9 @@ export default function StoryboardPanel({
     }
   }
   const imageTargets = project.nodes.filter((node) => node.kind === 'image' && media.has(node.id))
+  const speechTargets = project.nodes
+    .filter((node) => node.kind === 'speech' && media.has(node.id))
+    .toSorted((a, b) => media.get(a.id)! - media.get(b.id)!)
   const videoTargets = project.nodes
     .filter((node) => node.kind === 'video' && media.has(node.id))
     .toSorted((a, b) => media.get(a.id)! - media.get(b.id)!)
@@ -117,6 +175,8 @@ export default function StoryboardPanel({
       : undefined
   }
   const imageCount = imageTargets.filter((node) => finished(node.id, 'image')).length
+  const speechCount = speechTargets.filter((node) => finished(node.id, 'audio')).length
+  const musicCount = musicTargets.filter((node) => finished(node.id, 'audio')).length
   const videosReady = videoTargets.flatMap((node) => {
     const result = finished(node.id, 'video')
     return result
@@ -158,6 +218,71 @@ export default function StoryboardPanel({
     }
   }
 
+  async function runFullAuto() {
+    if (!onAutoRun || !ready || latch.current || !fits || !text.trim() || !textId || !imageId || !video?.id) return
+    latch.current = true
+    setPending(true)
+    setError('')
+    setDraft(undefined)
+    const source: NovelSource = { text: text.trim(), split, maxShots: expected }
+    try {
+      const plan = await ipcApi.request('studio.storyboard', {
+        scope,
+        source,
+        model: textId,
+        language: zh ? 'zh' : 'en'
+      })
+      if (!plan) return
+      const stylePreset = STUDIO_STYLE_PRESETS.find((p) => p.id === stylePresetId)
+      const chosenImageModel = imageChoices.find((m) => m.id === imageId)
+      const imageSupportsReference = !!chosenImageModel?.inputModalities.includes('image')
+      const supportedDurations = video.video?.durations.filter(
+        (seconds) => videoEstimateUsd(video.video!.skus, { seconds, count: 1 }) !== null
+      ) ?? [duration]
+      const shotDurations = useSpeech
+        ? plan.shots.map((shot) =>
+            pickShotDuration(
+              estimateNarrationSeconds(shot.narration?.trim() || shot.summary),
+              supportedDurations,
+              duration
+            )
+          )
+        : undefined
+      const next = addStoryboard(project, source, plan, {
+        image: imageId,
+        video: video.id,
+        duration,
+        mode,
+        speech: useSpeech ? speech.id : undefined,
+        voice: useSpeech ? voiceId : undefined,
+        music: useMusic ? music.id : undefined,
+        musicPrompt: useMusic ? musicPrompt.trim() || stylePreset?.bgmPrompt : undefined,
+        stylePrefix: stylePreset?.stylePrompt,
+        lockCharacters,
+        imageSupportsReference,
+        shotDurations
+      })
+      const added = next.nodes.slice(project.nodes.length)
+      const novelId = added[0].id
+      const targets = added
+        .filter(
+          (node) => node.kind === 'image' || node.kind === 'video' || node.kind === 'speech' || node.kind === 'music'
+        )
+        .map((node) => node.id)
+      setSelected(novelId)
+      await onAutoRun(next, novelId, targets, {
+        autoPreview: ffmpegAvailable && autoPreview,
+        autoExport: ffmpegAvailable && autoExport,
+        autoSubtitles
+      })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      latch.current = false
+      setPending(false)
+    }
+  }
+
   return (
     <section className="studio-storyboard" aria-label={T('title')}>
       <h3>{T('title')}</h3>
@@ -175,9 +300,18 @@ export default function StoryboardPanel({
           </label>
           <p role="status">
             {t('nova_ui.create.image')} {imageCount}/{imageTargets.length}
+            {speechTargets.length > 0 ? ` · ${zh ? '配音' : 'Voice'} ${speechCount}/${speechTargets.length}` : ''}
+            {musicTargets.length > 0 ? ` · BGM ${musicCount}/${musicTargets.length}` : ''}
             {' · '}
             {t('nova_ui.create.video')} {videosReady.length}/{videoTargets.length}
           </p>
+          {autoRunning && (
+            <p role="status">
+              {zh
+                ? 'AI 全自动流水线运行中：出图 → 配音 → BGM → 动画，完成后自动拼入时间线并渲染成片…'
+                : 'AI autopilot running: image → voice → BGM → animation, then auto-assembling timeline…'}
+            </p>
+          )}
           {videosReady.length > 0 && (
             <button type="button" disabled={!ready || !canRun || !canAdd} onClick={() => onAddVideos(videosReady)}>
               {canAdd ? T('add_to_timeline') : T('on_timeline')}
@@ -185,6 +319,46 @@ export default function StoryboardPanel({
           )}
         </section>
       )}
+      <div className="studio-style-presets" role="group" aria-label={zh ? '视觉风格预设' : 'Visual style presets'}>
+        <span>{zh ? '一键风格预设' : 'Style preset'}</span>
+        <div className="studio-style-preset-row">
+          {STUDIO_STYLE_PRESETS.map((preset) => {
+            const active = stylePresetId === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={'studio-style-chip' + (active ? ' is-active' : '')}
+                disabled={!ready}
+                onClick={() => {
+                  const nextId = active ? '' : preset.id
+                  setStylePresetId(nextId)
+                  if (!active && !musicPrompt.trim()) setMusicPrompt(preset.bgmPrompt)
+                }}>
+                {zh ? preset.zh : preset.en}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <label className="studio-auto-voice-toggle">
+        <input
+          type="checkbox"
+          disabled={!ready}
+          checked={lockCharacters}
+          onChange={(event) => setLockCharacters(event.target.checked)}
+        />
+        {zh ? '锁定角色与画风一致性（跨镜头保持人物统一）' : 'Lock character & style consistency across shots'}
+      </label>
+      <label className="studio-auto-voice-toggle">
+        <input
+          type="checkbox"
+          disabled={!ready}
+          checked={autoSubtitles}
+          onChange={(event) => setAutoSubtitles(event.target.checked)}
+        />
+        {zh ? '自动生成电影字幕（自动烧录 + 导出 .srt）' : 'Auto-generate cinema subtitles (burn-in + .srt)'}
+      </label>
       <label>
         {T('excerpt')}
         <textarea
@@ -251,7 +425,128 @@ export default function StoryboardPanel({
           )}
         </>
       )}
+      {speechModels.length > 0 && (
+        <label className="studio-auto-voice-toggle">
+          <input
+            type="checkbox"
+            disabled={!ready}
+            checked={includeSpeech}
+            onChange={(event) => setIncludeSpeech(event.target.checked)}
+          />
+          {zh ? '自动生成分镜配音（自动入语音轨）' : 'Auto-generate narration voiceover'}
+        </label>
+      )}
+      {useSpeech && (
+        <>
+          <label>
+            {zh ? '配音模型' : 'Voice model'}
+            <select disabled={!ready} value={speech.id} onChange={(event) => setSpeechModel(event.target.value)}>
+              {speechModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {voiceChoices.length > 0 && (
+            <label>
+              {zh ? '音色' : 'Voice'}
+              <select disabled={!ready} value={voiceId} onChange={(event) => setVoice(event.target.value)}>
+                {voiceChoices.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+      {musicModels.length > 0 && (
+        <label className="studio-auto-voice-toggle">
+          <input
+            type="checkbox"
+            disabled={!ready}
+            checked={includeMusic}
+            onChange={(event) => setIncludeMusic(event.target.checked)}
+          />
+          {zh ? '自动生成 BGM 背景音乐（自动入 BGM 轨）' : 'Auto-generate BGM soundtrack'}
+        </label>
+      )}
+      {useMusic && (
+        <>
+          <label>
+            {zh ? 'BGM 模型' : 'BGM model'}
+            <select disabled={!ready} value={music.id} onChange={(event) => setMusicModel(event.target.value)}>
+              {musicModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {zh ? 'BGM 风格提示（留空自动匹配故事氛围）' : 'BGM mood / style (optional)'}
+            <input
+              type="text"
+              disabled={!ready}
+              maxLength={300}
+              placeholder={zh ? '如：治愈钢琴弦乐 / 史诗交响 / 赛博电子' : 'e.g. emotional piano strings, cinematic'}
+              value={musicPrompt}
+              onChange={(event) => setMusicPrompt(event.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {onAutoRun && (
+        <>
+          <label className="studio-auto-voice-toggle">
+            <input
+              type="checkbox"
+              disabled={!ready || !ffmpegAvailable}
+              checked={ffmpegAvailable && autoPreview}
+              onChange={(event) => setAutoPreview(event.target.checked)}
+            />
+            {zh
+              ? ffmpegAvailable
+                ? '完成后自动渲染成片预览'
+                : '完成后自动渲染成片预览（需先在底部下载 FFmpeg）'
+              : ffmpegAvailable
+                ? 'Auto-render timeline preview when done'
+                : 'Auto-render preview (install FFmpeg below first)'}
+          </label>
+          <label className="studio-auto-voice-toggle">
+            <input
+              type="checkbox"
+              disabled={!ready || !ffmpegAvailable}
+              checked={ffmpegAvailable && autoExport}
+              onChange={(event) => setAutoExport(event.target.checked)}
+            />
+            {zh ? '完成后自动弹出导出 MP4' : 'Auto-open MP4 export dialog when done'}
+          </label>
+        </>
+      )}
+      {onAutoRun && !ffmpegAvailable && onFfmpegInstalled && (
+        <div className="studio-inline-ffmpeg">
+          <FfmpegSetup available={ffmpegAvailable} installed={onFfmpegInstalled} zh={zh} />
+        </div>
+      )}
       {!!text.trim() && !fits && <p role="status">{t('nova_ui.storyboard.capacity', { count: max })}</p>}
+      {onAutoRun && (
+        <button
+          type="button"
+          className="studio-auto-run-btn"
+          disabled={!ready || !fits || !text.trim() || !textId || !imageId || !video?.id}
+          onClick={() => void runFullAuto()}>
+          {pending || autoRunning
+            ? zh
+              ? 'AI 全自动生成中…'
+              : 'Running AI autopilot…'
+            : zh
+              ? '一键全自动：小说 → 出图 → 配音 → BGM → 动画'
+              : 'One-click autopilot: Novel → Image → Voice → BGM → Animation'}
+        </button>
+      )}
       <button type="button" disabled={!ready || !fits || !text.trim() || !textId} onClick={() => void analyze()}>
         {pending ? T('analyzing') : T('analyze')}
       </button>

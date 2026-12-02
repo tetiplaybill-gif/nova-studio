@@ -22,6 +22,7 @@ import {
   Plus,
   Save,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   Waypoints
 } from 'lucide-react'
@@ -40,10 +41,12 @@ import type {
   StudioAsset,
   StudioEdge,
   StudioNodeState,
-  StudioProject
+  StudioProject,
+  SubtitleCue
 } from '@shared/ipc/schemas/studioCanvas'
 import { listNativeCanvasTemplates } from '@shared/types/novaExtension'
 import { studioKinds } from '@shared/types/studioCanvas'
+import { supportsNovaMediaType } from '@shared/types/workstationDefaults'
 import {
   addSeedMatrix,
   addScript,
@@ -55,9 +58,15 @@ import {
 } from '@shared/utils/studioGraph'
 
 import CanvasCopilot from './CanvasCopilot'
+import DirectorBoard from './DirectorBoard'
 import RegionPreview from './RegionPreview'
-import StoryboardPanel from './StoryboardPanel'
-import StudioTimeline, { AssetPreview, readStudioVideoDuration, timelineKey } from './StudioTimeline'
+import StoryboardPanel, { type AutoRunOptions } from './StoryboardPanel'
+import StudioTimeline, {
+  AssetPreview,
+  readStudioAudioDuration,
+  readStudioVideoDuration,
+  timelineKey
+} from './StudioTimeline'
 
 import './StudioCanvas.css'
 
@@ -161,6 +170,13 @@ export default function StudioCanvas() {
   const commandActive = useRef(false)
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null)
   const [focusStoryboard, setFocusStoryboard] = useState<string>()
+  const [autoPipeline, setAutoPipeline] = useState<{
+    novelId: string
+    started: boolean
+    autoPreview: boolean
+    autoExport: boolean
+    autoSubtitles: boolean
+  } | null>(null)
   const storyLabel = (key: string) => t('nova_ui.storyboard.' + key)
   const [selection, select] = useState<string>(),
     [kind, setKind] = useState<CanvasNode['kind']>('text'),
@@ -184,7 +200,7 @@ export default function StudioCanvas() {
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [libraryTab, setLibraryTab] = useState<'media' | 'nodes'>('media')
-  const [stage, setStage] = useState<'preview' | 'graph'>('preview')
+  const [stage, setStage] = useState<'preview' | 'director' | 'graph'>('preview')
   const [selectedAsset, setSelectedAsset] = useState<string>()
   const [film, setFilm] = useState<{ url: string; signature: string }>()
   const [filmTime, setFilmTime] = useState(0)
@@ -194,7 +210,11 @@ export default function StudioCanvas() {
   const { mcpServers } = useMcpServers()
   const templates = listNativeCanvasTemplates(mcpServers)
   const { models } = useNovaCatalog(
-    (m) => m.type === 'video' || m.type === 'speech' || m.type === 'image' || !!m.outputModalities?.includes('audio')
+    (m) =>
+      supportsNovaMediaType(m, 'video') ||
+      supportsNovaMediaType(m, 'speech') ||
+      supportsNovaMediaType(m, 'image') ||
+      !!m.outputModalities?.includes('audio')
   )
   const item = project.nodes.find((n) => n.id === selection)
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), [])
@@ -399,10 +419,13 @@ export default function StudioCanvas() {
     item?.kind === 'music'
       ? !!m.outputModalities?.includes('audio') && m.id.startsWith('google/lyria-')
       : item?.kind === 'restyle'
-        ? m.type === 'video' && m.inputModalities.includes('video') && /video-edit|aleph/i.test(m.id)
+        ? supportsNovaMediaType(m, 'video') && m.inputModalities.includes('video') && /video-edit|aleph/i.test(m.id)
         : item?.kind === 'lipSync'
-          ? m.type === 'video' && /avatar/i.test(m.id)
-          : m.type === item?.kind && (item.videoMode !== 'frames' || !!m.video?.frames.includes('first_frame'))
+          ? supportsNovaMediaType(m, 'video') && /avatar/i.test(m.id)
+          : item &&
+            (item.kind === 'video' || item.kind === 'image' || item.kind === 'speech') &&
+            supportsNovaMediaType(m, item.kind) &&
+            (item.videoMode !== 'frames' || !!m.video?.frames.includes('first_frame'))
   const inputAsset = (slot: StudioEdge['slot']) => {
     const edge = project.edges.find((e) => e.target === item?.id && e.slot === slot)
     const result = jobs.nodes.find((n) => n.id === edge?.source)
@@ -456,6 +479,191 @@ export default function StudioCanvas() {
       change({ ...project, clips: [...project.clips, ...clips] })
     })
   }
+  async function runAutoStoryboard(next: StudioProject, novelId: string, targets: string[], options: AutoRunOptions) {
+    if (locked || busy) return
+    await command(async () => {
+      setProject(next)
+      generation.current = next
+      select(undefined)
+      setSelectedAsset(undefined)
+      setStage('director')
+      setFocusStoryboard(novelId)
+      const nextRev = await ipcApi.request('studio.save', { project: next, revision, scope })
+      setRevision(nextRev)
+      setDirty(false)
+      const started = await ipcApi.request('studio.run', {
+        project: next,
+        scope,
+        revision: nextRev,
+        targets,
+        batchApprove: true
+      })
+      if (!started) return
+      setJobs((state) => ({ ...state, running: true }))
+      setAutoPipeline({
+        novelId,
+        started: true,
+        autoPreview: options.autoPreview,
+        autoExport: options.autoExport,
+        autoSubtitles: options.autoSubtitles
+      })
+    })
+  }
+  const assembleStoryboard = useCallback(
+    (novelId: string, options: AutoRunOptions, replaceExisting = false) => {
+      const childOfNovel = new Set(project.edges.filter((edge) => edge.source === novelId).map((edge) => edge.target))
+      const shots = project.nodes
+        .filter((node) => node.kind === 'shot' && childOfNovel.has(node.id))
+        .toSorted((a, b) => (a.shot?.number ?? 0) - (b.shot?.number ?? 0))
+      const states = new Map(jobs.nodes.map((entry) => [entry.id, entry]))
+      const doneAsset = (id: string, type: StudioAsset['type']) => {
+        const entry = states.get(id)
+        const a = entry && (entry.state === 'done' || entry.state === 'cached') ? entry.asset : undefined
+        return a?.type === type ? a : undefined
+      }
+      const baseClips = replaceExisting ? [] : project.clips
+      const existingVideo = new Set(baseClips.filter((c) => c.track === 'Video').map((c) => c.asset.key))
+      const existingVoice = new Set(baseClips.filter((c) => c.track === 'Voiceover').map((c) => c.asset.key))
+      const existingBgm = new Set(baseClips.filter((c) => c.track === 'BGM').map((c) => c.asset.key))
+      const pairs: Array<{ shotNum: number; subtitle: string; video?: StudioAsset; voice?: StudioAsset }> = []
+      for (const [index, shot] of shots.entries()) {
+        const childIds = project.edges.filter((e) => e.source === shot.id).map((e) => e.target)
+        const vNode = project.nodes.find((n) => n.kind === 'video' && childIds.includes(n.id))
+        const sNode = project.nodes.find((n) => n.kind === 'speech' && childIds.includes(n.id))
+        const vAsset = vNode ? doneAsset(vNode.id, 'video') : undefined
+        const sAsset = sNode ? doneAsset(sNode.id, 'audio') : undefined
+        const v = vAsset && !existingVideo.has(vAsset.key) ? vAsset : undefined
+        const s = sAsset && !existingVoice.has(sAsset.key) ? sAsset : undefined
+        if (v || s) {
+          pairs.push({
+            shotNum: index + 1,
+            subtitle: shot.shot?.narration?.trim() || shot.text.trim(),
+            video: v
+              ? { ...v, name: `${t('nova_ui.storyboard.shot', { number: index + 1 })} · ${t('nova_ui.create.video')}` }
+              : undefined,
+            voice: s ? { ...s, name: `${zh ? '镜头' : 'Shot'} ${index + 1} · ${zh ? '配音' : 'Voice'}` } : undefined
+          })
+        }
+      }
+      const musicNode = project.nodes.find((node) => node.kind === 'music' && childOfNovel.has(node.id))
+      const bgmAssetRaw = musicNode ? doneAsset(musicNode.id, 'audio') : undefined
+      const bgmAsset =
+        bgmAssetRaw && !existingBgm.has(bgmAssetRaw.key)
+          ? { ...bgmAssetRaw, name: zh ? 'AI 背景音乐 · BGM' : 'AI Soundtrack · BGM' }
+          : undefined
+      if (!pairs.length && !bgmAsset) return
+      void command(async () => {
+        const baseVideoStart = Math.max(
+          0,
+          ...baseClips.filter((c) => c.track === 'Video').map((c) => c.start + c.length)
+        )
+        let videoStart = baseVideoStart
+        let voiceStart = Math.max(0, ...baseClips.filter((c) => c.track === 'Voiceover').map((c) => c.start + c.length))
+        const addedClips = [...baseClips]
+        const nextSubtitles: SubtitleCue[] = replaceExisting ? [] : [...(project.subtitles ?? [])]
+        for (const pair of pairs) {
+          // Ensure consecutive voiceovers never overlap if a prior narration exceeded its video clip.
+          const slotStart = Math.max(pair.video ? videoStart : voiceStart, voiceStart)
+          let shotLen = 5
+          if (pair.video) {
+            try {
+              shotLen = await readStudioVideoDuration(pair.video)
+            } catch {
+              shotLen = 5
+            }
+            if (addedClips.length < 64 && slotStart <= 1800) {
+              addedClips.push({
+                id: crypto.randomUUID(),
+                asset: pair.video,
+                track: 'Video',
+                start: slotStart,
+                length: shotLen,
+                trim: 0,
+                speed: 1,
+                fade: 0
+              })
+              videoStart = slotStart + shotLen
+            }
+          }
+          let voiceLen = 0
+          if (pair.voice && addedClips.length < 64 && slotStart <= 1800) {
+            voiceLen = await readStudioAudioDuration(pair.voice, Math.min(shotLen, 4))
+            addedClips.push({
+              id: crypto.randomUUID(),
+              asset: pair.voice,
+              track: 'Voiceover',
+              start: slotStart,
+              length: voiceLen,
+              trim: 0,
+              speed: 1,
+              fade: 0
+            })
+            voiceStart = slotStart + voiceLen
+          }
+          if (options.autoSubtitles && pair.subtitle && nextSubtitles.length < 64) {
+            const cueLen = voiceLen > 0 ? voiceLen : shotLen
+            if (slotStart + cueLen <= 1800 && cueLen >= 0.2) {
+              nextSubtitles.push({
+                start: slotStart,
+                end: slotStart + cueLen,
+                text: pair.subtitle.slice(0, 300)
+              })
+            }
+          }
+        }
+        if (bgmAsset && addedClips.length < 64) {
+          const bgmFullLen = await readStudioAudioDuration(bgmAsset, 30)
+          const targetEnd = Math.max(videoStart - baseVideoStart, voiceStart - baseVideoStart, 5)
+          const bgmLen = Math.min(bgmFullLen, targetEnd)
+          if (baseVideoStart <= 1800 && bgmLen >= 0.1) {
+            addedClips.push({
+              id: crypto.randomUUID(),
+              asset: bgmAsset,
+              track: 'BGM',
+              start: baseVideoStart,
+              length: bgmLen,
+              trim: 0,
+              speed: 1,
+              fade: Math.min(1, bgmLen / 4)
+            })
+          }
+        }
+        if (activeScope.current !== scope) return
+        const next: StudioProject = {
+          ...project,
+          clips: addedClips,
+          subtitles: nextSubtitles.length ? nextSubtitles : project.subtitles
+        }
+        setProject(next)
+        generation.current = next
+        const nextRev = await ipcApi.request('studio.save', { project: next, revision, scope })
+        setRevision(nextRev)
+        setDirty(false)
+        setStage('preview')
+        if (options.autoPreview && available && next.clips.some((c) => c.track === 'Video' || c.track === 'B-Roll')) {
+          try {
+            const url = await ipcApi.request('studio.preview_timeline', { project: next, scope })
+            if (activeScope.current === scope) {
+              setFilm({ url, signature: timelineKey(next, scope) })
+              setFilmTime(0)
+            }
+          } catch (previewError) {
+            report(previewError)
+          }
+        }
+        if (options.autoExport && available && next.clips.length > 0 && activeScope.current === scope) {
+          await ipcApi.request('studio.export', { project: next, scope })
+        }
+      })
+    },
+    [available, jobs.nodes, project, report, revision, scope, t, zh]
+  )
+  useEffect(() => {
+    if (!autoPipeline?.started || jobs.running) return
+    const { novelId, autoPreview, autoExport, autoSubtitles } = autoPipeline
+    setAutoPipeline(null)
+    assembleStoryboard(novelId, { autoPreview, autoExport, autoSubtitles }, false)
+  }, [assembleStoryboard, autoPipeline, jobs.running])
   const storyShots = new Set(project.nodes.filter((node) => node.kind === 'shot').map((node) => node.id))
   const storyMedia = new Set(project.edges.filter((edge) => storyShots.has(edge.source)).map((edge) => edge.target))
   useEffect(() => {
@@ -521,6 +729,15 @@ export default function StudioCanvas() {
             onClick={() => setStage('preview')}>
             <Clapperboard size={15} aria-hidden />
             {t('common.preview')}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            type="button"
+            aria-pressed={stage === 'director'}
+            onClick={() => setStage('director')}>
+            <Sparkles size={15} aria-hidden />
+            {label('导演板', 'Director')}
           </Button>
           <Button
             size="sm"
@@ -799,6 +1016,27 @@ export default function StudioCanvas() {
               </p>
             )}
           </div>
+          {stage === 'director' && (
+            <DirectorBoard
+              project={project}
+              results={jobs.nodes}
+              zh={zh}
+              disabled={locked || busy}
+              running={jobs.running}
+              onSelectNode={(id) => {
+                select(id)
+                setInspectorOpen(true)
+              }}
+              onRegenerate={(nodeId) => runNodes([nodeId], nodeId)}
+              onAssemblePreview={(novelId) =>
+                assembleStoryboard(novelId, { autoPreview: available, autoExport: false, autoSubtitles: true }, true)
+              }
+              onOpenAutopilot={() => {
+                setPanel('storyboard')
+                setInspectorOpen(true)
+              }}
+            />
+          )}
           {stage === 'preview' && (
             <div className="studio-viewer" data-aspect={project.aspect}>
               {filmSource ? (
@@ -817,19 +1055,36 @@ export default function StudioCanvas() {
               ) : (
                 <div className="studio-viewfinder">
                   <Clapperboard size={30} strokeWidth={1.4} aria-hidden />
-                  <strong>{t('common.preview')}</strong>
+                  <strong>{label('AI 全自动创作工作台', 'AI Autopilot Studio')}</strong>
                   <p>
                     {label(
-                      '从素材库选择画面，或生成时间线预览。',
-                      'Select media or render the timeline to preview it.'
+                      '输入小说或故事，AI 自动完成分镜、出图、配音、动画生成并自动拼入时间线。',
+                      'Paste a story and let AI run storyboard, images, narration, animation, and timeline assembly.'
                     )}
                   </p>
-                  {!libraryOpen && (
-                    <Button size="sm" type="button" variant="outline" disabled={locked || busy} onClick={importMedia}>
-                      <FolderInput size={15} aria-hidden />
-                      {label('导入素材', 'Import media')}
+                  <div className="studio-viewfinder-actions">
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="default"
+                      disabled={locked || busy}
+                      onClick={() => {
+                        setPanel('storyboard')
+                        setInspectorOpen(true)
+                      }}>
+                      <Sparkles size={15} aria-hidden />
+                      {label(
+                        '一键全自动：小说 → 出图 → 配音 → BGM → 动画',
+                        'Autopilot: Novel → Image → Voice → BGM → Animation'
+                      )}
                     </Button>
-                  )}
+                    {!libraryOpen && (
+                      <Button size="sm" type="button" variant="outline" disabled={locked || busy} onClick={importMedia}>
+                        <FolderInput size={15} aria-hidden />
+                        {label('导入素材', 'Import media')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -838,9 +1093,11 @@ export default function StudioCanvas() {
             <span>
               {stage === 'graph'
                 ? label('节点画布', 'Node graph')
-                : filmSource
-                  ? label('时间线预览', 'Timeline preview')
-                  : (asset?.name ?? t('common.preview'))}
+                : stage === 'director'
+                  ? label('AI 导演故事板', 'AI Director Storyboard')
+                  : filmSource
+                    ? label('时间线预览', 'Timeline preview')
+                    : (asset?.name ?? t('common.preview'))}
             </span>
             {stage === 'preview' && <span>{project.aspect}</span>}
           </footer>
@@ -863,6 +1120,9 @@ export default function StudioCanvas() {
                     disabled={locked || busy}
                     canRun={!dirty && !locked && !busy}
                     results={jobs.nodes}
+                    autoRunning={!!autoPipeline?.started && jobs.running}
+                    ffmpegAvailable={available}
+                    onFfmpegInstalled={() => setAvailable(true)}
                     onAddVideos={addStoryboardVideos}
                     onBuild={(next, novelId) => {
                       change(next)
@@ -873,6 +1133,7 @@ export default function StudioCanvas() {
                       setFocusStoryboard(novelId)
                     }}
                     onRun={runNodes}
+                    onAutoRun={runAutoStoryboard}
                   />
                 )}
                 {panel === 'manual' && (
@@ -1097,7 +1358,7 @@ export default function StudioCanvas() {
                         />
                       </label>
                     )}
-                    {model?.type === 'speech' && (
+                    {item.kind === 'speech' && model && (
                       <label>
                         {label('声音', 'Voice')}
                         <select

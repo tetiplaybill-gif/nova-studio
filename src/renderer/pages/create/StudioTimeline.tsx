@@ -54,8 +54,33 @@ export async function readStudioVideoDuration(asset: StudioAsset): Promise<numbe
     video.src = url
   })
 }
+
+export async function readStudioAudioDuration(asset: StudioAsset, fallback = 4): Promise<number> {
+  try {
+    const url = await ipcApi.request('studio.preview', asset)
+    if (!url) return fallback
+    return await new Promise((resolve) => {
+      const audio = document.createElement('audio')
+      const finish = (duration: number) => {
+        clearTimeout(timer)
+        audio.onloadedmetadata = null
+        audio.onerror = null
+        audio.removeAttribute('src')
+        audio.load()
+        resolve(Number.isFinite(duration) && duration >= 0.1 && duration <= 1800 ? duration : fallback)
+      }
+      const timer = setTimeout(() => finish(NaN), 10000)
+      audio.preload = 'metadata'
+      audio.onloadedmetadata = () => finish(audio.duration)
+      audio.onerror = () => finish(NaN)
+      audio.src = url
+    })
+  } catch {
+    return fallback
+  }
+}
 export const timelineKey = (project: StudioProject, scope: string) =>
-  JSON.stringify([scope, project.aspect, project.clips, project.filterId])
+  JSON.stringify([scope, project.aspect, project.clips, project.subtitles ?? [], project.filterId])
 
 function trackLayout(clips: TimelineClip[]) {
   const ends: number[] = []

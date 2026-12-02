@@ -10,7 +10,7 @@ test('culls and simplifies a 120-node canvas while panning and zooming', async (
     await window.api.preference.set('app.onboarding.provider_setup.status', 'skipped')
   })
   await page.reload()
-  const home = page.getByRole('heading', { name: 'Mission Control' }),
+  const home = page.locator('.obs-home:visible h1'),
     decline = page.getByRole('button', { name: 'Decline', exact: true })
   await expect(home.or(decline).first()).toBeVisible()
   if (await decline.isVisible()) await decline.click()

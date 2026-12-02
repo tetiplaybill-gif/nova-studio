@@ -22,12 +22,15 @@ export const novelSource = z.object({
 })
 export const shotDescription = z.object({
   summary: z.string().trim().min(1).max(450),
+  narration: z.string().trim().max(450).optional(),
   scene: z.string().trim().min(1).max(600),
   characters: z.string().trim().max(550),
   camera: z.string().trim().min(1).max(320)
 })
 export const storyboardPlan = z.object({
   title: z.string().trim().min(1).max(96),
+  castBible: z.string().trim().max(1000).optional(),
+  bgmPrompt: z.string().trim().max(400).optional(),
   shots: z
     .array(
       shotDescription.extend({
@@ -101,11 +104,18 @@ const clip = z.object({
   fade: z.number().min(0).max(30)
 })
 export type TimelineClip = z.infer<typeof clip>
+export const subtitleCue = z.object({
+  start: seconds,
+  end: seconds,
+  text: z.string().trim().min(1).max(300)
+})
+export type SubtitleCue = z.infer<typeof subtitleCue>
 export const studioProject = z.object({
   version: z.literal(1),
   nodes: z.array(node).max(128),
   edges: z.array(edge).max(512),
   clips: z.array(clip).max(64),
+  subtitles: z.array(subtitleCue).max(64).optional(),
   aspect: z.enum(['16:9', '9:16', '1:1']),
   format: z.enum(['mp4', 'mov', 'prores']),
   cast: z.string().max(2000),
@@ -188,7 +198,8 @@ export const studioCanvasRequestSchemas = {
       scope,
       revision: z.string().max(64).optional(),
       targets: z.array(id).min(1).max(128).optional(),
-      regenerate: id.optional()
+      regenerate: id.optional(),
+      batchApprove: z.boolean().optional()
     }),
     output: z.boolean()
   }),

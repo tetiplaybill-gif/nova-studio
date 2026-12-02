@@ -18,7 +18,7 @@ test('switches pillars and refreshes real repository changes without an inferenc
   })
   await page.reload()
   const decline = page.getByRole('button', { name: 'Decline', exact: true })
-  const home = page.getByRole('heading', { name: 'Mission Control' })
+  const home = page.locator('.obs-home:visible h1')
   await expect(home.or(decline).first()).toBeVisible()
   if (await decline.isVisible()) await decline.click()
   await expect(home).toBeVisible()
@@ -78,7 +78,7 @@ test('switches pillars and refreshes real repository changes without an inferenc
     await openWorkspaceTool(page, name)
     await expect(page.locator(`[data-studio-route="/app/${route}"]:visible`)).toBeVisible()
   }
-  await rail.getByRole('button', { name: 'Home', exact: true }).click()
+  await page.locator('button[data-workstation-home]:visible').click()
   const add = page.locator('[data-launchpad-button]:visible')
   await add.click()
   await expect(page.locator('.obs-home:visible')).toHaveCount(1)
