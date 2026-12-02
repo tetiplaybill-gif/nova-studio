@@ -52,7 +52,7 @@ export default {
           // `utilityProcessEntryGuard` fails the build if that ever stops holding.
         }
       },
-      sourcemap: true
+      sourcemap: process.env.SENTRY_UPLOAD_SOURCEMAPS === 'true'
     }
   }
 }
