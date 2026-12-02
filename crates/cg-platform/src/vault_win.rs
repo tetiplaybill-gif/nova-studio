@@ -1405,9 +1405,11 @@ const CLAUDE_DESKTOP_STATE_FILE: &str = ".claude_desktop_accounts.json";
 const CLAUDE_DESKTOP_OWNER_FILE: &str = ".nova-desktop-owner.json";
 const CLAUDE_DESKTOP_ARCHIVE_DIR: &str = "claude_desktop_profile";
 const CLAUDE_DESKTOP_ROAMING_ARCHIVE_DIR: &str = "claude_desktop_roaming_profile";
+const CLAUDE_DESKTOP_LOCAL_DATA_ARCHIVE_DIR: &str = "claude_desktop_local_data_profile";
 
 /// Tracks which vault currently owns the official Windows Claude Desktop profile directories
-/// (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` + companion `%APPDATA%\Claude`).
+/// (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`, companion `%APPDATA%\Claude`,
+/// and 2026 migrated `%LOCALAPPDATA%\Claude-Data\claude_*`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeDesktopProfileState {
@@ -1419,6 +1421,8 @@ pub struct ClaudeDesktopProfileState {
     pub updated_at: u64,
     #[serde(default)]
     pub live_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub local_data_dir: Option<PathBuf>,
     #[serde(default)]
     pub pending: Option<ClaudeProfileTransaction>,
     #[serde(default)]
@@ -1433,10 +1437,14 @@ pub struct ClaudeProfileTransaction {
     live_dir: PathBuf,
     #[serde(default)]
     roaming_dir: Option<PathBuf>,
+    #[serde(default)]
+    local_data_dir: Option<PathBuf>,
     phase: String,
     entries: Vec<String>,
     #[serde(default)]
     roaming_entries: Vec<String>,
+    #[serde(default)]
+    local_data_entries: Vec<String>,
     restored: bool,
     adopted: bool,
 }
@@ -1481,10 +1489,15 @@ pub fn checked_claude_desktop_profile_state(
             validate_vault_id(id)?;
         }
         if !matches!(tx.phase.as_str(), "archive" | "restore" | "commit")
-            || tx.entries.iter().chain(tx.roaming_entries.iter()).any(|n| {
-                let mut parts = Path::new(n).components();
-                !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some()
-            })
+            || tx
+                .entries
+                .iter()
+                .chain(tx.roaming_entries.iter())
+                .chain(tx.local_data_entries.iter())
+                .any(|n| {
+                    let mut parts = Path::new(n).components();
+                    !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some()
+                })
         {
             return Err("Claude 账号仓恢复记录无效，已阻止切换".into());
         }
@@ -1524,7 +1537,7 @@ fn write_owner_marker(live_dir: &Path, vault_id: &str) -> Result<(), String> {
 }
 
 fn is_non_auth_tolerated_dir(name_l: &str) -> bool {
-    matches!(name_l, "logs" | "crashpad")
+    matches!(name_l, "logs" | "crashpad" | "vm_bundles") || name_l.starts_with(".user-data-left")
 }
 
 /// Logs/Crashpad can be held by the official background service. They remain in the live
@@ -1615,6 +1628,83 @@ fn roaming_archive_path(root: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(resolve_vault_root_under(root, id)?.join(CLAUDE_DESKTOP_ROAMING_ARCHIVE_DIR))
 }
 
+fn local_data_archive_path(root: &Path, id: &str) -> Result<PathBuf, String> {
+    Ok(resolve_vault_root_under(root, id)?.join(CLAUDE_DESKTOP_LOCAL_DATA_ARCHIVE_DIR))
+}
+
+/// When `live_dir` is an MSIX package virtualized profile
+/// (`<home>\AppData\Local\Packages\Claude_<pub>\LocalCache\Roaming\Claude`), derives the
+/// 2026 migrated local userData directory (`<home>\AppData\Local\Claude-Data\claude_<pub>`).
+///
+/// Modern Windows Claude Desktop MSIX migrates `Network\Cookies`, `Local State`, `config.json`,
+/// and `Partitions\` out of `LocalCache\Roaming\Claude` into `%LOCALAPPDATA%\Claude-Data\claude_<pub>`
+/// (leaving a `.user-data-left.claude_<pub>` marker behind). Only activates when the `Claude-Data`
+/// root or target directory exists (or an archive already exists), avoiding unused directories on
+/// older non-migrated installs.
+fn companion_local_data_dir(live_dir: &Path) -> Option<PathBuf> {
+    let claude_name = live_dir.file_name()?.to_str()?;
+    if !claude_name.eq_ignore_ascii_case("claude") {
+        return None;
+    }
+    let roaming = live_dir.parent()?;
+    if !roaming
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("roaming")
+    {
+        return None;
+    }
+    let local_cache = roaming.parent()?;
+    if !local_cache
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("localcache")
+    {
+        return None;
+    }
+    let pkg = local_cache.parent()?;
+    let pkg_name = pkg.file_name()?.to_str()?;
+    let pkg_lower = pkg_name.to_ascii_lowercase();
+    if !pkg_lower.starts_with("claude_") {
+        return None;
+    }
+    let packages = pkg.parent()?;
+    if !packages
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("packages")
+    {
+        return None;
+    }
+    let local = packages.parent()?;
+    if !local.file_name()?.to_str()?.eq_ignore_ascii_case("local") {
+        return None;
+    }
+    // Find existing `Claude-Data` (case-insensitively) under AppData\Local.
+    let claude_data_root = std::fs::read_dir(local)
+        .ok()
+        .and_then(|rd| {
+            rd.flatten().find_map(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                (n.eq_ignore_ascii_case("claude-data") && e.path().is_dir()).then(|| e.path())
+            })
+        })
+        .unwrap_or_else(|| local.join("Claude-Data"));
+    if !claude_data_root.is_dir() {
+        return None;
+    }
+    let exact_sub = std::fs::read_dir(&claude_data_root)
+        .ok()
+        .and_then(|rd| {
+            rd.flatten().find_map(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                (n.eq_ignore_ascii_case(&pkg_lower) && e.path().is_dir()).then(|| e.path())
+            })
+        })
+        .unwrap_or_else(|| claude_data_root.join(&pkg_lower));
+    Some(exact_sub)
+}
+
 /// When `live_dir` is an MSIX package virtualized profile
 /// (`<home>\AppData\Local\Packages\Claude_<pub>\LocalCache\Roaming\Claude`), derives the
 /// companion host `%APPDATA%\Claude` (`<home>\AppData\Roaming\Claude`).
@@ -1694,14 +1784,27 @@ fn resume_profile_transaction(
                         write_owner_marker(&r_archive, from)?;
                     }
                 }
+                if let Some(local_data_dir) = &tx.local_data_dir {
+                    let l_archive = local_data_archive_path(root, from)?;
+                    resume_profile_moves(local_data_dir, &l_archive, &tx.local_data_entries)?;
+                    if !tx.local_data_entries.is_empty() && read_owner_marker(&l_archive)?.is_none()
+                    {
+                        write_owner_marker(&l_archive, from)?;
+                    }
+                }
                 let entries = profile_entries(&archive_path(root, &tx.target)?)?;
                 let roaming_entries = match &tx.roaming_dir {
                     Some(_) => profile_entries(&roaming_archive_path(root, &tx.target)?)?,
                     None => Vec::new(),
                 };
+                let local_data_entries = match &tx.local_data_dir {
+                    Some(_) => profile_entries(&local_data_archive_path(root, &tx.target)?)?,
+                    None => Vec::new(),
+                };
                 state.pending.as_mut().unwrap().phase = "restore".into();
                 state.pending.as_mut().unwrap().entries = entries;
                 state.pending.as_mut().unwrap().roaming_entries = roaming_entries;
+                state.pending.as_mut().unwrap().local_data_entries = local_data_entries;
                 save_claude_desktop_profile_state(root, state)?;
             }
             "restore" => {
@@ -1713,9 +1816,17 @@ fn resume_profile_transaction(
                         &tx.roaming_entries,
                     )?;
                 }
+                if let Some(local_data_dir) = &tx.local_data_dir {
+                    resume_profile_moves(
+                        &local_data_archive_path(root, &tx.target)?,
+                        local_data_dir,
+                        &tx.local_data_entries,
+                    )?;
+                }
                 state.pending.as_mut().unwrap().phase = "commit".into();
                 state.pending.as_mut().unwrap().entries.clear();
                 state.pending.as_mut().unwrap().roaming_entries.clear();
+                state.pending.as_mut().unwrap().local_data_entries.clear();
                 save_claude_desktop_profile_state(root, state)?;
             }
             "commit" => {
@@ -1725,8 +1836,15 @@ fn resume_profile_transaction(
                     safe_create_dir_all_no_reparse(roaming_dir)?;
                     write_owner_marker(roaming_dir, &tx.target)?;
                 }
+                if let Some(local_data_dir) = &tx.local_data_dir {
+                    safe_create_dir_all_no_reparse(local_data_dir)?;
+                    write_owner_marker(local_data_dir, &tx.target)?;
+                }
                 state.active_vault_id = Some(tx.target.clone());
                 state.live_dir = Some(tx.live_dir.clone());
+                if tx.local_data_dir.is_some() {
+                    state.local_data_dir = tx.local_data_dir.clone();
+                }
                 for id in tx.previous.iter().chain(std::iter::once(&tx.target)) {
                     if !state.registered_vaults.contains(id) {
                         state.registered_vaults.push(id.clone());
@@ -1847,6 +1965,10 @@ pub fn swap_claude_desktop_profile_in(
     if let Some(ref rd) = roaming_dir {
         ensure_no_reparse_points_chain(rd)?;
     }
+    let local_data_dir = companion_local_data_dir(live_dir);
+    if let Some(ref ld) = local_data_dir {
+        ensure_no_reparse_points_chain(ld)?;
+    }
     let mut state = checked_claude_desktop_profile_state(vaults_root)?;
     if let Some(tx) = &state.pending {
         if tx.target != target_vault_id || tx.live_dir != live_dir {
@@ -1868,14 +1990,26 @@ pub fn swap_claude_desktop_profile_in(
             }
         }
     }
+    if let Some(ref ld) = local_data_dir {
+        if let Some(local_owner) = read_owner_marker(ld)? {
+            if Some(&local_owner) != owner.as_ref() {
+                return Err(
+                    "Claude-Data 资料归属与账号仓记录不一致，已阻止覆盖和启动，请先恢复原资料"
+                        .into(),
+                );
+            }
+        }
+    }
     if state.live_dir.as_deref().is_some_and(|p| p != live_dir) {
         return Err("Claude 安装位置或资料目录已改变，不能自动切换到另一套登录资料".into());
     }
     let archive = archive_path(vaults_root, target_vault_id)?;
     let r_archive = roaming_archive_path(vaults_root, target_vault_id)?;
+    let l_archive = local_data_archive_path(vaults_root, target_vault_id)?;
     if owner.as_deref() == Some(target_vault_id) {
         if !profile_entries(&archive)?.is_empty()
             || (roaming_dir.is_some() && !profile_entries(&r_archive)?.is_empty())
+            || (local_data_dir.is_some() && !profile_entries(&l_archive)?.is_empty())
         {
             return Err("当前账号同时存在封存与运行资料，已阻止覆盖，请先核对资料".into());
         }
@@ -1883,6 +2017,12 @@ pub fn swap_claude_desktop_profile_in(
             if rd.exists() && read_owner_marker(rd)?.is_none() {
                 write_owner_marker(rd, target_vault_id)?;
             }
+        }
+        if let Some(ref ld) = local_data_dir {
+            if ld.exists() && read_owner_marker(ld)?.is_none() {
+                write_owner_marker(ld, target_vault_id)?;
+            }
+            state.local_data_dir = Some(ld.clone());
         }
         state.live_dir = Some(live_dir.to_path_buf());
         state.launch_error = Some("资料已就位，正在等待 Claude 启动核验".into());
@@ -1905,7 +2045,17 @@ pub fn swap_claude_desktop_profile_in(
         Some(_) => profile_entries(&r_archive)?,
         None => Vec::new(),
     };
-    let restored = !target_entries.is_empty() || !target_roaming_entries.is_empty();
+    let local_data_entries = match local_data_dir.as_deref() {
+        Some(ld) => profile_entries(ld)?,
+        None => Vec::new(),
+    };
+    let target_local_data_entries = match local_data_dir.as_deref() {
+        Some(_) => profile_entries(&l_archive)?,
+        None => Vec::new(),
+    };
+    let restored = !target_entries.is_empty()
+        || !target_roaming_entries.is_empty()
+        || !target_local_data_entries.is_empty();
     if !target_entries.is_empty()
         && read_owner_marker(&archive)?.as_deref() != Some(target_vault_id)
     {
@@ -1916,7 +2066,13 @@ pub fn swap_claude_desktop_profile_in(
     {
         return Err("封存 Roaming Claude 资料归属无法确认，已阻止启动".into());
     }
-    let adopted = owner.is_none() && (!entries.is_empty() || !roaming_entries.is_empty());
+    if !target_local_data_entries.is_empty()
+        && read_owner_marker(&l_archive)?.as_deref() != Some(target_vault_id)
+    {
+        return Err("封存 Claude-Data 资料归属无法确认，已阻止启动".into());
+    }
+    let adopted = owner.is_none()
+        && (!entries.is_empty() || !roaming_entries.is_empty() || !local_data_entries.is_empty());
     if adopted && (!state.registered_vaults.is_empty() || restored) {
         return Err("发现未登记的 Claude 登录资料，已保留原文件，不能归入其他账号".into());
     }
@@ -1924,6 +2080,8 @@ pub fn swap_claude_desktop_profile_in(
         if !profile_entries(&archive_path(vaults_root, id)?)?.is_empty()
             || (roaming_dir.is_some()
                 && !profile_entries(&roaming_archive_path(vaults_root, id)?)?.is_empty())
+            || (local_data_dir.is_some()
+                && !profile_entries(&local_data_archive_path(vaults_root, id)?)?.is_empty())
         {
             return Err("原账号封存目录已有资料，已阻止覆盖；可能存在旧版未完成的切换".into());
         }
@@ -1940,6 +2098,7 @@ pub fn swap_claude_desktop_profile_in(
         target: target_vault_id.into(),
         live_dir: live_dir.into(),
         roaming_dir,
+        local_data_dir,
         phase: phase.into(),
         entries: if phase == "archive" {
             entries
@@ -1950,6 +2109,11 @@ pub fn swap_claude_desktop_profile_in(
             roaming_entries
         } else {
             target_roaming_entries
+        },
+        local_data_entries: if phase == "archive" {
+            local_data_entries
+        } else {
+            target_local_data_entries
         },
         restored: restored || adopted,
         adopted,
@@ -1982,6 +2146,7 @@ pub fn build_desktop_accounts_status(
                 .map(|r| {
                     r.join(CLAUDE_DESKTOP_ARCHIVE_DIR).is_dir()
                         || r.join(CLAUDE_DESKTOP_ROAMING_ARCHIVE_DIR).is_dir()
+                        || r.join(CLAUDE_DESKTOP_LOCAL_DATA_ARCHIVE_DIR).is_dir()
                 })
                 .unwrap_or(false);
             let is_active = state.active_vault_id.as_deref() == Some(v.id.as_str());
@@ -2459,9 +2624,11 @@ mod tests {
                 target: "account-a".into(),
                 live_dir: live.clone(),
                 roaming_dir: None,
+                local_data_dir: None,
                 phase: "archive".into(),
                 entries: entries.clone(),
                 roaming_entries: Vec::new(),
+                local_data_entries: Vec::new(),
                 restored: true,
                 adopted: false,
             });
@@ -2775,6 +2942,114 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(roaming_live.join("Cookies")).unwrap(),
             "roaming-cookie-2"
+        );
+
+        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn windows_2026_claude_data_migration_swap_isolates_two_accounts_and_preserves_marker() {
+        let sandbox = std::env::temp_dir().join(format!(
+            "cg_vault_2026_claude_data_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = sandbox.join("Users").join("Administrator");
+        let msix_live = home
+            .join("AppData")
+            .join("Local")
+            .join("Packages")
+            .join("Claude_pzs8sxrjxfjjc")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Claude");
+        let roaming_live = home.join("AppData").join("Roaming").join("Claude");
+        let claude_data_live = home
+            .join("AppData")
+            .join("Local")
+            .join("Claude-Data")
+            .join("claude_pzs8sxrjxfjjc");
+        let vaults_root = sandbox.join("Vaults");
+
+        std::fs::create_dir_all(&msix_live).unwrap();
+        std::fs::create_dir_all(&roaming_live).unwrap();
+        std::fs::create_dir_all(claude_data_live.join("Network")).unwrap();
+        std::fs::create_dir_all(claude_data_live.join("vm_bundles")).unwrap();
+        // Exact 2026 Windows Claude Desktop layout:
+        // - LocalCache\Roaming\Claude only holds `.user-data-left.claude_pzs8sxrjxfjjc`
+        // - Actual auth lives in AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc
+        std::fs::write(msix_live.join(".user-data-left.claude_pzs8sxrjxfjjc"), "{}").unwrap();
+        std::fs::write(
+            claude_data_live.join("Network").join("Cookies"),
+            "acct-1-cookie",
+        )
+        .unwrap();
+        std::fs::write(claude_data_live.join("Local State"), "acct-1-state").unwrap();
+        std::fs::write(claude_data_live.join("config.json"), "acct-1-cfg").unwrap();
+        std::fs::write(
+            claude_data_live.join("vm_bundles").join("rootfs.vhdx"),
+            "shared-vm",
+        )
+        .unwrap();
+
+        // 1. Adopt existing 2026 Claude-Data login into space-1
+        let r1 = swap_claude_desktop_profile_in(&vaults_root, &msix_live, "space-1", 3000)
+            .expect("adopt space-1");
+        assert!(r1.adopted_existing_login);
+        assert!(msix_live
+            .join(".user-data-left.claude_pzs8sxrjxfjjc")
+            .exists());
+
+        // 2. Switch to fresh space-2: Claude-Data must be emptied for a brand-new login,
+        // while `.user-data-left.*` and `vm_bundles` stay intact!
+        let r2 = swap_claude_desktop_profile_in(&vaults_root, &msix_live, "space-2", 3010)
+            .expect("switch to space-2");
+        assert!(!r2.restored_existing_profile);
+        assert!(
+            !claude_data_live.join("Network").join("Cookies").exists(),
+            "space-2 must start completely clean with no Account 1 cookies"
+        );
+        assert!(!claude_data_live.join("Local State").exists());
+        assert!(!claude_data_live.join("config.json").exists());
+        assert!(msix_live
+            .join(".user-data-left.claude_pzs8sxrjxfjjc")
+            .exists());
+        assert!(claude_data_live
+            .join("vm_bundles")
+            .join("rootfs.vhdx")
+            .exists());
+
+        // Account 2 logs into Claude-Data
+        std::fs::create_dir_all(claude_data_live.join("Network")).unwrap();
+        std::fs::write(
+            claude_data_live.join("Network").join("Cookies"),
+            "acct-2-cookie",
+        )
+        .unwrap();
+        std::fs::write(claude_data_live.join("Local State"), "acct-2-state").unwrap();
+
+        // 3. Switch back to space-1: Account 1 cookies/state restored verbatim!
+        let r3 = swap_claude_desktop_profile_in(&vaults_root, &msix_live, "space-1", 3020)
+            .expect("switch back to space-1");
+        assert!(r3.restored_existing_profile);
+        assert_eq!(
+            std::fs::read_to_string(claude_data_live.join("Network").join("Cookies")).unwrap(),
+            "acct-1-cookie"
+        );
+        assert_eq!(
+            std::fs::read_to_string(claude_data_live.join("Local State")).unwrap(),
+            "acct-1-state"
+        );
+
+        // 4. Switch back to space-2: Account 2 cookies/state restored verbatim!
+        let r4 = swap_claude_desktop_profile_in(&vaults_root, &msix_live, "space-2", 3030)
+            .expect("switch back to space-2");
+        assert!(r4.restored_existing_profile);
+        assert_eq!(
+            std::fs::read_to_string(claude_data_live.join("Network").join("Cookies")).unwrap(),
+            "acct-2-cookie"
         );
 
         let _ = std::fs::remove_dir_all(&sandbox);

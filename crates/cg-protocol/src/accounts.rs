@@ -114,20 +114,36 @@ pub fn windows_desktop_usage_binding(
     if state.get("activeVaultId").and_then(|v| v.as_str()) != Some(id) {
         return Err("请先切入此 Claude 桌面账号并核验绑定 IP，再读取额度".into());
     }
+    let expected_local = state
+        .get("localDataDir")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from);
     let expected = state
         .get("liveDir")
         .and_then(|v| v.as_str())
         .map(PathBuf::from);
+    let has_owner = |dir: &Path| {
+        std::fs::read(dir.join(".nova-desktop-owner.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<String>(&b).ok())
+            .as_deref()
+            == Some(id)
+    };
+    if let Some(local_dir) = expected_local.as_ref() {
+        let local_matches: Vec<_> = candidates
+            .iter()
+            .filter(|dir| *dir == local_dir && has_owner(dir))
+            .collect();
+        if local_matches.len() == 1 {
+            return Ok(DesktopUsageBinding {
+                profile_dir: local_matches[0].clone(),
+                revision: raw,
+            });
+        }
+    }
     let matches: Vec<_> = candidates
         .iter()
-        .filter(|dir| {
-            expected.as_ref().is_none_or(|p| p == *dir)
-                && std::fs::read(dir.join(".nova-desktop-owner.json"))
-                    .ok()
-                    .and_then(|b| serde_json::from_slice::<String>(&b).ok())
-                    .as_deref()
-                    == Some(id)
-        })
+        .filter(|dir| expected.as_ref().is_none_or(|p| p == *dir) && has_owner(dir))
         .collect();
     if matches.len() != 1 {
         return Err("无法唯一确认此账号的 Claude 登录目录，未读取其他账号".into());

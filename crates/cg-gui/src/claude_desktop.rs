@@ -86,22 +86,38 @@ pub fn profile_dirs() -> Vec<PathBuf> {
     }
     #[cfg(windows)]
     {
-        // MSIX builds redirect %APPDATA% into the package's LocalCache.
-        if let Some(local) = std::env::var_os("LOCALAPPDATA")
-            && let Ok(rd) = std::fs::read_dir(PathBuf::from(local).join("Packages"))
-        {
-            let mut pkgs: Vec<_> = rd
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with("Claude_"))
-                })
-                .map(|p| p.join(r"LocalCache\Roaming\Claude"))
-                .collect();
-            pkgs.sort();
-            out.extend(pkgs);
+        // 2026 Windows Claude Desktop MSIX migrates userData into %LOCALAPPDATA%\Claude-Data\claude_*.
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let local_root = PathBuf::from(&local);
+            if let Ok(rd) = std::fs::read_dir(local_root.join("Claude-Data")) {
+                let mut migrated: Vec<_> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_dir()
+                            && p.file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.to_ascii_lowercase().starts_with("claude_"))
+                    })
+                    .collect();
+                migrated.sort();
+                out.extend(migrated);
+            }
+            // Legacy MSIX builds redirect %APPDATA% into the package's LocalCache.
+            if let Ok(rd) = std::fs::read_dir(local_root.join("Packages")) {
+                let mut pkgs: Vec<_> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with("Claude_"))
+                    })
+                    .map(|p| p.join(r"LocalCache\Roaming\Claude"))
+                    .collect();
+                pkgs.sort();
+                out.extend(pkgs);
+            }
         }
         if let Some(roaming) = std::env::var_os("APPDATA") {
             out.push(PathBuf::from(roaming).join("Claude"));
