@@ -101,6 +101,7 @@ type Props = {
   project: StudioProject
   change: (project: StudioProject) => void
   zh: boolean
+  defaultOpen?: boolean
   ffmpeg: boolean
   exporting: boolean
   progress: number
@@ -118,6 +119,7 @@ export default function StudioTimeline({
   scope,
   change,
   zh,
+  defaultOpen = true,
   ffmpeg,
   installed,
   exporting,
@@ -133,6 +135,10 @@ export default function StudioTimeline({
 }: Props) {
   const { mcpServers } = useMcpServers()
   const filters = listNativeVideoFilters(mcpServers)
+  const [open, setOpen] = useState(defaultOpen || p.clips.length > 0)
+  useEffect(() => {
+    if (p.clips.length > 0) setOpen(true)
+  }, [p.clips.length])
   const [selected, setSelected] = useState<string>(),
     [split, setSplit] = useState(1)
   const signature = timelineKey(p, scope)
@@ -177,12 +183,14 @@ export default function StudioTimeline({
   }
   const label = (a: string, b: string) => (zh ? a : b)
   return (
-    <details className="studio-timeline" open>
+    <details className="studio-timeline" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <ChevronDown size={15} aria-hidden />
         {label('剪辑时间线', 'Timeline')}
         <span>
-          {currentTime.toFixed(1)} s / {duration} s
+          {p.clips.length > 0
+            ? `${p.clips.length} ${label('个片段', 'clips')} · ${currentTime.toFixed(1)} s / ${duration} s`
+            : `${currentTime.toFixed(1)} s / ${duration} s`}
         </span>
       </summary>
       <div className="studio-track-list">

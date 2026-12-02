@@ -315,9 +315,32 @@ export default function StoryboardPanel({
     )
   }
 
+  const activeSummary = [
+    lockCharacters ? (zh ? '锁角色' : 'Cast lock') : '',
+    autoSubtitles ? (zh ? '字幕' : 'Captions') : '',
+    useSpeech ? (zh ? '配音' : 'Voice') : '',
+    useMusic ? 'BGM' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
   return (
     <section className="studio-storyboard" aria-label={T('title')}>
       <h3>{T('title')}</h3>
+      {catalogError && (
+        <div className="studio-sb-notice">
+          <p role="status">{novaErrorText(t, catalogError)}</p>
+          {catalogError.error === 'no_key' ? (
+            <button type="button" onClick={() => openSettingsTab(`/settings/provider?id=${NOVA_PROVIDER_ID}`)}>
+              {t('settings.provider.nova.sign_in')}
+            </button>
+          ) : (
+            <button type="button" disabled={loading} onClick={() => void refresh()}>
+              {t('common.retry')}
+            </button>
+          )}
+        </div>
+      )}
       {novel && (
         <section className="studio-storyboard-results" aria-label={T('results')}>
           <label>
@@ -351,275 +374,297 @@ export default function StoryboardPanel({
           )}
         </section>
       )}
-      <div className="studio-style-presets" role="group" aria-label={zh ? '视觉风格预设' : 'Visual style presets'}>
-        <span>{zh ? '一键风格预设' : 'Style preset'}</span>
-        <div className="studio-style-preset-row">
-          {STUDIO_STYLE_PRESETS.map((preset) => {
-            const active = stylePresetId === preset.id
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={'studio-style-chip' + (active ? ' is-active' : '')}
-                disabled={!ready}
-                onClick={() => {
-                  const nextId = active ? '' : preset.id
-                  setStylePresetId(nextId)
-                  if (!active && !musicPrompt.trim()) setMusicPrompt(preset.bgmPrompt)
-                }}>
-                {zh ? preset.zh : preset.en}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-      <div className="studio-style-presets" role="group" aria-label={zh ? '画面比例与平台预设' : 'Aspect ratio preset'}>
-        <span>{zh ? '画面比例预设' : 'Aspect preset'}</span>
-        <div className="studio-style-preset-row">
-          {(
-            [
-              ['16:9', '16:9 横屏电影', '16:9 Cinema'],
-              ['9:16', '9:16 竖屏短视频（安全区字幕）', '9:16 Shorts (safe captions)'],
-              ['1:1', '1:1 方形', '1:1 Square']
-            ] as const
-          ).map(([ratio, cnLabel, enLabel]) => (
-            <button
-              key={ratio}
-              type="button"
-              className={'studio-style-chip' + (aspect === ratio ? ' is-active' : '')}
-              disabled={!ready}
-              onClick={() => setAspect(ratio)}>
-              {zh ? cnLabel : enLabel}
-            </button>
-          ))}
-        </div>
-      </div>
-      <label className="studio-auto-voice-toggle">
-        <input
-          type="checkbox"
-          disabled={!ready}
-          checked={lockCharacters}
-          onChange={(event) => setLockCharacters(event.target.checked)}
-        />
-        {zh ? '锁定角色与画风一致性（跨镜头保持人物统一）' : 'Lock character & style consistency across shots'}
-      </label>
-      <label className="studio-auto-voice-toggle">
-        <input
-          type="checkbox"
-          disabled={!ready}
-          checked={autoSubtitles}
-          onChange={(event) => setAutoSubtitles(event.target.checked)}
-        />
-        {zh
-          ? aspect === '9:16'
-            ? '自动生成竖屏安全区字幕（自动避开底部遮挡 + .srt）'
-            : '自动生成电影字幕（自动烧录 + 导出 .srt）'
-          : aspect === '9:16'
-            ? 'Auto-generate portrait safe-zone subtitles (+ .srt)'
-            : 'Auto-generate cinema subtitles (burn-in + .srt)'}
-      </label>
-      {onAutoRun && (
-        <label className="studio-auto-voice-toggle">
-          <input
-            type="checkbox"
-            disabled={!ready}
-            checked={reviewBeforeRun}
-            onChange={(event) => setReviewBeforeRun(event.target.checked)}
-          />
-          {zh ? '分镜后先快速确认再生成（可修改台词与画面提示词）' : 'Review & edit storyboard shots before generating'}
-        </label>
-      )}
-      <label>
-        {T('excerpt')}
-        <textarea
-          disabled={!ready}
-          maxLength={10000}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value)
-            setDraft(undefined)
-          }}
-        />
-      </label>
-      <label>
-        {T('split')}
-        <select
-          disabled={!ready}
-          value={split}
-          onChange={(event) => {
-            setSplit(event.target.value as NovelSource['split'])
-            setDraft(undefined)
-          }}>
-          <option value="auto">{T('auto')}</option>
-          <option value="paragraph">{T('paragraph')}</option>
-        </select>
-      </label>
-      {split === 'auto' && max > 0 && (
+      <div className="studio-sb-section">
         <label>
-          {T('shot_limit')}
-          <input
-            type="number"
+          <span className="studio-sb-section-title">{T('excerpt')}</span>
+          <textarea
             disabled={!ready}
-            min={1}
-            max={max}
-            value={count}
+            maxLength={10000}
+            placeholder={
+              zh
+                ? '粘贴一段小说、剧本或一句话故事，AI 将自动完成分镜、出图、配音、配乐与动画…'
+                : 'Paste a story or novel excerpt for automatic storyboarding, visuals, voiceover, BGM & animation…'
+            }
+            value={text}
             onChange={(event) => {
-              setCount(event.target.valueAsNumber || 1)
+              setText(event.target.value)
               setDraft(undefined)
             }}
           />
         </label>
-      )}
-      <label>
-        {T('text_model')}
-        <select value={textId} disabled={!ready || !chat.length} onChange={(event) => setTextModel(event.target.value)}>
-          {!chat.length && <option value="">{loading ? t('common.loading') : T('model_unavailable')}</option>}
-          {chat.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {catalogError && (
-        <>
-          <p role="status">{novaErrorText(t, catalogError)}</p>
-          {catalogError.error === 'no_key' ? (
-            <button type="button" onClick={() => openSettingsTab(`/settings/provider?id=${NOVA_PROVIDER_ID}`)}>
-              {t('settings.provider.nova.sign_in')}
-            </button>
-          ) : (
-            <button type="button" disabled={loading} onClick={() => void refresh()}>
-              {t('common.retry')}
-            </button>
-          )}
-        </>
-      )}
-      {speechModels.length > 0 && (
-        <label className="studio-auto-voice-toggle">
-          <input
-            type="checkbox"
-            disabled={!ready}
-            checked={includeSpeech}
-            onChange={(event) => setIncludeSpeech(event.target.checked)}
-          />
-          {zh ? '自动生成分镜配音（自动入语音轨）' : 'Auto-generate narration voiceover'}
-        </label>
-      )}
-      {useSpeech && (
-        <>
+        <div className="studio-sb-inline">
           <label>
-            {zh ? '配音模型' : 'Voice model'}
-            <select disabled={!ready} value={speech.id} onChange={(event) => setSpeechModel(event.target.value)}>
-              {speechModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
+            {T('split')}
+            <select
+              disabled={!ready}
+              value={split}
+              onChange={(event) => {
+                setSplit(event.target.value as NovelSource['split'])
+                setDraft(undefined)
+              }}>
+              <option value="auto">{T('auto')}</option>
+              <option value="paragraph">{T('paragraph')}</option>
             </select>
           </label>
-          {voiceChoices.length > 0 && (
+          {split === 'auto' && max > 0 && (
             <label>
-              {zh ? '音色' : 'Voice'}
-              <select disabled={!ready} value={voiceId} onChange={(event) => setVoice(event.target.value)}>
-                {voiceChoices.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              {T('shot_limit')}
+              <input
+                type="number"
+                disabled={!ready}
+                min={1}
+                max={max}
+                value={count}
+                onChange={(event) => {
+                  setCount(event.target.valueAsNumber || 1)
+                  setDraft(undefined)
+                }}
+              />
             </label>
           )}
-        </>
-      )}
-      {musicModels.length > 0 && (
-        <label className="studio-auto-voice-toggle">
-          <input
-            type="checkbox"
-            disabled={!ready}
-            checked={includeMusic}
-            onChange={(event) => setIncludeMusic(event.target.checked)}
-          />
-          {zh ? '自动生成 BGM 背景音乐（自动入 BGM 轨）' : 'Auto-generate BGM soundtrack'}
-        </label>
-      )}
-      {useMusic && (
-        <>
+        </div>
+      </div>
+
+      <div className="studio-sb-section">
+        <div className="studio-style-presets" role="group" aria-label={zh ? '视觉风格预设' : 'Visual style presets'}>
+          <span>{zh ? '视觉风格' : 'Visual style'}</span>
+          <div className="studio-style-preset-row">
+            {STUDIO_STYLE_PRESETS.map((preset) => {
+              const active = stylePresetId === preset.id
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={'studio-style-chip' + (active ? ' is-active' : '')}
+                  disabled={!ready}
+                  onClick={() => {
+                    const nextId = active ? '' : preset.id
+                    setStylePresetId(nextId)
+                    if (!active && !musicPrompt.trim()) setMusicPrompt(preset.bgmPrompt)
+                  }}>
+                  {zh ? preset.zh : preset.en}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <div
+          className="studio-style-presets"
+          role="group"
+          aria-label={zh ? '画面比例与平台预设' : 'Aspect ratio preset'}>
+          <span>{zh ? '画面比例' : 'Aspect ratio'}</span>
+          <div className="studio-style-preset-row">
+            {(
+              [
+                ['16:9', '16:9 横屏电影', '16:9 Cinema'],
+                ['9:16', '9:16 竖屏短视频', '9:16 Vertical'],
+                ['1:1', '1:1 方形', '1:1 Square']
+              ] as const
+            ).map(([ratio, cnLabel, enLabel]) => (
+              <button
+                key={ratio}
+                type="button"
+                className={'studio-style-chip' + (aspect === ratio ? ' is-active' : '')}
+                disabled={!ready}
+                onClick={() => setAspect(ratio)}>
+                {zh ? cnLabel : enLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="studio-sb-section">
+        {!!text.trim() && !fits && <p role="status">{t('nova_ui.storyboard.capacity', { count: max })}</p>}
+        {onAutoRun && (
+          <button
+            type="button"
+            className="studio-auto-run-btn"
+            disabled={!ready || !fits || !text.trim() || !textId || !imageId || !video?.id}
+            onClick={() => void runFullAuto()}>
+            {pending || autoRunning
+              ? zh
+                ? 'AI 全自动生成中…'
+                : 'Running AI autopilot…'
+              : reviewBeforeRun
+                ? zh
+                  ? '拆解分镜并先确认台词'
+                  : 'Generate Storyboard for Review'
+                : zh
+                  ? '一键全自动生成动画'
+                  : 'Start AI Autopilot'}
+          </button>
+        )}
+        <button type="button" disabled={!ready || !fits || !text.trim() || !textId} onClick={() => void analyze()}>
+          {pending ? T('analyzing') : T('analyze')}
+        </button>
+        {onAutoRun && (
+          <label className="studio-auto-voice-toggle">
+            <input
+              type="checkbox"
+              disabled={!ready}
+              checked={reviewBeforeRun}
+              onChange={(event) => setReviewBeforeRun(event.target.checked)}
+            />
+            {zh ? '分镜后先确认台词与画面提示词' : 'Review & edit shots before generating'}
+          </label>
+        )}
+        {onAutoRun && !ffmpegAvailable && onFfmpegInstalled && (
+          <div className="studio-inline-ffmpeg">
+            <FfmpegSetup available={ffmpegAvailable} installed={onFfmpegInstalled} zh={zh} />
+          </div>
+        )}
+      </div>
+
+      <details className="studio-sb-advanced">
+        <summary>
+          <span>{zh ? '高级设置（模型 / 配音 / BGM / 字幕）' : 'Advanced (Models / Voice / BGM)'}</span>
+          {activeSummary && <small>{activeSummary}</small>}
+        </summary>
+        <div className="studio-sb-advanced-body">
           <label>
-            {zh ? 'BGM 模型' : 'BGM model'}
-            <select disabled={!ready} value={music.id} onChange={(event) => setMusicModel(event.target.value)}>
-              {musicModels.map((model) => (
+            {T('text_model')}
+            <select
+              value={textId}
+              disabled={!ready || !chat.length}
+              onChange={(event) => setTextModel(event.target.value)}>
+              {!chat.length && <option value="">{loading ? t('common.loading') : T('model_unavailable')}</option>}
+              {chat.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.name}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            {zh ? 'BGM 风格提示（留空自动匹配故事氛围）' : 'BGM mood / style (optional)'}
-            <input
-              type="text"
-              disabled={!ready}
-              maxLength={300}
-              placeholder={zh ? '如：治愈钢琴弦乐 / 史诗交响 / 赛博电子' : 'e.g. emotional piano strings, cinematic'}
-              value={musicPrompt}
-              onChange={(event) => setMusicPrompt(event.target.value)}
-            />
-          </label>
-        </>
-      )}
-      {onAutoRun && (
-        <>
           <label className="studio-auto-voice-toggle">
             <input
               type="checkbox"
-              disabled={!ready || !ffmpegAvailable}
-              checked={ffmpegAvailable && autoPreview}
-              onChange={(event) => setAutoPreview(event.target.checked)}
+              disabled={!ready}
+              checked={lockCharacters}
+              onChange={(event) => setLockCharacters(event.target.checked)}
+            />
+            {zh ? '锁定角色与画风一致性（跨镜头统一）' : 'Lock character & style consistency'}
+          </label>
+          <label className="studio-auto-voice-toggle">
+            <input
+              type="checkbox"
+              disabled={!ready}
+              checked={autoSubtitles}
+              onChange={(event) => setAutoSubtitles(event.target.checked)}
             />
             {zh
-              ? ffmpegAvailable
-                ? '完成后自动渲染成片预览'
-                : '完成后自动渲染成片预览（需先在底部下载 FFmpeg）'
-              : ffmpegAvailable
-                ? 'Auto-render timeline preview when done'
-                : 'Auto-render preview (install FFmpeg below first)'}
+              ? aspect === '9:16'
+                ? '自动烧录竖屏安全区字幕（+ .srt）'
+                : '自动烧录电影字幕（+ .srt）'
+              : aspect === '9:16'
+                ? 'Auto portrait safe-zone captions (+ .srt)'
+                : 'Auto cinema subtitles (+ .srt)'}
           </label>
-          <label className="studio-auto-voice-toggle">
-            <input
-              type="checkbox"
-              disabled={!ready || !ffmpegAvailable}
-              checked={ffmpegAvailable && autoExport}
-              onChange={(event) => setAutoExport(event.target.checked)}
-            />
-            {zh ? '完成后自动弹出导出 MP4' : 'Auto-open MP4 export dialog when done'}
-          </label>
-        </>
-      )}
-      {onAutoRun && !ffmpegAvailable && onFfmpegInstalled && (
-        <div className="studio-inline-ffmpeg">
-          <FfmpegSetup available={ffmpegAvailable} installed={onFfmpegInstalled} zh={zh} />
+          {speechModels.length > 0 && (
+            <label className="studio-auto-voice-toggle">
+              <input
+                type="checkbox"
+                disabled={!ready}
+                checked={includeSpeech}
+                onChange={(event) => setIncludeSpeech(event.target.checked)}
+              />
+              {zh ? '自动生成分镜配音（入语音轨）' : 'Auto-generate narration voiceover'}
+            </label>
+          )}
+          {useSpeech && (
+            <>
+              <label>
+                {zh ? '配音模型' : 'Voice model'}
+                <select disabled={!ready} value={speech.id} onChange={(event) => setSpeechModel(event.target.value)}>
+                  {speechModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {voiceChoices.length > 0 && (
+                <label>
+                  {zh ? '音色' : 'Voice'}
+                  <select disabled={!ready} value={voiceId} onChange={(event) => setVoice(event.target.value)}>
+                    {voiceChoices.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+          {musicModels.length > 0 && (
+            <label className="studio-auto-voice-toggle">
+              <input
+                type="checkbox"
+                disabled={!ready}
+                checked={includeMusic}
+                onChange={(event) => setIncludeMusic(event.target.checked)}
+              />
+              {zh ? '自动生成 BGM 背景音乐（入 BGM 轨）' : 'Auto-generate BGM soundtrack'}
+            </label>
+          )}
+          {useMusic && (
+            <>
+              <label>
+                {zh ? 'BGM 模型' : 'BGM model'}
+                <select disabled={!ready} value={music.id} onChange={(event) => setMusicModel(event.target.value)}>
+                  {musicModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {zh ? 'BGM 风格提示（选填）' : 'BGM mood / style (optional)'}
+                <input
+                  type="text"
+                  disabled={!ready}
+                  maxLength={300}
+                  placeholder={
+                    zh ? '如：治愈钢琴弦乐 / 史诗交响 / 赛博电子' : 'e.g. emotional piano strings, cinematic'
+                  }
+                  value={musicPrompt}
+                  onChange={(event) => setMusicPrompt(event.target.value)}
+                />
+              </label>
+            </>
+          )}
+          {onAutoRun && (
+            <>
+              <label className="studio-auto-voice-toggle">
+                <input
+                  type="checkbox"
+                  disabled={!ready || !ffmpegAvailable}
+                  checked={ffmpegAvailable && autoPreview}
+                  onChange={(event) => setAutoPreview(event.target.checked)}
+                />
+                {zh
+                  ? ffmpegAvailable
+                    ? '完成后自动渲染成片预览'
+                    : '完成后自动渲染预览（需先安装 FFmpeg）'
+                  : ffmpegAvailable
+                    ? 'Auto-render preview when done'
+                    : 'Auto-render preview (install FFmpeg first)'}
+              </label>
+              <label className="studio-auto-voice-toggle">
+                <input
+                  type="checkbox"
+                  disabled={!ready || !ffmpegAvailable}
+                  checked={ffmpegAvailable && autoExport}
+                  onChange={(event) => setAutoExport(event.target.checked)}
+                />
+                {zh ? '完成后自动弹出导出 MP4' : 'Auto-open MP4 export dialog when done'}
+              </label>
+            </>
+          )}
         </div>
-      )}
-      {!!text.trim() && !fits && <p role="status">{t('nova_ui.storyboard.capacity', { count: max })}</p>}
-      {onAutoRun && (
-        <button
-          type="button"
-          className="studio-auto-run-btn"
-          disabled={!ready || !fits || !text.trim() || !textId || !imageId || !video?.id}
-          onClick={() => void runFullAuto()}>
-          {pending || autoRunning
-            ? zh
-              ? 'AI 全自动生成中…'
-              : 'Running AI autopilot…'
-            : zh
-              ? '一键全自动：小说 → 出图 → 配音 → BGM → 动画'
-              : 'One-click autopilot: Novel → Image → Voice → BGM → Animation'}
-        </button>
-      )}
-      <button type="button" disabled={!ready || !fits || !text.trim() || !textId} onClick={() => void analyze()}>
-        {pending ? T('analyzing') : T('analyze')}
-      </button>
+      </details>
       {error && <p role="alert">{error}</p>}
       {draft && (
         <div className="studio-storyboard-draft">

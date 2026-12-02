@@ -249,7 +249,8 @@
 }
 
 .obs-welcome {
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 .obs-aura {
   transform: translate3d(var(--aura-x, 0px), var(--aura-y, 0px), 0);
@@ -518,7 +519,7 @@
   line-height: 1.4;
   color: var(--prism-muted);
 }
-@container home (max-width: 580px) {
+@container home (max-width: 640px) {
   .obs-scenarios {
     grid-template-columns: 1fr;
   }

@@ -46,7 +46,7 @@ import './StudioCanvas.css'
 
 const components = { studio: StudioFlowBlock }
 
-export default function StudioCanvas() {
+export default function StudioCanvas({ initialAutopilot = false }: { initialAutopilot?: boolean }) {
   const [lodPercent] = usePreference('workstation.lod_percent')
   const { t, i18n } = useTranslation(),
     zh = i18n.language.startsWith('zh')
@@ -82,11 +82,19 @@ export default function StudioCanvas() {
   const [library, setLibrary] = useState<{ kind: 'video' | 'speech'; id: string; index: number; name: string }[]>([])
   const [busy, setBusy] = useState(false),
     [panel, setPanel] = useState<'manual' | 'storyboard' | null>(() => {
+      if (initialAutopilot) return 'storyboard'
       const search = window.location.hash.split('?')[1] ?? window.location.search.slice(1)
       return new URLSearchParams(search).get('autopilot') === '1' ? 'storyboard' : null
     })
   const [inspectorOpen, setInspectorOpen] = useState(true)
-  const [libraryOpen, setLibraryOpen] = useState(true)
+  const [libraryOpen, setLibraryOpen] = useState(!initialAutopilot)
+  useEffect(() => {
+    if (initialAutopilot) {
+      setPanel('storyboard')
+      setInspectorOpen(true)
+      setLibraryOpen(false)
+    }
+  }, [initialAutopilot])
   const [libraryTab, setLibraryTab] = useState<'media' | 'nodes'>('media')
   const [stage, setStage] = useState<'preview' | 'director' | 'graph'>('preview')
   const [selectedAsset, setSelectedAsset] = useState<string>()
@@ -303,6 +311,7 @@ export default function StudioCanvas() {
     setSelectedAsset(asset?.key)
     setStage(asset ? 'preview' : 'graph')
     setLibraryTab(asset ? 'media' : 'nodes')
+    if (asset) setLibraryOpen(true)
     setInspectorOpen(true)
   }
 
@@ -451,36 +460,39 @@ export default function StudioCanvas() {
             onClick={() => setLibraryOpen(!libraryOpen)}>
             <PanelLeft size={15} aria-hidden />
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            type="button"
-            aria-pressed={stage === 'preview'}
-            onClick={() => setStage('preview')}>
-            <Clapperboard size={15} aria-hidden />
-            {t('common.preview')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            type="button"
-            aria-pressed={stage === 'director'}
-            onClick={() => setStage('director')}>
-            <Sparkles size={15} aria-hidden />
-            {label('导演板', 'Director')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            type="button"
-            aria-pressed={stage === 'graph'}
-            onClick={() => {
-              setStage('graph')
-              setLibraryTab('nodes')
-            }}>
-            <Waypoints size={15} aria-hidden />
-            {label('节点', 'Nodes')}
-          </Button>
+          <div className="studio-stage-switch">
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              aria-pressed={stage === 'preview'}
+              onClick={() => setStage('preview')}>
+              <Clapperboard size={15} aria-hidden />
+              {t('common.preview')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              aria-pressed={stage === 'director'}
+              onClick={() => setStage('director')}>
+              <Sparkles size={15} aria-hidden />
+              {label('导演板', 'Director')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              aria-pressed={stage === 'graph'}
+              onClick={() => {
+                setStage('graph')
+                setLibraryTab('nodes')
+                setLibraryOpen(true)
+              }}>
+              <Waypoints size={15} aria-hidden />
+              {label('节点', 'Nodes')}
+            </Button>
+          </div>
           <Button
             size="icon-sm"
             variant="ghost"
@@ -494,42 +506,56 @@ export default function StudioCanvas() {
         </div>
         <div className="studio-actions" role="group" aria-label={label('画布工具', 'Canvas tools')}>
           <CanvasCopilot scope={scope} project={project} active={selection} zh={zh} change={change} />
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
             onClick={() => {
               setPanel(scriptShown ? null : 'manual')
               if (!scriptShown) setInspectorOpen(true)
             }}
             aria-expanded={scriptShown}>
             {label('剧本与风格', 'Script & style')}
-          </button>
+          </Button>
           <Button
-            variant="ghost"
+            variant={storyboardShown ? 'secondary' : 'outline'}
             size="sm"
+            type="button"
             aria-expanded={storyboardShown}
             onClick={() => {
-              setPanel(storyboardShown ? null : 'storyboard')
-              if (!storyboardShown) setInspectorOpen(true)
+              const nextOpen = !storyboardShown
+              setPanel(nextOpen ? 'storyboard' : null)
+              if (nextOpen) {
+                setInspectorOpen(true)
+                if (!assets.length && !project.nodes.length) setLibraryOpen(false)
+              }
             }}>
+            <Sparkles size={14} aria-hidden="true" />
             {storyLabel('title')}
           </Button>
-          <Button variant="outline" size="sm" disabled={!dirty || locked} onClick={() => void save()}>
+          <Button variant="outline" size="sm" type="button" disabled={!dirty || locked} onClick={() => void save()}>
             <Save size={14} aria-hidden="true" />
             {saving ? label('保存中', 'Saving') : label('保存画布', 'Save canvas')}
           </Button>
           <Button
             className="studio-run"
             size="sm"
+            type="button"
             disabled={locked || dirty || busy || !project.nodes.length}
             onClick={() => runNodes()}>
             <Play size={14} aria-hidden="true" />
             {label('运行画布', 'Run canvas')}
           </Button>
-          <button
-            disabled={!jobs.running && !jobs.exporting}
-            onClick={() => void command(() => ipcApi.request('studio.pause'))}>
-            <CirclePause size={14} aria-hidden="true" />
-            {label('暂停全部', 'Pause all')}
-          </button>
+          {(jobs.running || jobs.exporting) && (
+            <Button
+              variant="destructive"
+              size="sm"
+              type="button"
+              onClick={() => void command(() => ipcApi.request('studio.pause'))}>
+              <CirclePause size={14} aria-hidden="true" />
+              {label('暂停全部', 'Pause all')}
+            </Button>
+          )}
         </div>
       </header>
       {error && (
@@ -674,10 +700,16 @@ export default function StudioCanvas() {
                   <strong>{label('AI 全自动创作工作台', 'AI Autopilot Studio')}</strong>
                   <p>
                     {label(
-                      '输入小说或故事，AI 自动完成分镜、出图、配音、动画生成并自动拼入时间线。',
-                      'Paste a story and let AI run storyboard, images, narration, animation, and timeline assembly.'
+                      '粘贴一段小说或故事，AI 自动完成分镜拆解、出图、配音、配乐、字幕与 MP4 动画成片。',
+                      'Paste a story and let AI handle storyboarding, visuals, narration, BGM, captions, and MP4 rendering.'
                     )}
                   </p>
+                  <div className="studio-viewfinder-steps" aria-hidden="true">
+                    <span>{label('1. 小说分镜', '1. Storyboard')}</span>
+                    <span>{label('2. 首帧出图', '2. Keyframes')}</span>
+                    <span>{label('3. 配音 + BGM', '3. Voice & BGM')}</span>
+                    <span>{label('4. 动画成片', '4. Animation')}</span>
+                  </div>
                   <div className="studio-viewfinder-actions">
                     <Button
                       size="sm"
@@ -687,12 +719,10 @@ export default function StudioCanvas() {
                       onClick={() => {
                         setPanel('storyboard')
                         setInspectorOpen(true)
+                        if (!assets.length && !project.nodes.length) setLibraryOpen(false)
                       }}>
                       <Sparkles size={15} aria-hidden />
-                      {label(
-                        '一键全自动：小说 → 出图 → 配音 → BGM → 动画',
-                        'Autopilot: Novel → Image → Voice → BGM → Animation'
-                      )}
+                      {label('一键全自动创作', 'Start AI Autopilot')}
                     </Button>
                     {!libraryOpen && (
                       <Button size="sm" type="button" variant="outline" disabled={locked || busy} onClick={importMedia}>
@@ -820,6 +850,7 @@ export default function StudioCanvas() {
         project={project}
         change={change}
         zh={zh}
+        defaultOpen={!initialAutopilot}
         ffmpeg={available}
         installed={() => setAvailable(true)}
         exporting={jobs.exporting}

@@ -19,11 +19,12 @@ export type CreateTab = (typeof CREATE_TABS)[number]
 interface Props {
   tab: CreateTab
   prompt?: string
+  autopilot?: boolean
   onTabChange: (tab: CreateTab) => void
 }
 
 /** One place for everything NOVA makes besides chat: image, video, speech and analysis. */
-const CreatePage: FC<Props> = ({ tab, prompt, onTabChange }) => {
+const CreatePage: FC<Props> = ({ tab, prompt, autopilot, onTabChange }) => {
   const { t, i18n } = useTranslation()
   return (
     <Tabs
@@ -55,7 +56,7 @@ const CreatePage: FC<Props> = ({ tab, prompt, onTabChange }) => {
         }>
         <TabsContent value={tab}>
           <Suspense fallback={null}>
-            {tab === 'canvas' && <StudioCanvas />}
+            {tab === 'canvas' && <StudioCanvas initialAutopilot={autopilot} />}
             {tab === 'image' && <PaintingPage />}
             {tab === 'video' && <VideoPage initialPrompt={prompt} />}
             {tab === 'speech' && <AudioPage />}
