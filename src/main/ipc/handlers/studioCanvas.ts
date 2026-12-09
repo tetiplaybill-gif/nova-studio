@@ -11,6 +11,7 @@ import which from 'which'
 
 import { application } from '@application'
 import { mcpServerService } from '@data/services/McpServerService'
+import { getAppLanguage } from '@main/i18n'
 import { decodeImageDataUrl } from '@main/services/nova/novaMediaFormat'
 import { NovaApiError } from '@main/services/nova/NovaMediaService'
 import { StudioFiles, mediaTypes } from '@main/services/studio/assets'
@@ -179,7 +180,7 @@ async function execute(
     const bin = await which('demucs', { nothrow: true }),
       ff = await systemFfmpeg()
     if (!bin || !ff) throw Error('Install Demucs and FFmpeg to separate vocals locally')
-    const zh = app.getLocale().startsWith('zh')
+    const zh = getAppLanguage().startsWith('zh')
     const choice = await dialog.showMessageBox(who.win, {
       type: 'question',
       message: zh ? '使用 Demucs 分离人声与伴奏？' : 'Separate voice and accompaniment with Demucs?',
@@ -224,7 +225,7 @@ async function execute(
       signal,
       async (kinds) => {
         if (who.win.isDestroyed() || signal.aborted) return false
-        const zh = app.getLocale().startsWith('zh')
+        const zh = getAppLanguage().startsWith('zh')
         const confirm = await dialog.showMessageBox(who.win, {
           type: 'question',
           message: zh ? '运行本地 ComfyUI 工作流？' : 'Run local ComfyUI workflow?',
@@ -465,7 +466,7 @@ async function execute(
   if (who.win.isDestroyed() || signal.aborted) throw Error('Paused')
   const preApprovedCap = approvedCaps?.get(node.id)
   if (preApprovedCap === undefined || price > preApprovedCap) {
-    const zh = app.getLocale().startsWith('zh')
+    const zh = getAppLanguage().startsWith('zh')
     const approval = approvalQueue.then(async () => {
       if (who.win.isDestroyed() || signal.aborted) return false
       await canvasWorkspace(who.id, scope)
@@ -756,7 +757,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     if (context.length > 18000) throw Error('Canvas context exceeds copilot limit')
     const cost = model.pricing.prompt * (Buffer.byteLength(context) + 480) + model.pricing.completion * 600
     if (!Number.isFinite(cost) || cost < 0) throw Error('Copilot price unavailable')
-    const zh = app.getLocale().startsWith('zh')
+    const zh = getAppLanguage().startsWith('zh')
     const approval = await dialog.showMessageBox(who.win, {
       type: 'question',
       message: zh ? '向创作助手发送画布内容？' : 'Send canvas context to the copilot?',
@@ -882,7 +883,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
     const a = artifactFor()
     if (!a) throw Error('Unsupported platform')
     if (await systemFfmpeg()) return true
-    const zh = app.getLocale().startsWith('zh')
+    const zh = getAppLanguage().startsWith('zh')
     const choice = await dialog.showMessageBox(win, {
       type: 'question',
       message: zh ? '下载用于本地导出的 FFmpeg？' : 'Download FFmpeg for local exports?',
@@ -994,7 +995,7 @@ export const studioCanvasHandlers: IpcHandlersFor<typeof studioCanvasRequestSche
         }
       }
       if (caps.size > 0) {
-        const zh = app.getLocale().startsWith('zh')
+        const zh = getAppLanguage().startsWith('zh')
         const summaryParts: string[] = []
         if (counts.image) summaryParts.push(zh ? `${counts.image} 张图片` : `${counts.image} image(s)`)
         if (counts.speech) summaryParts.push(zh ? `${counts.speech} 段配音` : `${counts.speech} voice(s)`)

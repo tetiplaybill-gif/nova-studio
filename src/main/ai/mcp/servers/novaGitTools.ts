@@ -85,7 +85,8 @@ export function registerGitTools(server: McpServer, workspace: string, approve: 
 
 export async function confirmAgentGit(detail: string) {
   const { application } = await import('@application')
-  const { app, dialog } = await import('electron')
+  const { dialog } = await import('electron')
+  const { getAppLanguage } = await import('@main/i18n')
   const window = application
     .get('WindowManager')
     .getWindowsByType(WindowType.Main)
@@ -93,7 +94,7 @@ export async function confirmAgentGit(detail: string) {
   if (!window || confirming) return false
   confirming = true
   try {
-    const zh = app.getLocale().startsWith('zh')
+    const zh = getAppLanguage().startsWith('zh')
     const { response } = await dialog.showMessageBox(window, {
       type: 'question',
       message: zh ? '允许编程助手更改这个仓库？' : 'Allow this coding agent to change the repository?',

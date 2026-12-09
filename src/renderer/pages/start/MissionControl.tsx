@@ -8,7 +8,6 @@ import {
   Image,
   MessageSquare,
   Plus,
-  Wallet,
   X
 } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
@@ -130,6 +129,7 @@ export default function MissionControl() {
             <button
               type="button"
               className="obs-status-pill"
+              aria-label={summary?.keyActive ? undefined : accountLabel}
               data-connected={summary?.keyActive ? 'true' : undefined}
               onClick={() =>
                 summary?.keyActive ? openTab('/app/nova') : openRoute('/settings/provider', { id: NOVA_PROVIDER_ID })
@@ -326,14 +326,6 @@ export default function MissionControl() {
               </div>
             </button>
           </section>
-          {!summary?.keyActive && (
-            <nav className="obs-quick" aria-label={accountLabel}>
-              <button type="button" onClick={() => openRoute('/settings/provider', { id: NOVA_PROVIDER_ID })}>
-                <Wallet />
-                {accountLabel}
-              </button>
-            </nav>
-          )}
           {error && <p role="alert">{zh ? '打开失败，请重试。' : 'Unable to open the workspace. Try again.'}</p>}
         </section>
       </div>
