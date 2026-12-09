@@ -42,14 +42,14 @@ jobs:
         id: build
         shell: pwsh
         run: ./make-release.ps1
-      - name: Verify the previous 5.0.2 upgrade baseline
+      - name: Verify the previous 5.0.3 upgrade baseline
         shell: pwsh
         env:
           NOVA_CI_TOKEN: ${{ github.token }}
         run: ./scripts/get-windows-upgrade-baseline.ps1
-      - name: Test 5.0.2 to 5.0.3 upgrade, retained data and uninstall
+      - name: Test 5.0.3 to 5.0.4 upgrade, retained data and uninstall
         shell: pwsh
-        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.3-setup.exe' -BaselineInstaller (Get-Content 'windows-upgrade-baseline/installer-path.txt' -Raw).Trim()
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.4-setup.exe' -BaselineInstaller (Get-Content 'windows-upgrade-baseline/installer-path.txt' -Raw).Trim()
       - name: Test service, CLI and platform layer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
@@ -68,13 +68,13 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-Guard-v5.0.3-Windows-UI-evidence
+          name: NOVA-Guard-v5.0.4-Windows-UI-evidence
           if-no-files-found: warn
           path: windows-ui-acceptance/
       - name: Retain candidate packages after automated acceptance
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-Guard-v5.0.3-Windows-x64-candidate
+          name: NOVA-Guard-v5.0.4-Windows-x64-candidate
           if-no-files-found: error
           path: |
             installer/NOVA-Guard-*-setup.exe

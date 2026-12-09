@@ -6183,7 +6183,10 @@ mod tests {
                 "pid {expected_pid} must map to Antigravity"
             );
         }
-        assert_eq!(pids.get(&203).map(String::as_str), Some("Antigravity (uv.exe)"));
+        assert_eq!(
+            pids.get(&203).map(String::as_str),
+            Some("Antigravity (uv.exe)")
+        );
         assert_eq!(
             pids.get(&204).map(String::as_str),
             Some("Antigravity (python.exe)")

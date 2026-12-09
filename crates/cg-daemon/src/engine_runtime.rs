@@ -7819,7 +7819,12 @@ impl CoordinatorActor for RealEngineActor {
                         "antigravity",
                         &format!("自动补注入 version.dll（{:?}）：{summary}", trigger_state),
                     );
-                    self.emit_notification("warning", "Antigravity 注入已自动恢复", &summary, now_secs);
+                    self.emit_notification(
+                        "warning",
+                        "Antigravity 注入已自动恢复",
+                        &summary,
+                        now_secs,
+                    );
                     let _ = self.publish_snapshot(ctx.snapshot, now_secs);
                 }
                 Err(msg) => {

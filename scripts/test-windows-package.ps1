@@ -45,7 +45,7 @@ try {
         if (-not (Test-Path (Join-Path $app "licenses\$notice"))) { throw "Missing $notice" }
     }
     # The previous installer has the known basename-wide kill behavior. Start this probe
-    # after baseline installation; only the 5.0.3 upgrade/uninstall may be judged by it.
+    # after baseline installation; only the 5.0.4 upgrade/uninstall may be judged by it.
     $other = Start-Process -FilePath $otherExe -ArgumentList '-t','127.0.0.1' -WindowStyle Hidden -PassThru
     $upgrade = Start-Process -FilePath $setup -ArgumentList $argsList -Wait -PassThru
     if ($upgrade.ExitCode -ne 0) { throw "In-place upgrade failed with $($upgrade.ExitCode)" }
@@ -54,7 +54,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $status.daemon_online) { throw 'Upgraded service did not answer.' }
     if ($status.disarmed -ne 'Package acceptance') { throw 'Upgrade changed the disarmed state.' }
     foreach ($name in @('nova-guard-gui','nova-guard-daemon','nova-guard-cli')) {
-        if ((Get-Item -LiteralPath (Join-Path $app "$name.exe")).VersionInfo.ProductVersion -ne '5.0.3') { throw "Upgrade retained wrong binary version: $name" }
+        if ((Get-Item -LiteralPath (Join-Path $app "$name.exe")).VersionInfo.ProductVersion -ne '5.0.4') { throw "Upgrade retained wrong binary version: $name" }
     }
     if ([IO.File]::ReadAllText($sentinel) -ne 'Synthetic account data must survive upgrade and uninstall') { throw 'Upgrade changed retained user data.' }
     $other.Refresh()

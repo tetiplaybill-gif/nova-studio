@@ -875,7 +875,10 @@ pub fn format_log_list_time(ts: u64, now: u64) -> String {
     if day(ts) == day(now) {
         format_unix_hm(ts)
     } else {
-        format_unix_ymdhms(ts).get(5..16).unwrap_or_default().to_string()
+        format_unix_ymdhms(ts)
+            .get(5..16)
+            .unwrap_or_default()
+            .to_string()
     }
 }
 

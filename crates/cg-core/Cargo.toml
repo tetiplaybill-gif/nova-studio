@@ -1,6 +1,6 @@
 [package]
 name = "cg-core"
-version = "5.0.3"
+version = "5.0.4"
 edition = "2024"
 license = "MIT"
 description = "NovaGuard v4 deterministic functional core: state machine, policy, anchors, redaction, onboarding, timeline"

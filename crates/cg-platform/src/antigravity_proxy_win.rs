@@ -651,18 +651,22 @@ pub fn inspect_antigravity_proxy_in_dir(
 
     let summary = match state {
         AntigravityProxyState::NotInstalled => "未检测到 Antigravity 客户端安装目录".to_string(),
-        AntigravityProxyState::MissingDll => match (&version_changed_from, &antigravity_version) {
-            (Some(prev), Some(curr)) if !dll_present => {
-                format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 被覆盖丢失，需重新注入")
+        AntigravityProxyState::MissingDll => {
+            match (&version_changed_from, &antigravity_version) {
+                (Some(prev), Some(curr)) if !dll_present => {
+                    format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 被覆盖丢失，需重新注入")
+                }
+                (Some(prev), Some(curr)) => {
+                    format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 签名无效，非代理注入模块")
+                }
+                _ if !dll_present => {
+                    "Antigravity 目录缺失 version.dll（可能被客户端更新覆盖），存在直连风险"
+                        .to_string()
+                }
+                _ => "Antigravity 目录 version.dll 校验未通过（非有效 antigravity-proxy 模块）"
+                    .to_string(),
             }
-            (Some(prev), Some(curr)) => {
-                format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 签名无效，非代理注入模块")
-            }
-            _ if !dll_present => {
-                "Antigravity 目录缺失 version.dll（可能被客户端更新覆盖），存在直连风险".to_string()
-            }
-            _ => "Antigravity 目录 version.dll 校验未通过（非有效 antigravity-proxy 模块）".to_string(),
-        },
+        }
         AntigravityProxyState::MissingOrInvalidConfig => {
             if !config_present {
                 "Antigravity 目录缺失 antigravity-proxy 配置文件 config.json".to_string()
@@ -683,7 +687,8 @@ pub fn inspect_antigravity_proxy_in_dir(
                 "Antigravity 运行中，但 language_server 进程内存未挂载 version.dll（请重启 Antigravity）"
                     .to_string()
             } else {
-                "Antigravity 主进程运行中，但内存未挂载 version.dll（请重启 Antigravity）".to_string()
+                "Antigravity 主进程运行中，但内存未挂载 version.dll（请重启 Antigravity）"
+                    .to_string()
             }
         }
         AntigravityProxyState::Healthy => {

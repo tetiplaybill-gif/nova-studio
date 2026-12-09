@@ -340,10 +340,10 @@ pub fn render_audit_page(
                                         entry.timestamp,
                                         now_for_list,
                                     ))
-                                        .w(px(78.))
-                                        .flex_shrink_0()
-                                        .text_size(px(11.))
-                                        .text_color(rgb(palette_for_list.text_muted)),
+                                    .w(px(78.))
+                                    .flex_shrink_0()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(palette_for_list.text_muted)),
                                 )
                                 .child(
                                     div()
