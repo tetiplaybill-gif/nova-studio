@@ -2,7 +2,7 @@
 //!
 //! Sub-tabs:
 //! 1. `防漏护盾与雷达` (`EnvSubTab::Shield`): 4-vector leak shield + direct-leak & MCP radar
-//! 2. `反重力代理注入` (`EnvSubTab::Antigravity`): 2×2 diagnostics + plain-language explanation + hot-repair
+//! 2. `Antigravity 代理注入` (`EnvSubTab::Antigravity`): 2×2 diagnostics + plain-language explanation + hot-repair
 //! 3. `时区与区域指纹` (`EnvSubTab::Timezone`): pure Windows TZ & locale alignment (no proxy switching)
 
 use crate::app::{ActionScope, AppController, ConsoleWindowView, EnvSubTab};
@@ -219,7 +219,7 @@ pub fn render_environment_page(
                 bar.child(
                     subtab_item(
                         "env-tab-ag",
-                        "反重力代理注入",
+                        "Antigravity 代理注入",
                         tab == EnvSubTab::Antigravity,
                         ag_issue.then_some(p.badge_fail.dot),
                         None,
@@ -445,7 +445,7 @@ pub fn render_environment_page(
                                         .child(shield_pill(if native_mac { "DNS:53 & DoT" } else { "DNS:53 & DoH" }, dns_on))
                                         .child(shield_pill("公网 IPv6", ipv6_on))
                                         .child(shield_pill(
-                                            "反重力注入",
+                                            "Antigravity 注入",
                                             ag_proxy.installed && ag_proxy.is_ready_for_launch(),
                                         )),
                                 )
@@ -1744,7 +1744,11 @@ pub fn render_environment_page(
                             if dns.domestic_resolver_detected {
                                 "国内递归泄露".into()
                             } else if dns.coherent {
-                                format!("一致 ({})", dns.resolver_countries.join("/"))
+                                if dns.resolver_countries.is_empty() {
+                                    "一致".into()
+                                } else {
+                                    format!("一致 ({})", dns.resolver_countries.join("/"))
+                                }
                             } else {
                                 "待核验".into()
                             },
@@ -3049,7 +3053,7 @@ fn render_antigravity_proxy_card(
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(p.text_primary))
-                                        .child("反重力代理注入"),
+                                        .child("Antigravity 代理注入"),
                                 )
                                 .child(
                                     mono_tabular(format!(
@@ -3297,9 +3301,9 @@ fn render_antigravity_proxy_card(
                                             next,
                                             move |x| x.auto_repair_antigravity_proxy = next,
                                             if next {
-                                                "已开启反重力自动补注入"
+                                                "已开启 Antigravity 自动补注入"
                                             } else {
-                                                "已关闭反重力自动补注入"
+                                                "已关闭 Antigravity 自动补注入"
                                             },
                                             cx,
                                         );
@@ -3368,7 +3372,7 @@ fn render_antigravity_proxy_card(
                                                 ctrl_recheck.update(cx, |c, cx| {
                                                     c.send_request(
                                                         PipeRequest::RecheckNow { target_id: None },
-                                                        Some("反重力注入状态核验完成"),
+                                                        Some("Antigravity 注入状态核验完成"),
                                                         cx,
                                                     );
                                                 });

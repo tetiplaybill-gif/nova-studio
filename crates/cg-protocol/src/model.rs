@@ -654,7 +654,7 @@ impl AntigravityProxyState {
 
     pub fn label_zh(self) -> &'static str {
         match self {
-            Self::NotInstalled => "未安装反重力",
+            Self::NotInstalled => "未安装 Antigravity",
             Self::Healthy => "注入生效",
             Self::MissingDll => "注入丢失 (version.dll)",
             Self::MissingOrInvalidConfig => "注入配置异常",
@@ -1503,7 +1503,7 @@ pub fn default_builtin_targets(expect_ips: &[String], expect_regions: &[String])
         },
         Target {
             id: "antigravity".into(),
-            name: "反重力出口".into(),
+            name: "Antigravity 出口".into(),
             builtin: true,
             enabled: true,
             anchor_url: "https://cloudcode-pa.googleapis.com/".into(),
@@ -1677,7 +1677,7 @@ mod tests {
         assert!(!AntigravityProxyState::NotInstalled.is_degraded());
         assert_eq!(
             AntigravityProxyState::NotInstalled.label_zh(),
-            "未安装反重力"
+            "未安装 Antigravity"
         );
         assert!(AntigravityProxyState::Healthy.is_healthy());
         assert!(!AntigravityProxyState::Healthy.is_degraded());

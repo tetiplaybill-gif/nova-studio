@@ -864,6 +864,21 @@ pub fn format_unix_hm(ts: u64) -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
+/// Audit list time column: `HH:MM:SS` for today's entries, `MM-DD HH:MM` for older ones,
+/// so a stale warning from days ago is not mistaken for a fresh one.
+pub fn format_log_list_time(ts: u64, now: u64) -> String {
+    if ts == 0 {
+        return format_unix_hm(ts);
+    }
+    let off = local_utc_offset_secs();
+    let day = |t: u64| (t as i64 + off).div_euclid(86_400);
+    if day(ts) == day(now) {
+        format_unix_hm(ts)
+    } else {
+        format_unix_ymdhms(ts).get(5..16).unwrap_or_default().to_string()
+    }
+}
+
 /// Formats a Unix epoch timestamp into local `YYYY-MM-DD HH:MM:SS` (proleptic Gregorian calendar).
 pub fn format_unix_ymdhms(ts: u64) -> String {
     if ts == 0 {
@@ -1311,7 +1326,7 @@ pub fn project_hud(
     let quick_cleanup_apps = [
         ("claude", "Claude", Some("claude-code")),
         ("chatgpt", "ChatGPT", Some("codex")),
-        ("antigravity", "反重力", None),
+        ("antigravity", "Antigravity", None),
     ]
     .into_iter()
     .map(|(gui_id, label, cli_id)| {
@@ -1344,7 +1359,7 @@ pub fn project_hud(
             } else {
                 maybe_mask(s.antigravity_proxy.summary.trim(), privacy_mask)
             };
-            Some(format!("! 反重力代理注入异常：{detail}"))
+            Some(format!("! Antigravity 代理注入异常：{detail}"))
         } else {
             None
         }
@@ -1865,7 +1880,7 @@ fn project_self_checks(snap: Option<&GuardSnapshot>) -> Vec<DefenseCheckItem> {
         };
         items.push(DefenseCheckItem {
             id: "antigravity_proxy".into(),
-            name: "反重力代理注入".into(),
+            name: "Antigravity 代理注入".into(),
             status,
             detail,
         });
@@ -1946,7 +1961,7 @@ pub fn project_antigravity_proxy_card(
         )
     } else {
         let sub = if ag.version_changed_from.is_some() {
-            "反重力升级后 version.dll 被覆盖丢失，请重新注入".into()
+            "Antigravity 升级后 version.dll 被覆盖丢失，请重新注入".into()
         } else {
             "安装目录未发现 version.dll 劫持模块".into()
         };
@@ -1954,7 +1969,7 @@ pub fn project_antigravity_proxy_card(
     };
 
     let (config_primary, config_sub, config_tone) = if !ag.installed {
-        ("--".into(), "未安装反重力".into(), BadgeTone::Muted)
+        ("--".into(), "未安装 Antigravity".into(), BadgeTone::Muted)
     } else if !ag.config_present {
         (
             "! 缺失 config.json".into(),
@@ -2111,7 +2126,7 @@ pub fn project_antigravity_proxy_card(
     let dir_text = ag
         .antigravity_dir
         .clone()
-        .unwrap_or_else(|| "未检测到反重力安装目录".into());
+        .unwrap_or_else(|| "未检测到 Antigravity 安装目录".into());
 
     AntigravityProxyCardViewModel {
         pill_label,
@@ -2423,12 +2438,12 @@ mod tests {
             .expect("antigravity launch app");
         assert!(!ag_healthy.ag_proxy_blocked);
 
-        // Fallback self-check synthesis includes "反重力代理注入" as Healthy when items is empty.
+        // Fallback self-check synthesis includes "Antigravity 代理注入" as Healthy when items is empty.
         snap.self_check.items.clear();
         let healthy_checks = project_self_checks(Some(&snap));
         let ag_check = healthy_checks
             .iter()
-            .find(|c| c.name == "反重力代理注入")
+            .find(|c| c.name == "Antigravity 代理注入")
             .expect("antigravity_proxy self-check row");
         assert_eq!(ag_check.status, SelfCheckStatus::Healthy);
 
@@ -2445,7 +2460,7 @@ mod tests {
             .ag_proxy_warning
             .as_deref()
             .expect("HUD warning banner when MissingDll");
-        assert!(warn.starts_with("! 反重力代理注入异常："));
+        assert!(warn.starts_with("! Antigravity 代理注入异常："));
 
         for app in &missing_hud.launch_apps {
             if app.agent_id == "antigravity" {
@@ -2465,7 +2480,7 @@ mod tests {
         let degraded_checks = project_self_checks(Some(&snap));
         let ag_deg_check = degraded_checks
             .iter()
-            .find(|c| c.name == "反重力代理注入")
+            .find(|c| c.name == "Antigravity 代理注入")
             .expect("antigravity_proxy degraded self-check row");
         assert_eq!(ag_deg_check.status, SelfCheckStatus::Degraded);
 
@@ -2483,7 +2498,7 @@ mod tests {
         let opt_out_checks = project_self_checks(Some(&snap));
         let ag_opt_out_check = opt_out_checks
             .iter()
-            .find(|c| c.name == "反重力代理注入")
+            .find(|c| c.name == "Antigravity 代理注入")
             .expect("antigravity_proxy opt-out self-check row");
         assert_eq!(ag_opt_out_check.status, SelfCheckStatus::Disabled);
 

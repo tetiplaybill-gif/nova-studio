@@ -16,7 +16,7 @@ pub const GUI_AGENTS: &[GuiAgentDef] = &[
     },
     GuiAgentDef {
         id: "antigravity",
-        name: "反重力",
+        name: "Antigravity",
     },
 ];
 

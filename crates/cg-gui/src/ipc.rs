@@ -218,7 +218,7 @@ impl DaemonClient {
                 let reason = if ag_blocked {
                     if snap.antigravity_proxy.summary.is_empty() {
                         format!(
-                            "反重力透明代理注入异常（{}），已阻止直连启动",
+                            "Antigravity 透明代理注入异常（{}），已阻止直连启动",
                             snap.antigravity_proxy.state.label_zh()
                         )
                     } else {

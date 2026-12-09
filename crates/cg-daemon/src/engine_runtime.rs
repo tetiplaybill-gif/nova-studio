@@ -298,7 +298,7 @@ fn build_skipped_update_summary(
         out.antigravity_proxy.checked_at = Some(now_secs);
         if !ag_proxy.installed {
             out.antigravity_proxy.phase = UpdateCheckPhase::NotInstalled;
-            out.antigravity_proxy.note = "本机未检测到反重力客户端".to_string();
+            out.antigravity_proxy.note = "本机未检测到 Antigravity 客户端".to_string();
         } else {
             out.antigravity_proxy.phase = UpdateCheckPhase::Failed;
             out.antigravity_proxy.note = format!("当前接入路径受阻，已拒绝直连检查更新：{reason}");
@@ -3989,7 +3989,7 @@ impl RealEngineActor {
                 let Some(in_flight) = InFlightGuard::try_acquire(&self.ag_repair_in_flight) else {
                     let _ = reply.send(PipeResponse::Error {
                         code: ErrorCode::Busy,
-                        message: "反重力透明代理修复正在执行，请稍候".into(),
+                        message: "Antigravity 透明代理修复正在执行，请稍候".into(),
                         receipt: None,
                     });
                     return;
@@ -4777,7 +4777,7 @@ impl RealEngineActor {
                         let _ = reply.send(PipeResponse::Error {
                             code: ErrorCode::IllegalState,
                             message: format!(
-                                "反重力透明代理未就绪（{}）：{}",
+                                "Antigravity 透明代理未就绪（{}）：{}",
                                 self.engine.antigravity_proxy.state.label_zh(),
                                 self.engine.antigravity_proxy.summary
                             ),
@@ -7819,7 +7819,7 @@ impl CoordinatorActor for RealEngineActor {
                         "antigravity",
                         &format!("自动补注入 version.dll（{:?}）：{summary}", trigger_state),
                     );
-                    self.emit_notification("warning", "反重力注入已自动恢复", &summary, now_secs);
+                    self.emit_notification("warning", "Antigravity 注入已自动恢复", &summary, now_secs);
                     let _ = self.publish_snapshot(ctx.snapshot, now_secs);
                 }
                 Err(msg) => {
@@ -9125,7 +9125,7 @@ pub fn build_defense_self_check(
         };
         items.push(DefenseCheckItem {
             id: "ag_proxy".into(),
-            name: "反重力透明代理注入".into(),
+            name: "Antigravity 透明代理注入".into(),
             status,
             detail: ag_proxy.summary.clone(),
         });
@@ -10149,7 +10149,7 @@ mod tests {
                     out.antigravity_proxy.note = "mock ag up to date".to_string();
                 } else {
                     out.antigravity_proxy.phase = UpdateCheckPhase::NotInstalled;
-                    out.antigravity_proxy.note = "本机未检测到反重力客户端".to_string();
+                    out.antigravity_proxy.note = "本机未检测到 Antigravity 客户端".to_string();
                 }
             }
             out
@@ -10619,7 +10619,7 @@ mod tests {
                 allowed, reason, ..
             } => {
                 assert!(!allowed);
-                assert!(reason.contains("反重力透明代理未就绪"));
+                assert!(reason.contains("Antigravity 透明代理未就绪"));
                 assert!(reason.contains("version.dll 缺失"));
             }
             other => panic!("expected LaunchGate deny for antigravity, got {other:?}"),
@@ -10750,7 +10750,7 @@ mod tests {
                 allowed, reason, ..
             } => {
                 assert!(!allowed);
-                assert!(reason.contains("反重力透明代理未就绪"));
+                assert!(reason.contains("Antigravity 透明代理未就绪"));
             }
             other => panic!("expected LaunchGate deny for queued antigravity waiter: {other:?}"),
         }
@@ -10792,7 +10792,7 @@ mod tests {
             cli_killed: 1,
             unconfirmed: 1,
             detail: vec![
-                "pid=4100 language_server.exe（反重力孤儿）".into(),
+                "pid=4100 language_server.exe（Antigravity 孤儿）".into(),
                 "pid=4200 node.exe（Claude CLI）".into(),
             ],
             note: String::new(),
@@ -11035,7 +11035,7 @@ mod tests {
                 if component.is_none() || component == Some("antigravity_proxy") {
                     next.antigravity_proxy.phase = UpdateCheckPhase::NotInstalled;
                     next.antigravity_proxy.checked_at = Some(now_secs);
-                    next.antigravity_proxy.note = "本机未检测到反重力客户端".into();
+                    next.antigravity_proxy.note = "本机未检测到 Antigravity 客户端".into();
                 }
                 next
             },

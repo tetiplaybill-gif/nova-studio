@@ -155,12 +155,15 @@ pub fn render_audit_page(
     };
 
     let all_count = proj.filtered_logs.len();
-    let logs: Vec<_> = proj
+    let mut logs: Vec<_> = proj
         .filtered_logs
         .iter()
         .filter(|entry| active_level.is_none_or(|lvl| entry.level == lvl))
         .cloned()
         .collect();
+    // Newest first: the latest events are what people open the audit page for.
+    logs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then(b.id.cmp(&a.id)));
+    let now_for_list = crate::account::now_secs();
     let log_count = logs.len();
     let logs_for_batch_copy = logs.clone();
     let selected_log = selected_log_id.and_then(|id| logs.iter().find(|l| l.id == id).cloned());
@@ -333,8 +336,11 @@ pub fn render_audit_page(
                                     });
                                 })
                                 .child(
-                                    mono_tabular(format_unix_hm(entry.timestamp))
-                                        .w(px(60.))
+                                    mono_tabular(crate::state::format_log_list_time(
+                                        entry.timestamp,
+                                        now_for_list,
+                                    ))
+                                        .w(px(78.))
                                         .flex_shrink_0()
                                         .text_size(px(11.))
                                         .text_color(rgb(palette_for_list.text_muted)),

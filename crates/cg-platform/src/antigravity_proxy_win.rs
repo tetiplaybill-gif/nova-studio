@@ -310,7 +310,7 @@ pub fn align_antigravity_proxy_config_for_launch(
         return Ok(());
     }
     if desired_port == 0 {
-        return Err("目标代理端口无效 (0)，已拒绝启动反重力客户端".into());
+        return Err("目标代理端口无效 (0)，已拒绝启动 Antigravity 客户端".into());
     }
     let clean_host = {
         let h = strip_ipv6_brackets(desired_host);
@@ -495,7 +495,7 @@ fn detect_external_antigravity_launcher(
             expected_proxy_port
         )
     } else if live_cmdline_proxy {
-        "反重力已通过 --proxy-server 外部代理参数受控运行".to_string()
+        "Antigravity 已通过 --proxy-server 外部代理参数受控运行".to_string()
     } else {
         "检测到 antigravity-launcher 外部代理启动器生效（无需重复注入 version.dll）".to_string()
     };
@@ -540,7 +540,7 @@ pub fn inspect_antigravity_proxy_in_dir(
             state: AntigravityProxyState::NotInstalled,
             installed: false,
             checked_at: now_secs,
-            summary: "未检测到反重力客户端安装目录".to_string(),
+            summary: "未检测到 Antigravity 客户端安装目录".to_string(),
             ..AntigravityProxyStatus::default()
         };
     }
@@ -650,22 +650,22 @@ pub fn inspect_antigravity_proxy_in_dir(
     };
 
     let summary = match state {
-        AntigravityProxyState::NotInstalled => "未检测到反重力客户端安装目录".to_string(),
+        AntigravityProxyState::NotInstalled => "未检测到 Antigravity 客户端安装目录".to_string(),
         AntigravityProxyState::MissingDll => match (&version_changed_from, &antigravity_version) {
             (Some(prev), Some(curr)) if !dll_present => {
-                format!("反重力由 v{prev} 升级至 v{curr} 后 version.dll 被覆盖丢失，需重新注入")
+                format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 被覆盖丢失，需重新注入")
             }
             (Some(prev), Some(curr)) => {
-                format!("反重力由 v{prev} 升级至 v{curr} 后 version.dll 签名无效，非代理注入模块")
+                format!("Antigravity 由 v{prev} 升级至 v{curr} 后 version.dll 签名无效，非代理注入模块")
             }
             _ if !dll_present => {
-                "反重力目录缺失 version.dll（可能被客户端更新覆盖），存在直连风险".to_string()
+                "Antigravity 目录缺失 version.dll（可能被客户端更新覆盖），存在直连风险".to_string()
             }
-            _ => "反重力目录 version.dll 校验未通过（非有效 antigravity-proxy 模块）".to_string(),
+            _ => "Antigravity 目录 version.dll 校验未通过（非有效 antigravity-proxy 模块）".to_string(),
         },
         AntigravityProxyState::MissingOrInvalidConfig => {
             if !config_present {
-                "反重力目录缺失 antigravity-proxy 配置文件 config.json".to_string()
+                "Antigravity 目录缺失 antigravity-proxy 配置文件 config.json".to_string()
             } else if child_injection == Some(false) {
                 "config.json 中 child_injection 已关闭，language_server 子进程无法注入代理"
                     .to_string()
@@ -680,10 +680,10 @@ pub fn inspect_antigravity_proxy_in_dir(
         ),
         AntigravityProxyState::RuntimeUnhooked => {
             if !runtime_ls_pids.is_empty() && !runtime_dll_loaded_ls {
-                "反重力运行中，但 language_server 进程内存未挂载 version.dll（请重启反重力）"
+                "Antigravity 运行中，但 language_server 进程内存未挂载 version.dll（请重启 Antigravity）"
                     .to_string()
             } else {
-                "反重力主进程运行中，但内存未挂载 version.dll（请重启反重力）".to_string()
+                "Antigravity 主进程运行中，但内存未挂载 version.dll（请重启 Antigravity）".to_string()
             }
         }
         AntigravityProxyState::Healthy => {
@@ -777,7 +777,7 @@ pub fn inspect_antigravity_proxy(
             state: AntigravityProxyState::NotInstalled,
             installed: false,
             checked_at: now_secs,
-            summary: "未检测到反重力客户端安装".to_string(),
+            summary: "未检测到 Antigravity 客户端安装".to_string(),
             ..AntigravityProxyStatus::default()
         };
     };

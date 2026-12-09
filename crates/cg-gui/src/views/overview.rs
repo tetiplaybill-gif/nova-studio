@@ -35,7 +35,7 @@ fn cleanup_toast_for_agent(agent_id: &str) -> &'static str {
 fn short_launch_name(agent_id: &str, fallback: &str) -> String {
     match agent_id {
         "claude" => "Claude".into(),
-        "claude-code" => "Code CLI".into(),
+        "claude-code" => "Claude Code".into(),
         "chatgpt" => "ChatGPT".into(),
         "antigravity" => "Antigravity".into(),
         "codex" => "Codex CLI".into(),
@@ -1863,7 +1863,7 @@ pub fn render_overview(
                             div()
                                 .text_size(px(11.))
                                 .text_color(rgb(p.text_secondary))
-                                .child("反重力注入"),
+                                .child("Antigravity 注入"),
                         )
                         .child(
                             div()

@@ -753,7 +753,7 @@ impl GuardEngine {
             return LaunchDecision {
                 allowed: false,
                 reason: format!(
-                    "反重力透明代理未就绪（{}）：{}（若使用 antigravity-launcher / TUN / 自定义代理，可在「防漏 → 反重力代理注入」中关闭「反重力注入强制核验」）",
+                    "Antigravity 透明代理未就绪（{}）：{}（若使用 antigravity-launcher / TUN / 自定义代理，可在「防漏 → Antigravity 代理注入」中关闭「Antigravity 注入强制核验」）",
                     state.antigravity_proxy.state.label_zh(),
                     state.antigravity_proxy.summary
                 ),
@@ -3432,14 +3432,14 @@ fn handle_antigravity_proxy_updated(
     if version_changed && !in_tx {
         let audit_msg = if let Some(prev) = status.version_changed_from.as_deref() {
             format!(
-                "检测到反重力客户端版本更新：{} -> {}（{}）",
+                "检测到 Antigravity 客户端版本更新：{} -> {}（{}）",
                 prev,
                 status.antigravity_version.as_deref().unwrap_or("未知"),
                 status.summary
             )
         } else {
             format!(
-                "已记录反重力客户端版本：{}",
+                "已记录 Antigravity 客户端版本：{}",
                 status.antigravity_version.as_deref().unwrap_or("未知")
             )
         };
@@ -3473,7 +3473,7 @@ fn handle_antigravity_proxy_updated(
             }
             cmds.push(EffectCommand::Notify {
                 class: "client_update".into(),
-                title: "检测到反重力客户端更新".into(),
+                title: "检测到 Antigravity 客户端更新".into(),
                 body: status.summary.clone(),
             });
         } else {
@@ -3495,7 +3495,7 @@ fn handle_antigravity_proxy_updated(
         );
         cmds.push(EffectCommand::Notify {
             class: "warning".into(),
-            title: format!("反重力透明代理异常：{}", status.state.label_zh()),
+            title: format!("Antigravity 透明代理异常：{}", status.state.label_zh()),
             body: status.summary.clone(),
         });
     }
@@ -4950,7 +4950,7 @@ mod tests {
             c,
             EffectCommand::Notify { class, title, body }
                 if class == "warning"
-                    && title == "反重力透明代理异常：注入丢失 (version.dll)"
+                    && title == "Antigravity 透明代理异常：注入丢失 (version.dll)"
                     && body.contains("version.dll 缺失")
         )));
         assert!(
@@ -4992,7 +4992,7 @@ mod tests {
         assert!(cmds3.iter().any(|c| matches!(
             c,
             EffectCommand::Notify { class, title, .. }
-                if class == "warning" && title == "反重力透明代理异常：运行态未挂载"
+                if class == "warning" && title == "Antigravity 透明代理异常：运行态未挂载"
         )));
     }
 
@@ -5078,7 +5078,7 @@ mod tests {
             installed: true,
             antigravity_version: Some("45.0.0".into()),
             version_changed_from: Some("44.9.1".into()),
-            summary: "反重力升级至 v45.0.0 后 version.dll 被覆盖丢失".into(),
+            summary: "Antigravity 升级至 v45.0.0 后 version.dll 被覆盖丢失".into(),
             ..AntigravityProxyStatus::default()
         };
 
@@ -5133,13 +5133,13 @@ mod tests {
             c,
             EffectCommand::Notify { class, title, body }
                 if class == "client_update"
-                    && title == "检测到反重力客户端更新"
+                    && title == "检测到 Antigravity 客户端更新"
                     && body.contains("v45.0.0")
         )));
         assert!(cmds.iter().any(|c| matches!(
             c,
             EffectCommand::Notify { class, title, .. }
-                if class == "warning" && title == "反重力透明代理异常：注入丢失 (version.dll)"
+                if class == "warning" && title == "Antigravity 透明代理异常：注入丢失 (version.dll)"
         )));
 
         // When first_run == true (Unconfigured), version_changed_from must NOT emit PersistConfig.
@@ -5202,7 +5202,7 @@ mod tests {
         assert!(!blocked_dll.requires_recheck);
         assert!(blocked_dll.reason.contains("注入丢失 (version.dll)"));
         assert!(blocked_dll.reason.contains("antigravity-launcher"));
-        assert!(blocked_dll.reason.contains("反重力注入强制核验"));
+        assert!(blocked_dll.reason.contains("Antigravity 注入强制核验"));
         assert!(evaluate_launch_gate_for_agent(&ready, Some("claude"), 106).allowed);
         assert!(GuardEngine::evaluate_launch_gate(&ready, 106).allowed);
 

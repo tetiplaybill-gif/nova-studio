@@ -265,7 +265,13 @@ pub fn render_cleanroom_page(
             )
         };
 
-    let score_tone = pollution_tone(level);
+    // Before the first scan there is no evidence either way: show "未扫描", never "洁净".
+    let has_scanned = report.is_some();
+    let score_tone = if has_scanned {
+        pollution_tone(level)
+    } else {
+        BadgeTone::Muted
+    };
     let bar_fill_color = match score_tone {
         BadgeTone::Pass | BadgeTone::Muted => p.badge_pass.dot,
         BadgeTone::Warn => p.badge_warn.dot,
@@ -316,7 +322,9 @@ pub fn render_cleanroom_page(
     ];
 
     let vector_pills = vector_counts.into_iter().map(|(_, lbl, count)| {
-        let tone_col = if count > 0 {
+        let tone_col = if !has_scanned {
+            p.text_muted
+        } else if count > 0 {
             p.badge_warn.text
         } else {
             p.badge_pass.text
@@ -334,7 +342,9 @@ pub fn render_cleanroom_page(
                     .child(lbl),
             )
             .child(
-                mono_tabular(if count > 0 {
+                mono_tabular(if !has_scanned {
+                    "待扫描".into()
+                } else if count > 0 {
                     format!("命中 {count} 项")
                 } else {
                     "洁净 0 项".into()
@@ -614,7 +624,11 @@ pub fn render_cleanroom_page(
                             )
                         })
                         .child(tone_tag(
-                            format!("{score}/100 · {}", level.label()),
+                            if has_scanned {
+                                format!("{score}/100 · {}", level.label())
+                            } else {
+                                "未扫描".to_string()
+                            },
                             score_tone,
                             p,
                         )),
@@ -652,15 +666,34 @@ pub fn render_cleanroom_page(
                         .gap(px(6.))
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(p.badge_pass.text))
-                        .child(status_dot(p.badge_pass.dot, 6.5))
-                        .child("净室状态洁净 · 当前范围零跨号关联污染"),
+                        .text_color(rgb(if has_scanned {
+                            p.badge_pass.text
+                        } else {
+                            p.text_secondary
+                        }))
+                        .child(status_dot(
+                            if has_scanned {
+                                p.badge_pass.dot
+                            } else {
+                                p.text_muted
+                            },
+                            6.5,
+                        ))
+                        .child(if has_scanned {
+                            "净室状态洁净 · 当前范围零跨号关联污染"
+                        } else {
+                            "尚未扫描当前范围"
+                        }),
                 )
                 .child(
                     div()
                         .text_size(px(10.5))
                         .text_color(rgb(p.text_muted))
-                        .child("可以安全登录新账号或启动新的主权隔离仓。"),
+                        .child(if has_scanned {
+                            "可以安全登录新账号或启动新的主权隔离仓。"
+                        } else {
+                            "换号前先做一次纯只读扫描，确认没有旧号残留。"
+                        }),
                 )
         } else {
             div().flex().flex_col().gap(px(7.)).children(finding_rows)
@@ -769,12 +802,11 @@ pub fn render_cleanroom_page(
                                 div()
                                     .flex_1()
                                     .min_w(px(0.))
-                                    .truncate()
                                     .text_size(px(10.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(p.badge_warn.text))
                                     .child(format!(
-                                        "运行中文件占用提醒：{} 正在运行，建议先一键退出防锁库",
+                                        "{} 正在运行，清理前请先退出，避免文件被占用",
                                         running_scoped_clients.join(" / ")
                                     )),
                             )

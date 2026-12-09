@@ -980,7 +980,8 @@ fn render_card(
             } else {
                 err.clone()
             },
-            true,
+            // A Cloudflare-style challenge is expected on claude.ai, not a fault: keep it calm.
+            !err.contains("安全验证"),
         )
     } else if let Some(s) = snap {
         (usage::updated_text(s.fetched_at, now), false)

@@ -615,13 +615,14 @@ pub fn render_account_card(
     p: &'static ThemePalette,
     cx: &mut Context<ConsoleWindowView>,
 ) -> Div {
-    let (email, ips, checked_at) = {
+    let (email, ips, checked_at, mask) = {
         let r = ctrl.read(cx);
         let c = r.account.cache.as_ref();
         (
             r.account.email().unwrap_or("—").to_string(),
             c.map(|c| c.me.entitlement.ips.clone()).unwrap_or_default(),
             c.map(|c| c.checked_at).unwrap_or(0),
+            r.privacy_mask,
         )
     };
     let age = account::now_secs().saturating_sub(checked_at);
@@ -652,7 +653,7 @@ pub fn render_account_card(
                         .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(p.text_primary))
-                        .child(format!("{} · {}", ip.ip, ip.label)),
+                        .child(account_ip_line(&ip.ip, &ip.label, mask)),
                 )
                 .child(
                     div()
@@ -707,4 +708,44 @@ pub fn render_account_card(
                     AppController::account_sign_out,
                 )),
         )
+}
+
+/// One IP row for the account card: the server label often repeats the address
+/// ("住宅 IP · 1.2.3.4"), so drop that echo, and honour the 已脱敏 privacy toggle.
+fn account_ip_line(ip: &str, label: &str, mask: bool) -> String {
+    let ip = ip.trim();
+    let label = label
+        .split('·')
+        .map(str::trim)
+        .filter(|part| !part.is_empty() && *part != ip)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let shown = if mask {
+        crate::protocol::mask_ip_str(ip)
+    } else {
+        ip.to_string()
+    };
+    if label.is_empty() {
+        shown
+    } else {
+        format!("{shown} · {label}")
+    }
+}
+
+#[cfg(test)]
+mod account_ip_line_tests {
+    use super::account_ip_line;
+
+    #[test]
+    fn drops_repeated_ip_and_masks_when_private() {
+        assert_eq!(
+            account_ip_line("173.44.251.164", "住宅 IP · 173.44.251.164", false),
+            "173.44.251.164 · 住宅 IP"
+        );
+        assert_eq!(
+            account_ip_line("173.44.251.164", "住宅 IP · 173.44.251.164", true),
+            "173.44.*.* · 住宅 IP"
+        );
+        assert_eq!(account_ip_line("10.0.0.1", "", true), "10.0.*.*");
+    }
 }

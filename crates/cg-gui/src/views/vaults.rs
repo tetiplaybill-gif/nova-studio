@@ -874,10 +874,18 @@ pub fn render_vaults_page(
                 })
                 .unwrap_or_else(|| "默认全局通道".into());
 
-            let last_seen = format_relative_secs(rt.last_active_at, now);
+            // A vault with processes running is active right now even if no exit probe has
+            // been recorded yet; "尚未检测 / 尚未活跃" next to "运行中" read as a contradiction.
+            let running_now = !rt.running_apps.is_empty();
+            let last_seen = if rt.last_active_at.is_none() && running_now {
+                "正在运行".to_string()
+            } else {
+                format_relative_secs(rt.last_active_at, now)
+            };
             let last_exit = match (rt.last_country.as_deref(), rt.last_ip_masked.as_deref()) {
                 (Some(cc), Some(ip)) => format!("{cc} · {ip}"),
                 (Some(cc), None) => cc.to_string(),
+                _ if running_now => "等待出口核验".into(),
                 _ => "尚未活跃".into(),
             };
 
@@ -1037,8 +1045,9 @@ pub fn render_vaults_page(
                     .when(active || desktop.pending_vault_id.as_deref()==Some(v.id.as_str()),|c| c.child(
                         div().text_size(px(11.)).text_color(rgb(if desktop.blocked {p.badge_warn.text} else {p.text_secondary})).child(desktop.message.clone())))
                     .child(div().flex().flex_wrap().gap(px(6.)).children(buttons))
-                    .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child("先登记当前账号。切换时先点按钮关闭 Claude，再在现有 VPN 切到此仓的固定 IP 后重试；只有核验通过才恢复资料并更新 Claude 白名单。"))
-                    .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child("切换期间请勿从 Dock 另开 Claude。此功能核验受管启动；未安装系统网络扩展时，外部手动启动仅能由轮询发现后关闭。"))
+                    .when(active || desktop.active_vault_id.is_none(), |c| c
+                        .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child("先登记当前账号。切换时先点按钮关闭 Claude，再在现有 VPN 切到此仓的固定 IP 后重试；只有核验通过才恢复资料并更新 Claude 白名单。"))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child("切换期间请勿从 Dock 另开 Claude。此功能核验受管启动；未安装系统网络扩展时，外部手动启动仅能由轮询发现后关闭。")))
             });
 
             let bind_ip_btn = v.pinned_ips.is_empty().then(|| {

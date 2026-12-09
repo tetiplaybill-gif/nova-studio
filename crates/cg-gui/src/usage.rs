@@ -1110,12 +1110,10 @@ pub(crate) fn claude_web_error(status: u16, body: &str) -> String {
         401 | 403 if !html => "Claude 桌面端登录已失效，请打开 Claude 桌面端重新登录".into(),
         403 | 503 if html => {
             let mut msg = format!(
-                "Claude 网页用量接口触发安全验证（HTTP {status}），自动读取暂不可用。可打开官方用量页查看，或使用官方 Claude Code OAuth 登录后刷新。"
+                "Claude 网页要求安全验证，暂时无法自动读取额度（HTTP {status}）。请点下方按钮在官方用量页查看，或登录官方 Claude Code 后自动显示。"
             );
             if claude_has_custom_base_url() {
-                msg.push_str(
-                    "（当前本机 Claude Code 配置了自定义中转地址，未包含官方 OAuth 订阅凭据）",
-                );
+                msg.push_str("本机 Claude Code 走的是自定义中转，没有官方订阅凭据。");
             }
             msg
         }

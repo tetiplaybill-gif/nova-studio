@@ -22,7 +22,7 @@ use gpui::{
 fn hud_short_app(agent_id: &str, fallback: &str) -> String {
     match agent_id {
         "claude" => "Claude".into(),
-        "claude-code" => "Code CLI".into(),
+        "claude-code" => "Claude Code".into(),
         "chatgpt" => "ChatGPT".into(),
         "antigravity" => "Antigravity".into(),
         "codex" => "Codex CLI".into(),

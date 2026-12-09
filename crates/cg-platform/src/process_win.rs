@@ -47,7 +47,7 @@ pub const GUI_AGENTS: &[GuiAgentDef] = &[
     },
     GuiAgentDef {
         id: "antigravity",
-        name: "反重力",
+        name: "Antigravity",
     },
 ];
 
@@ -4521,7 +4521,7 @@ pub enum OrphanCategory {
 impl OrphanCategory {
     pub fn label_zh(self) -> &'static str {
         match self {
-            Self::Antigravity => "反重力孤儿",
+            Self::Antigravity => "Antigravity 孤儿",
             Self::ClaudeDesktop => "Claude 桌面端",
             Self::ChatGptCodex => "ChatGPT/Codex 孤儿",
             Self::ClaudeCodeCli => "Claude CLI",
@@ -6179,14 +6179,14 @@ mod tests {
         for expected_pid in [100u32, 200, 202] {
             assert_eq!(
                 pids.get(&expected_pid).map(String::as_str),
-                Some("反重力"),
-                "pid {expected_pid} must map to 反重力"
+                Some("Antigravity"),
+                "pid {expected_pid} must map to Antigravity"
             );
         }
-        assert_eq!(pids.get(&203).map(String::as_str), Some("反重力 (uv.exe)"));
+        assert_eq!(pids.get(&203).map(String::as_str), Some("Antigravity (uv.exe)"));
         assert_eq!(
             pids.get(&204).map(String::as_str),
-            Some("反重力 (python.exe)")
+            Some("Antigravity (python.exe)")
         );
         assert!(crate::netwatch_win::is_mcp_agent_label(
             pids.get(&204).unwrap()

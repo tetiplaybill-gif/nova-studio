@@ -435,12 +435,14 @@ impl PlatformDriver for MacPlatformDriver {
                 )
                 .map(|r| (r.version, r.release_url)),
                 _ => {
+                    // No public macOS version feed: these apps update themselves, so this is
+                    // "not applicable" rather than a failed check (it used to show up as red).
                     slot.phase = if slot.installed_version.is_some() {
-                        Phase::Failed
+                        Phase::Idle
                     } else {
                         Phase::NotInstalled
                     };
-                    slot.note = "该组件没有配置 macOS 版本源".into();
+                    slot.note = "由应用自身检查更新".into();
                     continue;
                 }
             };

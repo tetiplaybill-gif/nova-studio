@@ -235,7 +235,7 @@ fn demo_agents(tripped: bool) -> Vec<AgentRuntimeStatus> {
         },
         AgentRuntimeStatus {
             id: "antigravity".into(),
-            name: "反重力桌面版".into(),
+            name: "Antigravity 桌面版".into(),
             kind: AgentKind::Gui,
             installed: true,
             guarded: true,
@@ -320,7 +320,7 @@ fn demo_logs(now: u64, scenario: DemoScenario) -> Vec<LogEntry> {
                 timestamp: now.saturating_sub(115),
                 level: LogLevel::Warn,
                 category: "ag_proxy".into(),
-                message: "反重力升级至 v45.0.0 后 version.dll 被覆盖丢失，已拦截反重力安全启动"
+                message: "Antigravity 升级至 v45.0.0 后 version.dll 被覆盖丢失，已拦截 Antigravity 安全启动"
                     .into(),
             });
         }
@@ -350,7 +350,7 @@ fn demo_logs(now: u64, scenario: DemoScenario) -> Vec<LogEntry> {
                 timestamp: now.saturating_sub(15),
                 level: LogLevel::Info,
                 category: "probe".into(),
-                message: "全部 3 个启用目标通过（Claude / Codex / 反重力）".into(),
+                message: "全部 3 个启用目标通过（Claude / Codex / Antigravity）".into(),
             });
         }
     }
@@ -379,7 +379,7 @@ fn demo_antigravity_proxy(now: u64, scenario: DemoScenario) -> AntigravityProxyS
             runtime_dll_loaded_ls: false,
             version_changed_from: Some("44.9.1".into()),
             checked_at: now.saturating_sub(12),
-            summary: "反重力升级至 v45.0.0 后 version.dll 被覆盖丢失，已拦截直连风险".into(),
+            summary: "Antigravity 升级至 v45.0.0 后 version.dll 被覆盖丢失，已拦截直连风险".into(),
         },
         DemoScenario::Pass | DemoScenario::Disarmed | DemoScenario::Wizard => {
             AntigravityProxyStatus {
@@ -1245,7 +1245,7 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
             },
             TargetStatus {
                 id: "antigravity".into(),
-                name: "反重力出口".into(),
+                name: "Antigravity 出口".into(),
                 builtin: true,
                 state: TargetState::Pass,
                 anchor_url: "https://cloudcode-pa.googleapis.com/".into(),
@@ -1331,7 +1331,7 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
             },
             TargetStatus {
                 id: "antigravity".into(),
-                name: "反重力出口".into(),
+                name: "Antigravity 出口".into(),
                 builtin: true,
                 state: TargetState::Unverified,
                 anchor_url: "https://cloudcode-pa.googleapis.com/".into(),
@@ -1393,7 +1393,7 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
             },
             TargetStatus {
                 id: "antigravity".into(),
-                name: "反重力出口".into(),
+                name: "Antigravity 出口".into(),
                 builtin: true,
                 state: TargetState::Pass,
                 anchor_url: "https://cloudcode-pa.googleapis.com/".into(),
@@ -1448,7 +1448,7 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
         killed: 3,
         firewall_rules: 6,
         quarantined_agents: vec!["claude".into(), "chatgpt".into(), "antigravity".into()],
-        agents: vec!["Claude".into(), "ChatGPT".into(), "反重力".into()],
+        agents: vec!["Claude".into(), "ChatGPT".into(), "Antigravity".into()],
         network_cut: CutMode::Off,
         network_note: "应用级精准隔离（业务网络保持可用，方便切换机场节点）".into(),
         expected_summary: "地区 US / SG 或静态 IP 198.51.100.98".into(),
@@ -1469,7 +1469,7 @@ pub fn build_demo_snapshot(scenario: DemoScenario) -> GuardSnapshot {
                 },
             ],
             error: None,
-            verified_scope: "Claude / ChatGPT / 反重力 GUI 应用级网络隔离".into(),
+            verified_scope: "Claude / ChatGPT / Antigravity GUI 应用级网络隔离".into(),
             remaining: Vec::new(),
         }),
     });

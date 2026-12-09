@@ -73,8 +73,14 @@ fn render_grid_card(
     let item = spec.item;
     let has_up = item.phase == UpdateCheckPhase::UpdateAvailable;
     let is_failed = item.phase == UpdateCheckPhase::Failed;
+    // macOS: components without a public version feed come back Idle with a note once checked.
+    let self_updating = item.phase == UpdateCheckPhase::Idle
+        && item.checked_at.is_some()
+        && !item.note.trim().is_empty();
     let phase_label = if spec.is_repo_track && has_up {
         "可更新"
+    } else if self_updating {
+        "应用内更新"
     } else {
         item.phase.label()
     };
@@ -682,7 +688,7 @@ pub fn render_updates_page(
                                     } else if checking_all {
                                         "巡检中…"
                                     } else {
-                                        "全部巡检 (10)"
+                                        "全部巡检"
                                     },
                                     ButtonKind::Primary,
                                     can_check_all,

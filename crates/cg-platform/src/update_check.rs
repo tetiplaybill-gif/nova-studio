@@ -2014,7 +2014,7 @@ where
 
     if !ag_proxy.installed {
         next.phase = UpdateCheckPhase::NotInstalled;
-        next.note = "本机未检测到反重力客户端".to_string();
+        next.note = "本机未检测到 Antigravity 客户端".to_string();
         return next;
     }
 
@@ -2886,7 +2886,7 @@ mod tests {
             |_, _| panic!("should not query network when Antigravity is not installed"),
         );
         assert_eq!(s3.antigravity_proxy.phase, UpdateCheckPhase::NotInstalled);
-        assert_eq!(s3.antigravity_proxy.note, "本机未检测到反重力客户端");
+        assert_eq!(s3.antigravity_proxy.note, "本机未检测到 Antigravity 客户端");
 
         // 4. Fetch failure preserves installed_version and sets Failed phase.
         let s4 = check_all_updates_with_fetcher(
