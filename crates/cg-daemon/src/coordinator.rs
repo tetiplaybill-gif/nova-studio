@@ -26,6 +26,7 @@ use cg_protocol::{
     TargetState, VaultAppTarget, VaultRuntimeState, WfpStatus, WslBridgeStatus,
 };
 
+use crate::network_events::{NetworkChanges, NetworkInbox, NetworkNotice};
 use crate::protocol::{
     now_unix_millis, now_unix_secs, AccessEvidence, AgentRuntimeStatus, AntigravityProxyState,
     AntigravityProxyStatus, DefenseSelfCheck, EnvCheck, ErrorCode, FeishuStatus, GuardSnapshot,
@@ -218,22 +219,7 @@ pub fn current_primary_egress(
 }
 
 pub(crate) fn strict_wfp_block_reason(snap: &GuardSnapshot, agent: Option<&str>) -> Option<String> {
-    if snap.config.monitor_only || !snap.config.enforce_access_path {
-        return None;
-    }
-    // Account-vault and ordinary agent launch both use these family IDs.
-    let family = agent.map(|agent| match agent {
-        "claude-code" => "claude",
-        "codex" => "chatgpt",
-        other => other,
-    });
-    if family.is_some_and(|id| {
-        !snap
-            .config
-            .guarded_agents
-            .iter()
-            .any(|a| a.eq_ignore_ascii_case(id))
-    }) {
+    if !strict_guard_selected(snap, agent) {
         return None;
     }
     if !snap.wfp.posture_error.is_empty() {
@@ -241,7 +227,6 @@ pub(crate) fn strict_wfp_block_reason(snap: &GuardSnapshot, agent: Option<&str>)
     }
     let covered = snap.wfp.strict_app_coverage.as_ref()?;
     let missing = |id: &str| !covered.iter().any(|s| s.eq_ignore_ascii_case(id));
-    // A CLI, a desktop app, or a different selected app must not stand in for the target.
     let target = match agent {
         Some(id) if missing(id) => id,
         None => snap.config.guarded_agents.iter().find(|id| missing(id))?,
@@ -250,6 +235,22 @@ pub(crate) fn strict_wfp_block_reason(snap: &GuardSnapshot, agent: Option<&str>)
     Some(format!(
         "尚未核验 {target} 的 IPv4 和 IPv6 应用过滤规则，暂不允许受管启动"
     ))
+}
+
+fn strict_guard_selected(snap: &GuardSnapshot, agent: Option<&str>) -> bool {
+    let family = agent.map(|agent| match agent {
+        "claude-code" => "claude",
+        "codex" => "chatgpt",
+        other => other,
+    });
+    !snap.config.monitor_only
+        && snap.config.enforce_access_path
+        && family.is_none_or(|id| {
+            snap.config
+                .guarded_agents
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(id))
+        })
 }
 
 /// Verifies whether observed `(ip, country, asn)` satisfies a Sovereign Account Vault's pinning contract.
@@ -766,6 +767,8 @@ pub enum CoordinatorEvent {
         reply: SyncSender<PipeResponse>,
     },
     Tick,
+    NetworkWake,
+    NetworkChanged(NetworkChanges),
     SystemSuspending,
     SystemResumed,
     SystemShuttingDown,
@@ -930,6 +933,7 @@ pub enum CoordinatorEvent {
 
 /// Context passed to [`CoordinatorActor::on_event`].
 pub struct CoordinatorContext<'a> {
+    pub(crate) network: &'a Arc<NetworkInbox>,
     pub snapshot: &'a SnapshotStore,
     pub event_tx: &'a SyncSender<CoordinatorEvent>,
     pub burst_guard: &'a Arc<Mutex<BurstGuardTracker>>,
@@ -945,6 +949,7 @@ pub trait CoordinatorActor: Send + 'static {
 /// Cloneable handle to submit mutations/events or read O(1) [`GuardSnapshot`]s.
 #[derive(Clone)]
 pub struct CoordinatorHandle {
+    network: Arc<NetworkInbox>,
     snapshot: SnapshotStore,
     tx: SyncSender<CoordinatorEvent>,
     stopped: Arc<AtomicBool>,
@@ -1046,12 +1051,31 @@ impl CoordinatorHandle {
         hook_event: Option<&str>,
     ) -> PipeResponse {
         let started = Instant::now();
+        let applied = self.network.applied();
         let snap = self.snapshot.read();
         let now_s = now_unix_secs();
         let now_ms = now_unix_millis();
+        let guarded = snap.lifecycle == Lifecycle::Armed
+            && !snap.is_paused_at(now_s)
+            && strict_guard_selected(&snap, Some(agent_id));
+        if guarded && (!self.network.is_current(applied) || !snap.wfp.posture_error.is_empty()) {
+            self.hook_metrics
+                .record(false, started.elapsed().as_micros() as u64);
+            return PipeResponse::FastGateVerdict {
+                allowed: false,
+                decision: HookDecision::Block,
+                safety_score: 0,
+                reason: if snap.wfp.posture_error.is_empty() {
+                    "Windows 网络发生变化，出口需要重新核验".into()
+                } else {
+                    snap.wfp.posture_error.clone()
+                },
+                latency_path: "network_change".into(),
+            };
+        }
         let ports = self.port_egress_map();
 
-        let resp = match evaluate_fast_hook_gate_with_ports_at(
+        let mut resp = match evaluate_fast_hook_gate_with_ports_at(
             &snap,
             &self.burst_guard,
             &ports,
@@ -1071,6 +1095,18 @@ impl CoordinatorHandle {
             }
         };
 
+        if matches!(resp, PipeResponse::FastGateVerdict { allowed: true, .. })
+            && !self.network.is_current(applied)
+            && guarded
+        {
+            resp = PipeResponse::FastGateVerdict {
+                allowed: false,
+                decision: HookDecision::Block,
+                safety_score: 0,
+                reason: "Windows 网络发生变化，出口需要重新核验".into(),
+                latency_path: "network_change".into(),
+            };
+        }
         let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
         let allowed = matches!(resp, PipeResponse::FastGateVerdict { allowed: true, .. });
         self.hook_metrics.record(allowed, elapsed_us);
@@ -1150,15 +1186,19 @@ impl CoordinatorHandle {
 
     /// Notifies the coordinator that Windows is entering sleep/hibernate (`PBT_APMSUSPEND`).
     pub fn notify_system_suspending(&self) {
-        if !self.stopped.load(Ordering::Acquire) {
-            let _ = self.tx.try_send(CoordinatorEvent::SystemSuspending);
-        }
+        self.notify_network(NetworkNotice::Suspend);
     }
 
     /// Notifies the coordinator that Windows resumed from sleep/hibernate (`PBT_APMRESUME*`).
     pub fn notify_system_resumed(&self) {
-        if !self.stopped.load(Ordering::Acquire) {
-            let _ = self.tx.try_send(CoordinatorEvent::SystemResumed);
+        self.notify_network(NetworkNotice::Resume);
+    }
+
+    pub(crate) fn notify_network(&self, notice: NetworkNotice) {
+        if !self.stopped.load(Ordering::Acquire) && self.network.record(notice) {
+            // Full means an event is already waiting. The actor drains our
+            // separate inbox before processing that event.
+            let _ = self.tx.try_send(CoordinatorEvent::NetworkWake);
         }
     }
 
@@ -1239,11 +1279,14 @@ where
     let worker_burst = burst_guard.clone();
     let worker_metrics = hook_metrics.clone();
     let worker_ports = port_egress.clone();
+    let network = Arc::new(NetworkInbox::default());
+    let worker_network = network.clone();
 
     let handle = std::thread::Builder::new()
         .name("cg-mutation-coordinator".to_string())
         .spawn(move || {
             let ctx = CoordinatorContext {
+                network: &worker_network,
                 snapshot: &worker_snapshot,
                 event_tx: &worker_tx,
                 burst_guard: &worker_burst,
@@ -1254,6 +1297,17 @@ where
                 if matches!(event, CoordinatorEvent::Shutdown) {
                     break;
                 }
+                if let Some(changes) = worker_network.take() {
+                    let sequence = changes.sequence();
+                    let control = actor.on_event(CoordinatorEvent::NetworkChanged(changes), &ctx);
+                    worker_network.acknowledge(sequence);
+                    if control == ActorControl::Stop {
+                        break;
+                    }
+                }
+                if matches!(event, CoordinatorEvent::NetworkWake) {
+                    continue;
+                }
                 if actor.on_event(event, &ctx) == ActorControl::Stop {
                     break;
                 }
@@ -1263,6 +1317,7 @@ where
 
     (
         CoordinatorHandle {
+            network,
             snapshot,
             tx,
             stopped,
@@ -1369,6 +1424,77 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn network_notice_survives_a_full_queue_and_blocks_cached_approval() {
+        struct Busy {
+            started: mpsc::SyncSender<()>,
+            release: mpsc::Receiver<()>,
+            result: mpsc::Sender<(Option<bool>, Option<bool>)>,
+            first: bool,
+        }
+        impl CoordinatorActor for Busy {
+            fn on_event(
+                &mut self,
+                event: CoordinatorEvent,
+                _: &CoordinatorContext<'_>,
+            ) -> ActorControl {
+                match event {
+                    CoordinatorEvent::Tick if self.first => {
+                        self.first = false;
+                        self.started.send(()).unwrap();
+                        self.release.recv_timeout(Duration::from_secs(5)).unwrap();
+                    }
+                    CoordinatorEvent::NetworkChanged(batch) => {
+                        self.result.send((batch.resumed, batch.subscribed)).unwrap();
+                    }
+                    _ => {}
+                }
+                ActorControl::Continue
+            }
+        }
+        let (started, running) = mpsc::sync_channel(1);
+        let (resume, release) = mpsc::sync_channel(1);
+        let (result, observed) = mpsc::channel();
+        let mut snap = healthy_fresh_snapshot(now_unix_secs());
+        snap.config.enforce_access_path = true;
+        snap.config.monitor_only = false;
+        snap.config.guarded_agents = vec!["claude".into()];
+        let coord = start_coordinator(
+            snap,
+            Box::new(Busy {
+                started,
+                release,
+                result,
+                first: true,
+            }),
+        );
+        coord.try_tick();
+        running.recv_timeout(Duration::from_secs(2)).unwrap();
+        for _ in 0..QUEUE_CAPACITY {
+            coord.tx.try_send(CoordinatorEvent::Tick).ok().unwrap();
+        }
+        assert!(matches!(
+            coord.tx.try_send(CoordinatorEvent::Tick),
+            Err(TrySendError::Full(_))
+        ));
+        coord.notify_system_suspending();
+        for _ in 0..512 {
+            coord.notify_network(NetworkNotice::Topology);
+        }
+        coord.notify_network(NetworkNotice::Subscription(false));
+        coord.notify_system_resumed();
+        coord.notify_network(NetworkNotice::Subscription(true));
+        assert!(matches!(coord.fast_hook_gate("claude-code",None,None),
+            PipeResponse::FastGateVerdict { allowed:false,latency_path,.. } if latency_path=="network_change"));
+        resume.send(()).unwrap();
+        assert_eq!(
+            observed.recv_timeout(Duration::from_secs(2)).unwrap(),
+            (Some(true), Some(true))
+        );
+        coord.shutdown();
+        assert!(observed.try_recv().is_err());
     }
 
     #[test]

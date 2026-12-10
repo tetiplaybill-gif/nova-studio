@@ -45,6 +45,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -LiteralPath $fixture -Destination (Join-Path $env:NOVA_TEST_FIXTURE_DIR 'ControlEgressFixture.exe')
           cargo test --release --locked -p cg-platform --target-dir target-ws --test windows_egress -- --ignored --exact existing_flow_new_connections_recovery_and_unrelated_application
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --locked -p cg-daemon --target-dir target-ws --lib actual_route_notification_to_existing_socket_hold_and_verified_recovery -- --ignored --nocapture
   verify:
     needs: network
     runs-on: windows-2025

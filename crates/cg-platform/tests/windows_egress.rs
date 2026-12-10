@@ -4,60 +4,14 @@
 use cg_platform::wfp_win::{WfpFirewallEngine, WfpRuntimePostureSpec};
 use std::{
     io::{BufRead, BufReader, Write},
-    net::{IpAddr, ToSocketAddrs},
+    net::ToSocketAddrs,
     path::Path,
-    process::{Child, ChildStdout, Command, Stdio},
-    sync::mpsc::{self, Receiver},
-    time::Duration,
+    sync::mpsc,
 };
 
-struct Fixture {
-    child: Child,
-    lines: Receiver<String>,
-}
-
-impl Fixture {
-    fn start(exe: &Path, ip: IpAddr, local_port: Option<u16>) -> Self {
-        let mut command = Command::new(exe);
-        command.arg(ip.to_string());
-        if let Some(port) = local_port {
-            command.arg(port.to_string());
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("start test socket client");
-        let out: ChildStdout = child.stdout.take().unwrap();
-        let (tx, lines) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        Self { child, lines }
-    }
-    fn check(&mut self, cmd: &str, expected: &str, reason: &str) {
-        let input = self.child.stdin.as_mut().unwrap();
-        writeln!(input, "{cmd}").unwrap();
-        input.flush().unwrap();
-        assert_eq!(
-            self.lines
-                .recv_timeout(Duration::from_secs(15))
-                .expect("fixture response"),
-            expected,
-            "{reason}"
-        );
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
+#[path = "../../../scripts/fixtures/windows_socket_client.rs"]
+mod socket_client;
+use socket_client::Fixture;
 
 /// A local proxy remains online while Guard holds only its protected caller.
 fn check_local_proxy_hold(

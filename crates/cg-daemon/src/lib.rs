@@ -38,6 +38,9 @@ pub mod mac_system;
 mod mac_terminal_hook;
 #[cfg(target_os = "macos")]
 mod mac_vault;
+mod network_events;
+#[cfg(windows)]
+mod network_watch_win;
 pub mod protocol;
 pub mod service_win;
 pub mod wsl_bridge;

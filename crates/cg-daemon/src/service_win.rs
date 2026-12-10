@@ -133,9 +133,13 @@ pub fn is_power_suspend_event(control_code: u32, event_type: u32) -> bool {
 pub fn is_power_resume_event(control_code: u32, event_type: u32) -> bool {
     const CTRL_POWEREVENT: u32 = 0x0000_000D;
     const PBT_APMRESUMESUSPEND: u32 = 0x0000_0007;
+    const PBT_APMRESUMECRITICAL: u32 = 0x0000_0006;
     const PBT_APMRESUMEAUTOMATIC: u32 = 0x0000_0012;
     control_code == CTRL_POWEREVENT
-        && matches!(event_type, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND)
+        && matches!(
+            event_type,
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND | PBT_APMRESUMECRITICAL
+        )
 }
 
 /// Observed SCM service status.
@@ -190,6 +194,8 @@ pub struct DaemonRuntime {
     coordinator: CoordinatorHandle,
     pipe_server: PipeServer,
     monitor: Option<BackgroundMonitorHandle>,
+    #[cfg(windows)]
+    network_watch: Option<crate::network_watch_win::NetworkWatch>,
     wsl_bridge: crate::wsl_bridge::SharedWslBridge,
 }
 
@@ -224,6 +230,10 @@ impl DaemonRuntime {
                 )
             });
 
+        #[cfg(windows)]
+        let network_watch = config
+            .enable_background_loop
+            .then(|| crate::network_watch_win::NetworkWatch::start(coordinator.clone()));
         let pipe_server = match PipeServer::start(&config.pipe_name, coordinator.clone()) {
             Ok(srv) => srv,
             Err(err) => {
@@ -300,6 +310,8 @@ impl DaemonRuntime {
             coordinator,
             pipe_server,
             monitor,
+            #[cfg(windows)]
+            network_watch,
             wsl_bridge,
         })
     }
@@ -332,6 +344,8 @@ impl DaemonRuntime {
     /// - [`StopBehavior::PreserveFailClosed`]: Stops background loop, pipe server, and coordinator
     ///   while preserving active protection and WAL journal on disk for next-boot `heal_on_startup()`.
     pub fn shutdown_graceful(self, behavior: StopBehavior) -> Result<(), String> {
+        #[cfg(windows)]
+        drop(self.network_watch);
         if let Ok(mut guard) = self.wsl_bridge.lock() {
             if let Some(wsl) = guard.take() {
                 wsl.shutdown();
@@ -978,6 +992,7 @@ mod tests {
         assert!(!is_power_suspend_event(0x0D, 0x12));
         assert!(is_power_resume_event(0x0D, 0x12));
         assert!(is_power_resume_event(0x0D, 0x07));
+        assert!(is_power_resume_event(0x0D, 0x06));
         assert!(!is_power_resume_event(0x0D, 0x04)); // PBT_APMSUSPEND
         assert!(!is_power_resume_event(0x01, 0x12));
 

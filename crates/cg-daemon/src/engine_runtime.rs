@@ -607,8 +607,13 @@ pub struct RealEngineActor {
     synced_agent_exes: BTreeMap<String, Vec<PathBuf>>,
     wfp_posture_error: String,
     wfp_egress_holds: Vec<String>,
+    network_inbox: Option<Arc<crate::network_events::NetworkInbox>>,
+    network_subscription_failed: bool,
+    network_recheck_pending: bool,
+    system_suspended: bool,
     event_tx: SyncSender<CoordinatorEvent>,
-    probe_tx: SyncSender<ProbeJob>,
+    probe_tx: SyncSender<()>,
+    pending_probe: Arc<Mutex<Option<ProbeJob>>>,
     _probe_worker: Option<JoinHandle<()>>,
     recheck_waiters: Vec<SyncSender<PipeResponse>>,
     launch_waiters: Vec<(Option<String>, SyncSender<PipeResponse>)>,
@@ -825,7 +830,11 @@ impl RealEngineActor {
             init_ag_proxy.version_changed_from = None;
         }
 
-        let (probe_tx, probe_rx) = mpsc::sync_channel::<ProbeJob>(16);
+        // Only one round can be current. Keep one running and the newest
+        // pending round, rather than filling a queue with obsolete VPN routes.
+        let pending_probe = Arc::new(Mutex::new(None::<ProbeJob>));
+        let worker_probe = pending_probe.clone();
+        let (probe_tx, probe_rx) = mpsc::sync_channel::<()>(1);
         let worker_driver = driver.clone();
         let worker_runner = probe_runner.clone();
         let event_tx = probe_event_tx.clone();
@@ -834,7 +843,14 @@ impl RealEngineActor {
         let probe_worker = std::thread::Builder::new()
             .name("cg-probe-worker".to_string())
             .spawn(move || {
-                while let Ok(job) = probe_rx.recv() {
+                while probe_rx.recv().is_ok() {
+                    let job = worker_probe
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take();
+                    let Some(job) = job else {
+                        continue;
+                    };
                     let ts = now_unix_secs();
                     let (access, probes) = worker_runner.inspect_and_probe(
                         &*worker_driver,
@@ -900,8 +916,13 @@ impl RealEngineActor {
             synced_agent_exes,
             wfp_posture_error: String::new(),
             wfp_egress_holds: Vec::new(),
+            network_inbox: None,
+            network_subscription_failed: false,
+            network_recheck_pending: false,
+            system_suspended: false,
             event_tx,
             probe_tx,
+            pending_probe,
             _probe_worker: probe_worker,
             recheck_waiters: Vec::new(),
             launch_waiters: Vec::new(),
@@ -1203,10 +1224,11 @@ impl RealEngineActor {
             }
         }
 
-        let active_tun = self
-            .driver
-            .detect_tun_adapter_with_luid()
-            .ok()
+        let egress_holds = self.egress_holds(now);
+        let all_held =
+            strict_tunnel_only && egress_holds.len() == self.engine.config.guarded_agents.len();
+        let active_tun = (!all_held)
+            .then(|| self.driver.detect_tun_adapter_with_luid().ok().flatten())
             .flatten()
             .filter(|(name, _)| {
                 self.engine.access.level == AccessLevel::Tun
@@ -1225,7 +1247,8 @@ impl RealEngineActor {
         // Hold physical-NIC outbound packets in WFP whenever Armed & !paused & enforce_access_path
         // & !monitor_only — including during the 20s post-sleep wake grace or while TUN is reconnecting —
         // so Electron/CLI heartbeats can never leak domestic ISP IPs (`#85` #1 + `#88` [CRIT-2]).
-        let active_proxy_endpoint = (self.engine.access.level == AccessLevel::SystemProxy)
+        let active_proxy_endpoint = (!all_held
+            && self.engine.access.level == AccessLevel::SystemProxy)
             .then(|| {
                 self.engine
                     .access
@@ -1235,7 +1258,6 @@ impl RealEngineActor {
             })
             .flatten();
 
-        let egress_holds = guarded_families_waiting_for_egress(&self.engine, now);
         let locked_or_quarantined_apps = guarded_apps
             .iter()
             .filter(|(agent, _)| {
@@ -1276,7 +1298,8 @@ impl RealEngineActor {
                 wfp
             }
             Err(_) => {
-                self.wfp_egress_holds = egress_holds;
+                // The previous atomic transaction may still be active. Do
+                // not mark the requested posture as committed; retry on tick.
                 self.wfp_posture_error = "WFP 规则更新失败，请检查防火墙后重试".into();
                 hybrid.wfp_status()
             }
@@ -1762,6 +1785,11 @@ impl RealEngineActor {
             snap.wfp = self.driver.wfp_status();
         }
         snap.wfp.posture_error = self.wfp_posture_error.clone();
+        if snap.wfp.posture_error.is_empty() {
+            if let Some(reason) = self.windows_recheck_reason(now) {
+                snap.wfp.posture_error = reason.into();
+            }
+        }
         snap.last_cleanroom_report = self.last_cleanroom_report.clone();
         snap.cleanroom_backup_count = self.cleanroom_backup_count;
 
@@ -1950,6 +1978,100 @@ impl RealEngineActor {
         self.engine.checking = false;
     }
 
+    fn strict_network_guard(&self, now: u64) -> bool {
+        self.engine.lifecycle == Lifecycle::Armed
+            && !self.engine.is_paused(now)
+            && self.engine.config.enforce_access_path
+            && !self.engine.config.monitor_only
+    }
+
+    fn windows_recheck_reason(&self, now: u64) -> Option<&'static str> {
+        if !self.strict_network_guard(now) {
+            return None;
+        }
+        if self.network_subscription_failed {
+            return Some("Windows 网络变化监听不可用，保持受管出口限制，等待监听恢复");
+        }
+        (self.network_recheck_pending
+            || self.system_suspended
+            || self
+                .network_inbox
+                .as_ref()
+                .is_some_and(|n| !n.is_current(n.applied())))
+        .then_some("Windows 网络已变化，等待重新核验出口")
+    }
+
+    fn egress_holds(&self, now: u64) -> Vec<String> {
+        if self.windows_recheck_reason(now).is_some() {
+            self.engine.config.guarded_agents.clone()
+        } else {
+            guarded_families_waiting_for_egress(&self.engine, now)
+        }
+    }
+
+    fn apply_network_change(
+        &mut self,
+        resumed: Option<bool>,
+        subscribed: Option<bool>,
+        ctx: &CoordinatorContext<'_>,
+        now: u64,
+    ) {
+        if let Some(available) = subscribed {
+            self.network_subscription_failed = !available;
+        }
+        if let Some(awake) = resumed {
+            self.system_suspended = !awake;
+        }
+        let strict = self.strict_network_guard(now);
+        if strict {
+            self.network_recheck_pending = true;
+            for target in &mut self.engine.target_statuses {
+                target.checked_at = None;
+                if target.state != TargetState::Pending
+                    && self
+                        .engine
+                        .config
+                        .targets
+                        .iter()
+                        .any(|t| t.enabled && t.id == target.id)
+                {
+                    target.state = TargetState::Pending;
+                    target.reason = "网络发生变化，等待新出口核验".into();
+                    target.ip = None;
+                    target.country = None;
+                }
+            }
+        }
+        if let Some(awake) = resumed {
+            self.arm_wake_grace_and_invalidate(
+                now,
+                (!awake).then_some("系统进入睡眠，已作废睡眠前的出口核验"),
+            );
+        } else if strict {
+            self.invalidate_egress_checks();
+            self.sync_wfp_runtime_posture(now);
+        } else {
+            return;
+        }
+        // First commit the hold, invalidate every old waiter, then request
+        // fresh evidence. A failed probe never restores an unverified route.
+        let snap = self.publish_snapshot(ctx.snapshot, now);
+        self.flush_superseded_waiters(&snap);
+        if strict
+            && !self.system_suspended
+            && !self.network_subscription_failed
+            && !self.engine.system_shutting_down
+        {
+            self.step_and_run(
+                EngineEvent::StartRound {
+                    purpose: CheckPurpose::Monitor,
+                },
+                now,
+            );
+            let _ = self.publish_snapshot(ctx.snapshot, now);
+        }
+    }
+
     fn arm_wake_grace_and_invalidate(&mut self, now: u64, log_detail: Option<&str>) {
         self.wake_grace_until = Some(Instant::now() + WAKE_GRACE_DURATION);
         self.engine.notify_system_resumed(now);
@@ -2110,12 +2232,17 @@ impl RealEngineActor {
                         enforce_access_path,
                         skip_network_probes,
                     };
-                    if self.probe_tx.try_send(job).is_err() {
+                    *self.pending_probe.lock().unwrap_or_else(|e| e.into_inner()) = Some(job);
+                    if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) =
+                        self.probe_tx.try_send(())
+                    {
+                        self.engine.active_round = None;
+                        self.engine.checking = false;
                         self.engine.push_log(
                             now,
                             LogLevel::Warn,
                             "probe",
-                            "probe worker queue saturated; skipping duplicate round",
+                            "出口核验服务不可用，未取得新的核验结果",
                         );
                     }
                 }
@@ -8212,6 +8339,9 @@ type SnapshotStoreRef<'a> = crate::coordinator::SnapshotStore;
 
 impl CoordinatorActor for RealEngineActor {
     fn on_event(&mut self, event: CoordinatorEvent, ctx: &CoordinatorContext<'_>) -> ActorControl {
+        if self.network_inbox.is_none() {
+            self.network_inbox = Some(ctx.network.clone());
+        }
         if self.burst_guard_ref.is_none() {
             self.burst_guard_ref = Some(ctx.burst_guard.clone());
         }
@@ -8222,6 +8352,15 @@ impl CoordinatorActor for RealEngineActor {
             self.port_egress_ref = Some(ctx.port_egress.clone());
         }
         match event {
+            CoordinatorEvent::NetworkWake => {}
+            CoordinatorEvent::NetworkChanged(changes) => {
+                self.apply_network_change(
+                    changes.resumed,
+                    changes.subscribed,
+                    ctx,
+                    now_unix_secs(),
+                );
+            }
             CoordinatorEvent::Pipe { req, reply } => {
                 self.handle_pipe_request(req, reply, ctx.snapshot);
             }
@@ -8231,8 +8370,8 @@ impl CoordinatorActor for RealEngineActor {
                 let grace_expired = self.poll_wake_grace_expiry(now);
                 self.step_and_run(EngineEvent::Tick, now);
                 if cfg!(windows)
-                    && guarded_families_waiting_for_egress(&self.engine, now)
-                        != self.wfp_egress_holds
+                    && (self.egress_holds(now) != self.wfp_egress_holds
+                        || !self.wfp_posture_error.is_empty())
                     && self.engine.config.firewall_backend
                         != cg_protocol::FirewallBackendPref::ComLegacy
                 {
@@ -8255,19 +8394,10 @@ impl CoordinatorActor for RealEngineActor {
                 let _ = self.publish_snapshot(ctx.snapshot, now);
             }
             CoordinatorEvent::SystemSuspending => {
-                let now = now_unix_secs();
-                self.arm_wake_grace_and_invalidate(
-                    now,
-                    Some("检测到系统进入睡眠/休眠，已预置唤醒宽限保护并锁定物理网卡直连"),
-                );
-                let snap = self.publish_snapshot(ctx.snapshot, now);
-                self.flush_superseded_waiters(&snap);
+                self.apply_network_change(Some(false), None, ctx, now_unix_secs());
             }
             CoordinatorEvent::SystemResumed => {
-                let now = now_unix_secs();
-                self.arm_wake_grace_and_invalidate(now, None);
-                let snap = self.publish_snapshot(ctx.snapshot, now);
-                self.flush_superseded_waiters(&snap);
+                self.apply_network_change(Some(true), None, ctx, now_unix_secs());
             }
             CoordinatorEvent::SystemShuttingDown => {
                 let now = now_unix_secs();
@@ -8606,6 +8736,9 @@ impl CoordinatorActor for RealEngineActor {
                 let _ = self.poll_wake_grace_expiry(now_secs);
                 let accepted_round =
                     cfg_rev == self.engine.cfg_rev && runtime_epoch == self.engine.runtime_epoch;
+                if accepted_round && !self.system_suspended && !self.network_subscription_failed {
+                    self.network_recheck_pending = false;
+                }
                 if accepted_round
                     && purpose != CheckPurpose::Launch
                     && !self.engine.is_tripped()
@@ -10487,6 +10620,7 @@ fn _unused_policy_preset_guard(_: PolicyPreset, _: HashMap<u32, String>) {}
 
 #[cfg(test)]
 mod tests {
+    mod network_changes;
     use super::*;
     use crate::coordinator::{start_coordinator_with, CoordinatorHandle};
     use crate::journal::tests::{MockRecoveryExecutor, MockRecoveryState};
@@ -10673,6 +10807,8 @@ mod tests {
 
     struct ControllableDriver {
         fw: Arc<InMemoryFirewallEngine>,
+        #[cfg(windows)]
+        native_test_firewall: Option<cg_platform::WindowsPlatformDriver>,
         fallback: UnsupportedPlatformDriver,
         ag_proxy: Mutex<AntigravityProxyStatus>,
         sweep_all_calls: AtomicUsize,
@@ -10695,6 +10831,8 @@ mod tests {
         fn new() -> Self {
             Self {
                 fw: Arc::new(InMemoryFirewallEngine::default()),
+                #[cfg(windows)]
+                native_test_firewall: None,
                 fallback: UnsupportedPlatformDriver::default(),
                 ag_proxy: Mutex::new(AntigravityProxyStatus::default()),
                 sweep_all_calls: AtomicUsize::new(0),
@@ -10726,6 +10864,10 @@ mod tests {
         }
 
         fn firewall(&self) -> &dyn FirewallEngine {
+            #[cfg(windows)]
+            if let Some(native) = &self.native_test_firewall {
+                return native.firewall();
+            }
             &*self.fw
         }
 
