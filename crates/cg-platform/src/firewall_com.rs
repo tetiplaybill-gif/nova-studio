@@ -169,9 +169,13 @@ pub fn rule_matches_spec(record: &FirewallRuleRecord, spec: &FirewallRuleSpec) -
     if !record.name.trim().eq_ignore_ascii_case(spec.name.trim()) {
         return false;
     }
+    // Windows profile flags: Domain, Private and Public; ignore reserved bits in ALL.
+    const NETWORK_PROFILES: i32 = 0b111;
+    let required_profiles = spec.profiles & NETWORK_PROFILES;
     if record.direction != spec.direction
         || record.action != spec.action
         || record.enabled != spec.enabled
+        || (record.profiles & required_profiles) != required_profiles
     {
         return false;
     }
@@ -1062,6 +1066,17 @@ mod tests {
             ),
             &spec
         ));
+        let mut partial_profile = rec(
+            &spec.name,
+            exe.to_str().unwrap(),
+            spec.direction,
+            spec.action,
+            true,
+        );
+        partial_profile.profiles = 0b011;
+        assert!(!rule_matches_spec(&partial_profile, &spec));
+        partial_profile.profiles = 0b111;
+        assert!(rule_matches_spec(&partial_profile, &spec));
         // Disabled rule does not pass verification.
         assert!(!rule_matches_spec(
             &rec(

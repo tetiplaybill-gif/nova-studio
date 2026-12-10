@@ -1138,15 +1138,11 @@ mod tests {
         let light_crystal = button_visuals(ButtonKind::Primary, true, &CRYSTAL_GLASS_LIGHT);
         assert_eq!(
             light_crystal.border,
-            rgb(CRYSTAL_GLASS_LIGHT.accent_soft_border)
+            rgb(CRYSTAL_GLASS_LIGHT.primary_btn_bottom)
         );
         assert_eq!(
             light_crystal.hover_border,
-            lerp_rgb(
-                CRYSTAL_GLASS_LIGHT.accent_soft_border,
-                CRYSTAL_GLASS_LIGHT.primary_btn_text,
-                0.22
-            )
+            rgb(CRYSTAL_GLASS_LIGHT.primary_btn_hover_bottom)
         );
         assert_eq!(light_crystal.text, CRYSTAL_GLASS_LIGHT.primary_btn_text);
         assert_eq!(light_crystal.shadows.len(), 2);
@@ -1154,7 +1150,7 @@ mod tests {
         let dark_crystal = button_visuals(ButtonKind::Primary, true, &CRYSTAL_GLASS_DARK);
         assert_eq!(
             dark_crystal.border,
-            rgb(CRYSTAL_GLASS_DARK.accent_soft_border)
+            rgb(CRYSTAL_GLASS_DARK.primary_btn_bottom)
         );
         assert_eq!(dark_crystal.text, CRYSTAL_GLASS_DARK.primary_btn_text);
 

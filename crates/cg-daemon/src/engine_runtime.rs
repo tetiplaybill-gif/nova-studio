@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use cg_core::agents::{CLI_AGENTS, GUI_AGENTS};
 use cg_core::anchors;
 use cg_core::engine::{
-    CheckPurpose, EffectCommand, EngineEvent, EngineState, GuardEngine, PendingTxKind,
+    CheckPurpose, EffectCommand, EngineEvent, EngineState, GuardEngine, LaunchDecision,
+    PendingTxKind,
 };
 use cg_core::envcheck;
 use cg_core::hygiene_plan;
@@ -43,9 +44,9 @@ use cg_platform::{update_check, wfp_win, PlatformDriver, PlatformError};
 use crate::config_store::{validate_targets_for_config, ConfigStore, LoadedConfig};
 use crate::coordinator::{
     check_vault_egress_contract, current_primary_egress, evaluate_fast_hook_gate_with_ports_at,
-    ActorControl, CoordinatorActor, CoordinatorContext, CoordinatorEvent, CoordinatorHandle,
-    FastGateOutcome, HookGateMetrics, InFlightGuard, PortEgressObservation, TelemetryBundle,
-    VaultLaunchWorkerOutcome,
+    ActorControl, AuditOrigin, CoordinatorActor, CoordinatorContext, CoordinatorEvent,
+    CoordinatorHandle, FastGateOutcome, HookGateMetrics, InFlightGuard, PortEgressObservation,
+    TelemetryBundle, VaultLaunchWorkerOutcome,
 };
 use crate::diagnostics;
 use crate::disarm;
@@ -63,7 +64,7 @@ use crate::protocol::{
     ErrorCode, GuardSnapshot, HookDecision, HookIntegrationStatus, HotkeyStatus, LeakReport,
     LeakShieldStatus, Lifecycle, LogLevel, MihomoStatus, OnboardingProbeResult, OperationReceipt,
     OperationStatus, PipeRequest, PipeResponse, PolicyPreset, ProbeResult, ProtectionState,
-    RiskAssessment, SelfCheckStatus, Target, ToastNotificationEvent, UpdateCheckPhase,
+    RiskAssessment, SelfCheckStatus, Target, TargetState, ToastNotificationEvent, UpdateCheckPhase,
     UpdateSummary, VaultAppTarget, VaultRuntimeState, VaultRuntimeStatus, WslBridgeStatus,
     KNOWN_CLI_AGENT_IDS,
 };
@@ -560,6 +561,7 @@ struct ProbeJob {
     cfg: Config,
     cfg_rev: u64,
     runtime_epoch: u64,
+    network_generation: u64,
     purpose: CheckPurpose,
     targets: Vec<Target>,
     enforce_access_path: bool,
@@ -603,6 +605,8 @@ pub struct RealEngineActor {
     process_scanner: Arc<ProcessScanner>,
     cached_agents: Vec<AgentRuntimeStatus>,
     synced_agent_exes: BTreeMap<String, Vec<PathBuf>>,
+    wfp_posture_error: String,
+    wfp_egress_holds: Vec<String>,
     event_tx: SyncSender<CoordinatorEvent>,
     probe_tx: SyncSender<ProbeJob>,
     _probe_worker: Option<JoinHandle<()>>,
@@ -626,6 +630,7 @@ pub struct RealEngineActor {
     mihomo_switch_in_flight: Arc<AtomicBool>,
     ag_repair_in_flight: Arc<AtomicBool>,
     deep_audit_in_flight: Arc<AtomicBool>,
+    last_background_audit: Option<(AuditOrigin, Instant)>,
     wsl_sync_in_flight: Arc<AtomicBool>,
     diag_export_in_flight: Arc<AtomicBool>,
     health_card_in_flight: Arc<AtomicBool>,
@@ -803,7 +808,7 @@ impl RealEngineActor {
         );
         let mut synced_agent_exes = BTreeMap::new();
         for a in &cached_agents {
-            if a.kind == AgentKind::Gui {
+            if !a.install_paths.is_empty() {
                 synced_agent_exes.insert(
                     a.id.clone(),
                     a.install_paths.iter().map(PathBuf::from).collect(),
@@ -843,6 +848,7 @@ impl RealEngineActor {
                     let _ = worker_tx.send(CoordinatorEvent::RoundFinished {
                         cfg_rev: job.cfg_rev,
                         runtime_epoch: job.runtime_epoch,
+                        network_generation: job.network_generation,
                         purpose: job.purpose,
                         access,
                         probes,
@@ -892,6 +898,8 @@ impl RealEngineActor {
             process_scanner: process_scanner.clone(),
             cached_agents,
             synced_agent_exes,
+            wfp_posture_error: String::new(),
+            wfp_egress_holds: Vec::new(),
             event_tx,
             probe_tx,
             _probe_worker: probe_worker,
@@ -915,6 +923,7 @@ impl RealEngineActor {
             mihomo_switch_in_flight: Arc::new(AtomicBool::new(false)),
             ag_repair_in_flight: Arc::new(AtomicBool::new(false)),
             deep_audit_in_flight: Arc::new(AtomicBool::new(false)),
+            last_background_audit: None,
             wsl_sync_in_flight: Arc::new(AtomicBool::new(false)),
             diag_export_in_flight: Arc::new(AtomicBool::new(false)),
             health_card_in_flight: Arc::new(AtomicBool::new(false)),
@@ -1107,6 +1116,23 @@ impl RealEngineActor {
         );
     }
 
+    fn guarded_launch_decision(&self, agent: Option<&str>, now: u64) -> LaunchDecision {
+        let decision = GuardEngine::evaluate_launch_gate_for_agent(&self.engine, agent, now);
+        if decision.allowed {
+            let snapshot = self.build_snapshot(now);
+            if let Some(reason) = crate::coordinator::strict_wfp_block_reason(&snapshot, agent)
+                .or_else(|| crate::coordinator::dirty_ip_block_reason(&snapshot, now))
+            {
+                return LaunchDecision {
+                    allowed: false,
+                    reason,
+                    requires_recheck: false,
+                };
+            }
+        }
+        decision
+    }
+
     /// Synchronizes the dynamic WFP Per-App Split-Permit Sandwich (`WfpRuntimePostureSpec`).
     /// Clears dynamic posture filters immediately whenever Disarmed, Paused, Stopping, or Unconfigured.
     fn sync_wfp_runtime_posture(&mut self, now: u64) {
@@ -1115,15 +1141,25 @@ impl RealEngineActor {
         {
             return;
         }
+        let armed = self.engine.lifecycle == Lifecycle::Armed && !self.engine.is_paused(now);
+        let strict_tunnel_only =
+            armed && self.engine.config.enforce_access_path && !self.engine.config.monitor_only;
         let Some(hybrid) = cg_platform::active_hybrid_firewall() else {
+            if cfg!(windows) {
+                self.wfp_posture_error = "防火墙后端不可用".into();
+            }
             return;
         };
-
-        let should_arm_posture = self.engine.lifecycle == Lifecycle::Armed
-            && !self.engine.is_paused(now)
+        let should_arm_posture = armed
             && self.engine.config.firewall_backend != cg_protocol::FirewallBackendPref::ComLegacy;
 
         if !should_arm_posture {
+            self.wfp_egress_holds.clear();
+            self.wfp_posture_error = if strict_tunnel_only {
+                "当前为 COM 兼容模式，按应用的严格网络过滤不可用".into()
+            } else {
+                String::new()
+            };
             if let Ok(wfp) =
                 hybrid.sync_tunnel_only_split_permit(&wfp_win::WfpRuntimePostureSpec::default())
             {
@@ -1147,25 +1183,68 @@ impl RealEngineActor {
             if !discovered.is_empty() {
                 guarded_apps.push((agent.clone(), discovered));
             }
+            if let Some(cli) = match agent.as_str() {
+                "claude" => Some("claude-code"),
+                "chatgpt" => Some("codex"),
+                _ => None,
+            } {
+                let cli_paths = self
+                    .synced_agent_exes
+                    .get(cli)
+                    .cloned()
+                    .unwrap_or_else(|| self.driver.discover_cli_exes(cli).unwrap_or_default());
+                let native: Vec<_> = cli_paths
+                    .into_iter()
+                    .filter(|path| !wfp_win::is_non_pe_script_shim(path))
+                    .collect();
+                if !native.is_empty() {
+                    guarded_apps.push((cli.into(), native));
+                }
+            }
         }
 
-        let (active_tun_name, active_tun_luid) =
-            match self.driver.detect_tun_adapter_with_luid().ok().flatten() {
-                Some((name, luid)) => (Some(name), Some(luid)),
-                None => (None, None),
-            };
+        let active_tun = self
+            .driver
+            .detect_tun_adapter_with_luid()
+            .ok()
+            .flatten()
+            .filter(|(name, _)| {
+                self.engine.access.level == AccessLevel::Tun
+                    && self
+                        .engine
+                        .access
+                        .tun_iface
+                        .as_deref()
+                        .is_some_and(|verified| verified.eq_ignore_ascii_case(name))
+            });
+        let (active_tun_name, active_tun_luid) = match active_tun {
+            Some((name, luid)) => (Some(name), Some(luid)),
+            None => (None, None),
+        };
 
         // Hold physical-NIC outbound packets in WFP whenever Armed & !paused & enforce_access_path
         // & !monitor_only — including during the 20s post-sleep wake grace or while TUN is reconnecting —
         // so Electron/CLI heartbeats can never leak domestic ISP IPs (`#85` #1 + `#88` [CRIT-2]).
-        let strict_tunnel_only =
-            self.engine.config.enforce_access_path && !self.engine.config.monitor_only;
-        let active_proxy_endpoint = parse_non_loopback_proxy_endpoint(
-            self.engine.access.proxy_addr.as_deref(),
-            &self.engine.config.proxy_host,
-            self.engine.config.proxy_port,
-        );
+        let active_proxy_endpoint = (self.engine.access.level == AccessLevel::SystemProxy)
+            .then(|| {
+                self.engine
+                    .access
+                    .proxy_addr
+                    .as_deref()
+                    .and_then(|addr| parse_non_loopback_proxy_endpoint(Some(addr), "", 0))
+            })
+            .flatten();
 
+        let egress_holds = guarded_families_waiting_for_egress(&self.engine, now);
+        let locked_or_quarantined_apps = guarded_apps
+            .iter()
+            .filter(|(agent, _)| {
+                egress_holds
+                    .iter()
+                    .any(|family| family == guard_family(agent))
+            })
+            .cloned()
+            .collect();
         let spec = wfp_win::WfpRuntimePostureSpec {
             guarded_apps,
             strict_tunnel_only,
@@ -1176,27 +1255,48 @@ impl RealEngineActor {
             block_direct_dns_doh: self.engine.config.leak_shield_dns_doh,
             block_global_ipv6: self.engine.config.leak_shield_ipv6,
             allow_lan_dev_servers: false,
-            locked_or_quarantined_apps: Vec::new(),
+            locked_or_quarantined_apps,
             global_cut_active: false,
             daemon_self_exe: std::env::current_exe().ok(),
         };
 
-        if let Ok(wfp) = hybrid.sync_tunnel_only_split_permit(&spec) {
-            self.step_and_run(
-                EngineEvent::WfpUpdated {
-                    status: Box::new(wfp),
-                },
-                now,
-            );
-        }
+        let wfp = match hybrid.sync_tunnel_only_split_permit(&spec) {
+            Ok(wfp) => {
+                self.wfp_egress_holds = egress_holds;
+                self.wfp_posture_error = if !wfp.dynamic_session_open || !wfp.sublayer_registered {
+                    "WFP 按应用过滤不可用，当前使用兼容后端".into()
+                } else if strict_tunnel_only
+                    && spec.guarded_apps.is_empty()
+                    && !self.engine.config.guarded_agents.is_empty()
+                {
+                    "尚未找到已选择的受管程序，严格过滤尚未覆盖应用".into()
+                } else {
+                    String::new()
+                };
+                wfp
+            }
+            Err(_) => {
+                self.wfp_egress_holds = egress_holds;
+                self.wfp_posture_error = "WFP 规则更新失败，请检查防火墙后重试".into();
+                hybrid.wfp_status()
+            }
+        };
+        self.step_and_run(
+            EngineEvent::WfpUpdated {
+                status: Box::new(wfp),
+            },
+            now,
+        );
     }
 
     fn sync_leak_shield_rules(&mut self, now: u64) -> Result<OperationReceipt, PlatformError> {
         let mut exes = Vec::new();
         for agent in &self.engine.config.guarded_agents {
-            let discovered = self.driver.discover_agent_exes(agent).unwrap_or_default();
-            self.synced_agent_exes
-                .insert(agent.clone(), discovered.clone());
+            let discovered = refresh_guarded_paths(
+                &mut self.synced_agent_exes,
+                agent,
+                self.driver.discover_agent_exes(agent).unwrap_or_default(),
+            );
             for p in discovered {
                 if !exes.contains(&p) {
                     exes.push(p);
@@ -1322,23 +1422,23 @@ impl RealEngineActor {
         }
         let mut changed_guarded = Vec::new();
         for status in agents {
-            if status.kind != AgentKind::Gui {
-                continue;
-            }
             let next_exes: Vec<PathBuf> = status.install_paths.iter().map(PathBuf::from).collect();
             let prev_same = self
                 .synced_agent_exes
                 .get(&status.id)
                 .is_some_and(|prev| prev == &next_exes);
-            if !prev_same {
+            // An empty telemetry result is also produced on inspection errors. It cannot
+            // revoke a rule for a previously verified executable.
+            if !next_exes.is_empty() && !prev_same {
                 self.synced_agent_exes
                     .insert(status.id.clone(), next_exes.clone());
+                let guarded_family = guard_family(&status.id);
                 if self
                     .engine
                     .config
                     .guarded_agents
                     .iter()
-                    .any(|g| g == &status.id)
+                    .any(|g| g == guarded_family)
                 {
                     changed_guarded.push((status.id.clone(), next_exes));
                 }
@@ -1480,8 +1580,15 @@ impl RealEngineActor {
             .unwrap_or_default()
     }
 
-    fn record_port_egress(&self, obs: PortEgressObservation) {
-        if obs.ip.is_none() {
+    fn record_port_egress(&self, obs: PortEgressObservation, now: u64) {
+        if obs.generation
+            != Some((
+                self.engine.cfg_rev,
+                self.engine.runtime_epoch,
+                self.engine.network_generation,
+            ))
+            || obs.observed_at > now
+        {
             return;
         }
         if let Some(ref cell) = self.port_egress_ref {
@@ -1489,7 +1596,13 @@ impl RealEngineActor {
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            g.insert(obs.port, obs);
+            if g.get(&obs.port).is_none_or(|old| {
+                old.generation != obs.generation
+                    || old.observed_at < obs.observed_at
+                    || (old.observed_at == obs.observed_at && obs.ip.is_none())
+            }) {
+                g.insert(obs.port, obs);
+            }
         }
     }
 
@@ -1563,7 +1676,8 @@ impl RealEngineActor {
                     .dedicated_proxy_port
                     .filter(|&p| p > 0 && p != self.engine.config.proxy_port)
                 {
-                    Some(port) => match port_map.get(&port) {
+                    Some(port) => match port_map.get(&port).filter(|obs| obs.is_current(snap, now))
+                    {
                         Some(obs) => (obs.ip.clone(), obs.country.clone(), obs.asn),
                         None => (None, None, None),
                     },
@@ -1647,6 +1761,7 @@ impl RealEngineActor {
         if snap.wfp.active_backend.is_empty() {
             snap.wfp = self.driver.wfp_status();
         }
+        snap.wfp.posture_error = self.wfp_posture_error.clone();
         snap.last_cleanroom_report = self.last_cleanroom_report.clone();
         snap.cleanroom_backup_count = self.cleanroom_backup_count;
 
@@ -1827,11 +1942,18 @@ impl RealEngineActor {
         }
     }
 
+    fn invalidate_egress_checks(&mut self) {
+        self.engine.checked_at = None;
+        self.engine.network_generation = self.engine.network_generation.wrapping_add(1);
+        self.engine.risk_assessment.scope = None;
+        self.engine.active_round = None;
+        self.engine.checking = false;
+    }
+
     fn arm_wake_grace_and_invalidate(&mut self, now: u64, log_detail: Option<&str>) {
         self.wake_grace_until = Some(Instant::now() + WAKE_GRACE_DURATION);
         self.engine.notify_system_resumed(now);
-        // Force O(1) `FastHookGate` into `NeedsSyncProbe` across brief sleeps (<45s TTL).
-        self.engine.checked_at = None;
+        self.invalidate_egress_checks();
         if let Some(msg) = log_detail {
             self.engine.push_log(now, LogLevel::Info, "power", msg);
         }
@@ -1947,12 +2069,23 @@ impl RealEngineActor {
 
     fn step_and_run(&mut self, event: EngineEvent, now: u64) {
         self.sync_monotonic_pause(now);
+        let previous_access = matches!(
+            &event,
+            EngineEvent::RoundCompleted { .. } | EngineEvent::TargetRechecked { .. }
+        )
+        .then(|| self.engine.access.clone());
         let state = std::mem::replace(
             &mut self.engine,
             EngineState::new(Config::default(), false, false, now),
         );
         let (next_state, cmds) = GuardEngine::step(state, event, now);
         self.engine = next_state;
+        if previous_access.is_some_and(|old| !old.same_route(&self.engine.access)) {
+            self.engine.network_generation = self.engine.network_generation.wrapping_add(1);
+            self.engine.risk_assessment.scope = None;
+            self.engine.active_round = None;
+            self.engine.checking = false;
+        }
         self.execute_commands(cmds, now);
     }
 
@@ -1971,6 +2104,7 @@ impl RealEngineActor {
                         cfg: self.engine.config.clone(),
                         cfg_rev,
                         runtime_epoch,
+                        network_generation: self.engine.network_generation,
                         purpose,
                         targets,
                         enforce_access_path,
@@ -2134,8 +2268,11 @@ impl RealEngineActor {
             let mut steps = Vec::new();
             let mut step_id = 1u32;
             for agent in agents {
-                let exes = self.driver.discover_agent_exes(agent).unwrap_or_default();
-                self.synced_agent_exes.insert(agent.clone(), exes.clone());
+                let exes = refresh_guarded_paths(
+                    &mut self.synced_agent_exes,
+                    agent,
+                    self.driver.discover_agent_exes(agent).unwrap_or_default(),
+                );
                 if !exes.is_empty() {
                     let rule_name = firewall_com::lockdown_rule_name(agent);
                     for exe in &exes {
@@ -2356,8 +2493,11 @@ impl RealEngineActor {
 
         if quarantine_on_fail {
             for agent in agents {
-                let exes = self.driver.discover_agent_exes(agent).unwrap_or_default();
-                self.synced_agent_exes.insert(agent.clone(), exes.clone());
+                let exes = refresh_guarded_paths(
+                    &mut self.synced_agent_exes,
+                    agent,
+                    self.driver.discover_agent_exes(agent).unwrap_or_default(),
+                );
                 let (out_name, in_name) = firewall_com::quarantine_rule_names(agent);
                 for exe in &exes {
                     let exe_str = exe.to_string_lossy().to_string();
@@ -2559,6 +2699,66 @@ impl RealEngineActor {
         );
     }
 
+    fn verify_held_quarantines(&self, agents: &[String]) -> Result<(), String> {
+        if !self.engine.network_isolation_supported {
+            return Ok(());
+        }
+        let held = self
+            .engine
+            .tripped
+            .as_ref()
+            .map(|t| t.quarantined_agents.as_slice())
+            .unwrap_or_default();
+        let mut required = held.to_vec();
+        if self.engine.config.quarantine_on_fail {
+            for agent in agents {
+                if !required.contains(agent) {
+                    required.push(agent.clone());
+                }
+            }
+        }
+        let mut desired = Vec::new();
+        for agent in required {
+            let discovered = self
+                .driver
+                .discover_agent_exes(&agent)
+                .map_err(|_| format!("无法核验 {agent} 的受保护程序路径"))?;
+            let paths = if discovered.is_empty() {
+                self.synced_agent_exes
+                    .get(&agent)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            } else {
+                &discovered
+            };
+            if paths.is_empty() && held.contains(&agent) {
+                return Err(format!("无法定位上次已隔离的 {agent} 程序"));
+            }
+            desired.extend(firewall_com::agent_quarantine_specs(&agent, paths));
+        }
+        if desired.is_empty() {
+            return Ok(());
+        }
+        let firewall = self.driver.firewall();
+        // BFE enforces WFP filters independently; COM rules depend on enabled MpsSvc profiles.
+        if firewall.engine_name() != wfp_win::BACKEND_WFP_DYNAMIC {
+            let profiles = firewall
+                .profile_status()
+                .map_err(|_| "无法核验防火墙配置文件状态")?;
+            if !profiles.all_enabled() {
+                return Err("防火墙配置文件未全部启用，隔离规则无法覆盖网络切换".into());
+            }
+        }
+        let rules = firewall
+            .enumerate_rules("NovaGuard Block")
+            .map_err(|_| "无法读取应用隔离规则".to_string())?;
+        let covered = firewall_com::count_verified(&rules, &desired);
+        if covered != desired.len() {
+            return Err(format!("应用隔离规则仅核实 {covered}/{} 条", desired.len()));
+        }
+        Ok(())
+    }
+
     fn run_flow_a_network_restore(
         &mut self,
         tx_id: &str,
@@ -2567,6 +2767,22 @@ impl RealEngineActor {
         now: u64,
     ) {
         let mut receipt = OperationReceipt::new(tx_id, OperationStatus::Unknown);
+        if let Err(reason) = self.verify_held_quarantines(agents) {
+            let message = format!("{reason}，未解除整机断网规则");
+            receipt.push_item("verify_app_isolation", OperationStatus::Failed, &message);
+            receipt.status = OperationStatus::Failed;
+            receipt.error = Some(message.clone());
+            self.mutation_error = Some(message);
+            self.step_and_run(
+                EngineEvent::FlowANetworkRestored {
+                    runtime_epoch,
+                    receipt,
+                    app_isolation_intact: false,
+                },
+                now,
+            );
+            return;
+        }
         let cut_clear = firewall_com::clear_global_cut(self.driver.firewall());
         let cut_ok = match cut_clear {
             Ok(report) if report.clean() => {
@@ -2599,64 +2815,21 @@ impl RealEngineActor {
             }
         };
 
-        let mut app_isolation_intact = true;
-        if self.engine.network_isolation_supported && self.engine.config.quarantine_on_fail {
-            let has_any_installed_exes = agents.iter().any(|a| {
-                !self
-                    .driver
-                    .discover_agent_exes(a)
-                    .unwrap_or_default()
-                    .is_empty()
-            });
-            if has_any_installed_exes {
-                match self.driver.firewall().enumerate_rules("NovaGuard Block") {
-                    Ok(rules) => {
-                        let active = rules.iter().filter(|r| r.enabled).count();
-                        app_isolation_intact = active > 0;
-                        receipt.push_item(
-                            "verify_app_isolation",
-                            if app_isolation_intact {
-                                OperationStatus::Verified
-                            } else {
-                                OperationStatus::Failed
-                            },
-                            format!("{active} active app quarantine rule(s)"),
-                        );
-                    }
-                    Err(err) => {
-                        app_isolation_intact = false;
-                        receipt.push_item(
-                            "verify_app_isolation",
-                            OperationStatus::Unknown,
-                            err.to_string(),
-                        );
-                    }
-                }
-            }
-        }
-
-        receipt.status = if cut_ok && app_isolation_intact {
+        receipt.status = if cut_ok {
             OperationStatus::Verified
         } else {
             OperationStatus::Failed
         };
-        if !app_isolation_intact {
-            receipt.error = Some("应用级隔离规则不完整，拒绝开放业务网络".into());
-        }
-        if !receipt.status.is_verified_or_na() || !app_isolation_intact {
-            self.mutation_error = Some(
-                receipt
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "流程 A 恢复业务网络未核验成功".to_string()),
-            );
+        if !cut_ok {
+            receipt.error = Some("流程 A 恢复业务网络未核验成功".into());
+            self.mutation_error = receipt.error.clone();
         }
 
         self.step_and_run(
             EngineEvent::FlowANetworkRestored {
                 runtime_epoch,
                 receipt,
-                app_isolation_intact,
+                app_isolation_intact: true,
             },
             now,
         );
@@ -2859,11 +3032,7 @@ impl RealEngineActor {
             let waiters = std::mem::take(&mut self.launch_waiters);
             let mut blocked_reason: Option<String> = None;
             for (agent_id, tx) in waiters {
-                let decision = GuardEngine::evaluate_launch_gate_for_agent(
-                    &self.engine,
-                    agent_id.as_deref(),
-                    now,
-                );
+                let decision = self.guarded_launch_decision(agent_id.as_deref(), now);
                 if !decision.allowed && blocked_reason.is_none() {
                     blocked_reason = Some(decision.reason.clone());
                 }
@@ -2942,6 +3111,77 @@ impl RealEngineActor {
         }
     }
 
+    fn start_risk_audit(&mut self, now: u64, reply: Option<SyncSender<PipeResponse>>) {
+        let snap = self.build_snapshot(now);
+        let manual = reply.is_some();
+        if !manual {
+            if !self.driver.capabilities().access_path_inspection
+                || !periodic_audit_due(&snap, now, self.last_background_audit.as_ref())
+            {
+                return;
+            }
+        }
+        let Some(in_flight) = InFlightGuard::try_acquire(&self.deep_audit_in_flight) else {
+            if let Some(tx) = reply {
+                let _ = tx.send(PipeResponse::Error {
+                    code: ErrorCode::Busy,
+                    message: "网络体检正在进行中，请稍候".into(),
+                    receipt: None,
+                });
+            }
+            return;
+        };
+        let origin = AuditOrigin::capture(&snap);
+        if !manual {
+            self.last_background_audit = Some((origin.clone(), Instant::now()));
+        }
+        let credential_dir = self.data_dir.clone();
+        let driver = self.driver.clone();
+        let ledger = self.egress_ledger.clone();
+        let scanner = self.process_scanner.clone();
+        let event_tx = self.event_tx.clone();
+        let worker_reply = reply.clone();
+        if std::thread::Builder::new()
+            .name("cg-deep-risk-audit".into())
+            .spawn(move || {
+                if manual {
+                    ip_intel::clear_ip_intel_cache();
+                }
+                let procs = if driver.capabilities().process_guard {
+                    scanner.refresh()
+                } else {
+                    scanner.cached_snapshot()
+                };
+                let pids = collect_electron_agent_pids(&procs);
+                let assessment = compute_deep_risk_assessment_with_key(
+                    &*driver,
+                    &snap,
+                    &ledger,
+                    &pids,
+                    true,
+                    now_unix_secs(),
+                    crate::intel_credential::read(&credential_dir),
+                );
+                let _ = event_tx.send(CoordinatorEvent::DeepRiskAuditFinished {
+                    origin,
+                    assessment: Box::new(assessment),
+                    now_secs: now_unix_secs(),
+                    in_flight: Some(in_flight),
+                    reply: worker_reply,
+                });
+            })
+            .is_err()
+        {
+            if let Some(tx) = reply {
+                let _ = tx.send(PipeResponse::Error {
+                    code: ErrorCode::Busy,
+                    message: "无法启动体检线程，请稍后重试".into(),
+                    receipt: None,
+                });
+            }
+        }
+    }
+
     fn handle_pipe_request(
         &mut self,
         req: PipeRequest,
@@ -2972,6 +3212,7 @@ impl RealEngineActor {
                     | PipeRequest::ConfigureCliHooks { .. }
                     | PipeRequest::SyncWslBridge
                     | PipeRequest::StopVault { .. }
+                    | PipeRequest::LaunchVaultBrowser { .. }
                     | PipeRequest::ForceKillAgent { .. }
                     | PipeRequest::SweepOrphans
             )
@@ -3105,6 +3346,7 @@ impl RealEngineActor {
                     let cfg = self.engine.config.clone();
                     let cfg_rev = self.engine.cfg_rev;
                     let runtime_epoch = self.engine.runtime_epoch;
+                    let network_generation = self.engine.network_generation;
                     let enforce_access = self.engine.network_isolation_supported
                         && self.engine.config.enforce_access_path;
                     let skip_network = self.engine.lifecycle == Lifecycle::Unconfigured;
@@ -3137,6 +3379,7 @@ impl RealEngineActor {
                                 let _ = event_tx.send(CoordinatorEvent::SingleTargetProbed {
                                     cfg_rev,
                                     runtime_epoch,
+                                    network_generation,
                                     target_id: tid,
                                     access,
                                     probe,
@@ -3354,11 +3597,7 @@ impl RealEngineActor {
             }
             PipeRequest::CheckLaunchGate { agent_id } => {
                 self.sync_monotonic_pause(now);
-                let decision = GuardEngine::evaluate_launch_gate_for_agent(
-                    &self.engine,
-                    agent_id.as_deref(),
-                    now,
-                );
+                let decision = self.guarded_launch_decision(agent_id.as_deref(), now);
                 let snap = self.publish_snapshot(snapshot_store, now);
                 if decision.allowed || !decision.requires_recheck {
                     if !decision.allowed && self.engine.lifecycle == Lifecycle::Armed {
@@ -3397,11 +3636,7 @@ impl RealEngineActor {
                 if self.engine.checking {
                     self.launch_waiters.push((agent_id, reply));
                 } else {
-                    let final_dec = GuardEngine::evaluate_launch_gate_for_agent(
-                        &self.engine,
-                        agent_id.as_deref(),
-                        now,
-                    );
+                    let final_dec = self.guarded_launch_decision(agent_id.as_deref(), now);
                     let _ = reply.send(PipeResponse::LaunchGate {
                         allowed: final_dec.allowed,
                         reason: final_dec.reason,
@@ -3823,6 +4058,26 @@ impl RealEngineActor {
                     snapshot: Some(Box::new(snap)),
                 });
             }
+            PipeRequest::SaveIpIntelKey { key } => {
+                match crate::intel_credential::save(&self.data_dir, key.as_ref()) {
+                    Ok(()) => {
+                        self.last_background_audit = None;
+                        ip_intel::clear_ip_intel_cache();
+                        let _ = reply.send(PipeResponse::Ack {
+                            receipt: None,
+                            snapshot: None,
+                        });
+                        self.start_risk_audit(now, None);
+                    }
+                    Err(message) => {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::ValidationFailed,
+                            message,
+                            receipt: None,
+                        });
+                    }
+                }
+            }
             PipeRequest::SaveFeishuConfig {
                 enabled,
                 webhook,
@@ -4232,6 +4487,7 @@ impl RealEngineActor {
                 self.sync_monotonic_pause(now);
                 // If targeting an enabled vault with a dedicated proxy port whose cache is missing/stale,
                 // coalesce concurrent probes per port onto a single off-thread worker!
+                let cur_snap = self.build_snapshot(now);
                 let dedicated_port_needed = vault_id
                     .as_deref()
                     .map(str::trim)
@@ -4248,14 +4504,11 @@ impl RealEngineActor {
                             .filter(|&p| p > 0 && p != self.engine.config.proxy_port)
                     })
                     .filter(|port| {
-                        let ttl = self.engine.config.hook_freshness_ttl_secs.clamp(10, 300);
                         let map = self.current_port_egress_map();
-                        !map.get(port).is_some_and(|obs| {
-                            obs.ip.is_some() && now.saturating_sub(obs.observed_at) <= ttl
-                        })
+                        !map.get(port)
+                            .is_some_and(|obs| obs.ip.is_some() && obs.is_current(&cur_snap, now))
                     });
 
-                let cur_snap = self.build_snapshot(now);
                 if let Some(port) = dedicated_port_needed {
                     let should_spawn = {
                         let mut map = self
@@ -4270,11 +4523,13 @@ impl RealEngineActor {
                     if should_spawn {
                         let proxy_host = self.engine.config.proxy_host.clone();
                         let event_tx = self.event_tx.clone();
-                        let burst = self.burst_guard_ref.clone();
-                        let port_cell = self.port_egress_ref.clone();
+                        let generation = (
+                            cur_snap.cfg_rev,
+                            cur_snap.runtime_epoch,
+                            cur_snap.network_generation,
+                        );
                         let waiters_map = self.hook_port_probe_waiters.clone();
                         let waiters_on_err = waiters_map.clone();
-                        let snap_clone = cur_snap;
                         if std::thread::Builder::new()
                             .name("cg-hook-port-probe".to_string())
                             .spawn(move || {
@@ -4293,8 +4548,8 @@ impl RealEngineActor {
                                                 for (_, _, _, tx) in pending {
                                                     let _ = tx.send(PipeResponse::Error {
                                                         code: ErrorCode::Internal,
-                                                        message:
-                                                            "独立端口门禁探测线程异常中止".into(),
+                                                        message: "独立端口门禁探测线程异常中止"
+                                                            .into(),
                                                         receipt: None,
                                                     });
                                                 }
@@ -4307,72 +4562,20 @@ impl RealEngineActor {
                                     waiters: waiters_map.clone(),
                                     armed: true,
                                 };
-                                let ts = now_unix_secs();
-                                let obs = probe_dedicated_proxy_port(&proxy_host, port, ts);
-                                if obs.ip.is_some() {
-                                    if let Some(ref cell) = port_cell {
-                                        if let Ok(mut g) = cell.write() {
-                                            g.insert(port, obs.clone());
-                                        }
-                                    }
-                                    let _ = event_tx.try_send(CoordinatorEvent::PortEgressProbed {
-                                        observations: vec![obs.clone()],
-                                        now_secs: ts,
-                                    });
-                                }
-                                let mut map = HashMap::new();
-                                if obs.ip.is_some() {
-                                    map.insert(port, obs);
-                                }
-                                let pending = waiters_map
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .remove(&port)
-                                    .unwrap_or_default();
-                                drain_guard.armed = false;
-                                let fallback_tracker = Mutex::new(BurstGuardTracker::new());
-                                let tracker_ref: &Mutex<BurstGuardTracker> =
-                                    burst.as_deref().unwrap_or(&fallback_tracker);
-                                for (w_agent, w_vault, w_ev, tx) in pending {
-                                    let resp = match evaluate_fast_hook_gate_with_ports_at(
-                                        &snap_clone,
-                                        tracker_ref,
-                                        &map,
-                                        &w_agent,
-                                        w_vault.as_deref(),
-                                        w_ev.as_deref(),
-                                        ts,
-                                        now_unix_millis(),
-                                    ) {
-                                        FastGateOutcome::Immediate(
-                                            PipeResponse::FastGateVerdict {
-                                                allowed,
-                                                decision,
-                                                safety_score,
-                                                reason,
-                                                ..
-                                            },
-                                        ) => PipeResponse::FastGateVerdict {
-                                            allowed,
-                                            decision,
-                                            safety_score,
-                                            reason,
-                                            latency_path: "dedicated_port_probe".into(),
-                                        },
-                                        FastGateOutcome::Immediate(other) => other,
-                                        FastGateOutcome::NeedsSyncProbe => {
-                                            PipeResponse::FastGateVerdict {
-                                                allowed: false,
-                                                decision: HookDecision::Block,
-                                                safety_score: snap_clone.risk_assessment.score,
-                                                reason: format!(
-                                                    "🛡️ [NovaGuard 独立端口探测失败] 无法通过独立代理端口 {port} 验证出口合规性"
-                                                ),
-                                                latency_path: "dedicated_port_probe".into(),
-                                            }
-                                        }
-                                    };
-                                    let _ = tx.send(resp);
+                                let obs = probe_dedicated_proxy_port(
+                                    &proxy_host,
+                                    port,
+                                    now_unix_secs(),
+                                    generation,
+                                );
+                                if event_tx
+                                    .send(CoordinatorEvent::DedicatedHookPortProbed {
+                                        observation: Box::new(obs),
+                                        now_secs: now_unix_secs(),
+                                    })
+                                    .is_ok()
+                                {
+                                    drain_guard.armed = false;
                                 }
                             })
                             .is_err()
@@ -4835,6 +5038,17 @@ impl RealEngineActor {
                     return;
                 }
 
+                if let Some(reason) = crate::coordinator::strict_wfp_block_reason(
+                    &self.build_snapshot(now),
+                    Some(app.agent_id()),
+                ) {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: reason,
+                        receipt: None,
+                    });
+                    return;
+                }
                 let cooldown = self.egress_ledger.vault_cooldown_remaining(&vault.id, now);
                 if cooldown > 0 {
                     let _ = reply.send(PipeResponse::Error {
@@ -4854,11 +5068,7 @@ impl RealEngineActor {
 
                 let mut needs_live_global_probe = switching_claude;
                 if dedicated_port.is_none() && !switching_claude {
-                    let gate = GuardEngine::evaluate_launch_gate_for_agent(
-                        &self.engine,
-                        Some(app.agent_id()),
-                        now,
-                    );
+                    let gate = self.guarded_launch_decision(Some(app.agent_id()), now);
                     if !gate.allowed {
                         if gate.requires_recheck {
                             needs_live_global_probe = true;
@@ -4985,6 +5195,183 @@ impl RealEngineActor {
                         let _ = tx.send(PipeResponse::Error {
                             code: ErrorCode::Busy,
                             message: "创建保险箱启动工作线程失败，请稍后重试".into(),
+                            receipt: None,
+                        });
+                    }
+                }
+            }
+            PipeRequest::LaunchVaultBrowser { vault_id, url } => {
+                self.sync_monotonic_pause(now);
+                let norm_id = vault_id.trim().to_ascii_lowercase();
+                let Some(vault) = self
+                    .engine
+                    .config
+                    .vaults
+                    .iter()
+                    .find(|v| v.id.eq_ignore_ascii_case(&norm_id))
+                    .cloned()
+                else {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::NotFound,
+                        message: format!("未找到主权账号保险箱 `{norm_id}`"),
+                        receipt: None,
+                    });
+                    return;
+                };
+                if !vault.enabled {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: format!("保险箱「{}」当前已停用", vault.name),
+                        receipt: None,
+                    });
+                    return;
+                }
+                let snap = self.build_snapshot(now);
+                let ephemeral_burst =
+                    std::sync::Mutex::new(cg_core::burst_guard::BurstGuardTracker::new());
+                let gate_err: Option<String> = match crate::coordinator::evaluate_fast_hook_gate_at(
+                    &snap,
+                    &ephemeral_burst,
+                    "claude",
+                    Some(&vault.id),
+                    None,
+                    now,
+                    now.saturating_mul(1000),
+                ) {
+                    crate::coordinator::FastGateOutcome::Immediate(
+                        PipeResponse::FastGateVerdict { allowed: true, .. },
+                    ) => None,
+                    crate::coordinator::FastGateOutcome::Immediate(
+                        PipeResponse::FastGateVerdict { reason, .. },
+                    ) => Some(reason),
+                    crate::coordinator::FastGateOutcome::NeedsSyncProbe => {
+                        Some("出口探测已过期，请先点击「立即核验」后再启动隔离浏览器".into())
+                    }
+                    _ => Some("守护门禁未放行隔离浏览器启动".into()),
+                };
+                if let Some(reason) = gate_err {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: format!("隔离浏览器未放行：{reason}"),
+                        receipt: None,
+                    });
+                    return;
+                }
+                let target_url = match url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(raw)
+                        if raw.starts_with("https://")
+                            && !raw.chars().any(|c| c.is_control() || c.is_whitespace()) =>
+                    {
+                        raw.to_string()
+                    }
+                    Some(_) => {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::ValidationFailed,
+                            message: "隔离浏览器仅允许打开合法的 https:// 网址".into(),
+                            receipt: None,
+                        });
+                        return;
+                    }
+                    None => "https://claude.ai/login".to_string(),
+                };
+                let vaults_root = match self.effective_vaults_root() {
+                    Ok(p) => p,
+                    Err(err) => {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::IoFailed,
+                            message: err,
+                            receipt: None,
+                        });
+                        return;
+                    }
+                };
+                let profile_dir = vaults_root.join(&vault.id).join("BrowserProfile");
+                if let Err(err) = std::fs::create_dir_all(&profile_dir) {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IoFailed,
+                        message: format!("创建隔离浏览器目录失败：{err}"),
+                        receipt: None,
+                    });
+                    return;
+                }
+                let mut candidates: Vec<PathBuf> = Vec::new();
+                for root in [
+                    std::env::var_os("PROGRAMFILES").map(PathBuf::from),
+                    std::env::var_os("PROGRAMFILES(X86)").map(PathBuf::from),
+                    std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    candidates.push(root.join(r"Google\Chrome\Application\chrome.exe"));
+                    candidates
+                        .push(root.join(r"BraveSoftware\Brave-Browser\Application\brave.exe"));
+                    candidates.push(root.join(r"Microsoft\Edge\Application\msedge.exe"));
+                }
+                let Some(browser_exe) = candidates.into_iter().find(|p| p.is_file()) else {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::NotFound,
+                        message: "未找到受支持的 Chromium 浏览器（Chrome / Brave / Edge）".into(),
+                        receipt: None,
+                    });
+                    return;
+                };
+                let mut args = vec![
+                    format!("--user-data-dir={}", profile_dir.display()),
+                    "--disable-quic".to_string(),
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
+                    "--no-first-run".to_string(),
+                    "--no-default-browser-check".to_string(),
+                    "--new-window".to_string(),
+                ];
+                if let Some(port) = vault.dedicated_proxy_port.filter(|p| *p > 0) {
+                    let host = self.engine.config.proxy_host.trim();
+                    args.push(format!("--proxy-server=http://{host}:{port}"));
+                    args.push(
+                        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_string(),
+                    );
+                }
+                args.push(target_url);
+                let mut extra_env = std::collections::BTreeMap::new();
+                extra_env.insert("CG_VAULT_ID".into(), vault.id.clone());
+                let launch_target = cg_platform::process_win::LaunchTarget::Executable {
+                    path: browser_exe,
+                    args,
+                    extra_env,
+                    working_dir: Some(profile_dir),
+                };
+                match self.driver.launch_app_normal_privilege(&launch_target) {
+                    Ok(()) => {
+                        let mut receipt = OperationReceipt::new(
+                            format!("vault-browser-{norm_id}-{now}"),
+                            OperationStatus::Verified,
+                        );
+                        receipt.verified_scope = format!("{norm_id}:browser");
+                        receipt.push_item(
+                            "isolated_browser",
+                            OperationStatus::Verified,
+                            format!(
+                                "已为账号仓「{}」启动独立隔离浏览器（独立 Cookie + 禁 QUIC + 禁 WebRTC 泄露）",
+                                vault.name
+                            ),
+                        );
+                        self.engine.push_log(
+                            now,
+                            LogLevel::Audit,
+                            "vault",
+                            &format!("账号仓 `{norm_id}` 启动独立隔离浏览器"),
+                        );
+                        self.engine.last_receipt = Some(receipt.clone());
+                        let out_snap = self.publish_snapshot(snapshot_store, now);
+                        let _ = reply.send(PipeResponse::Ack {
+                            receipt: Some(receipt),
+                            snapshot: Some(Box::new(out_snap)),
+                        });
+                    }
+                    Err(err) => {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::IoFailed,
+                            message: format!("启动隔离浏览器失败：{err}"),
                             receipt: None,
                         });
                     }
@@ -5460,62 +5847,7 @@ impl RealEngineActor {
                     snapshot: Some(Box::new(snap)),
                 });
             }
-            PipeRequest::RunDeepRiskAudit => {
-                let Some(in_flight) = InFlightGuard::try_acquire(&self.deep_audit_in_flight) else {
-                    let _ = reply.send(PipeResponse::Error {
-                        code: ErrorCode::Busy,
-                        message: "10D 深度封号风险体检正在进行中，请稍候".into(),
-                        receipt: None,
-                    });
-                    return;
-                };
-                let snap = self.build_snapshot(now);
-                let driver = self.driver.clone();
-                let ledger = self.egress_ledger.clone();
-                let scanner = self.process_scanner.clone();
-                let has_process_guard = self.driver.capabilities().process_guard;
-                let event_tx = self.event_tx.clone();
-                let reply_cell = Arc::new(Mutex::new(Some(reply)));
-                let worker_reply = reply_cell.clone();
-                if std::thread::Builder::new()
-                    .name("cg-deep-risk-audit".to_string())
-                    .spawn(move || {
-                        ip_intel::clear_ip_intel_cache();
-                        let procs = if has_process_guard {
-                            scanner.refresh()
-                        } else {
-                            scanner.cached_snapshot()
-                        };
-                        let electron_pids = collect_electron_agent_pids(&procs);
-                        let ts = now_unix_secs();
-                        let assessment = compute_deep_risk_assessment(
-                            &*driver,
-                            &snap,
-                            &ledger,
-                            &electron_pids,
-                            true,
-                            ts,
-                        );
-                        if let Some(tx) = worker_reply.lock().ok().and_then(|mut g| g.take()) {
-                            let _ = event_tx.send(CoordinatorEvent::DeepRiskAuditFinished {
-                                assessment: Box::new(assessment),
-                                now_secs: now_unix_secs(),
-                                in_flight: Some(in_flight),
-                                reply: Some(tx),
-                            });
-                        }
-                    })
-                    .is_err()
-                {
-                    if let Some(tx) = reply_cell.lock().ok().and_then(|mut g| g.take()) {
-                        let _ = tx.send(PipeResponse::Error {
-                            code: ErrorCode::Busy,
-                            message: "创建深度体检工作线程失败，请稍后重试".into(),
-                            receipt: None,
-                        });
-                    }
-                }
-            }
+            PipeRequest::RunDeepRiskAudit => self.start_risk_audit(now, Some(reply)),
             PipeRequest::ClearGeoVelocityCooldown => {
                 let _ = self.egress_ledger.clear_cooldown(now);
                 // Immediately recompute offline 10D safety score preserving cached IP/STUN/DNS/Electron
@@ -5539,14 +5871,6 @@ impl RealEngineActor {
                         )),
                         _ => None,
                     };
-                    let mut lat_min = u64::MAX;
-                    let mut lat_max = 0u64;
-                    for t in &cur_snap.targets {
-                        if t.latency_ms > 0 {
-                            lat_min = lat_min.min(t.latency_ms);
-                            lat_max = lat_max.max(t.latency_ms);
-                        }
-                    }
                     let input = risk_scorer::RiskScoringInput {
                         ip_purity: prev.ip_purity,
                         stun_leak: prev.stun_leak,
@@ -5554,11 +5878,11 @@ impl RealEngineActor {
                         electron_hygiene: prev.electron_hygiene,
                         env_check: Some(cur_snap.env.clone()),
                         windows_geo_name: env_win::read_user_geo_name(),
-                        accept_language: Some(env_win::read_accept_language_hint()),
+                        accept_language: cfg!(windows).then(env_win::read_accept_language_hint),
                         edge_challenged: false,
                         tls_or_http_downgraded: false,
-                        active_mtu: None,
-                        rtt_jitter_ms: lat_max.saturating_sub(lat_min),
+                        active_mtu: prev.active_mtu,
+                        rtt_jitter_ms: prev.latency_delta_ms,
                         history_7d: self.egress_ledger.observations_for_scoring(None, now),
                         current_observation: cur_obs,
                         teleport_cooldown_mins: if cur_snap.config.enforce_geo_velocity {
@@ -5570,6 +5894,8 @@ impl RealEngineActor {
                     };
                     let mut rescored = risk_scorer::score_egress_risk(&input);
                     rescored.geo_velocity_alert = None;
+                    rescored.scope = prev.scope;
+                    rescored.latency_sample = prev.latency_sample;
                     rescored
                 } else {
                     let mut cleared = prev;
@@ -5826,6 +6152,74 @@ fn inspect_active_leak_shield(driver: &dyn PlatformDriver) -> LeakShieldStatus {
     leak_shield_win::inspect_leak_shield()
 }
 
+fn guard_family(agent: &str) -> &str {
+    match agent {
+        "claude-code" => "claude",
+        "codex" => "chatgpt",
+        other => other,
+    }
+}
+
+fn guarded_families_waiting_for_egress(state: &EngineState, now: u64) -> Vec<String> {
+    if state.lifecycle != Lifecycle::Armed
+        || state.is_paused(now)
+        || state.config.monitor_only
+        || !state.config.enforce_access_path
+    {
+        return Vec::new();
+    }
+    let ttl = state.config.hook_freshness_ttl_secs.clamp(10, 300);
+    let fresh = |at: Option<u64>| {
+        at.and_then(|at| now.checked_sub(at))
+            .is_some_and(|age| age <= ttl)
+    };
+    let route_verified = state.access.is_known() && fresh(state.checked_at);
+    let shared_exit_verified = state.target_statuses.iter().any(|row| {
+        row.anchor_kind != cg_protocol::AnchorKind::Reachability
+            && row.state == TargetState::Pass
+            && fresh(row.checked_at)
+    });
+    state
+        .config
+        .guarded_agents
+        .iter()
+        .filter(|family| {
+            let relevant = state.config.targets.iter().filter(|target| {
+                target.enabled
+                    && target
+                        .bind_agent
+                        .as_deref()
+                        .is_none_or(|bound| bound == family.as_str())
+            });
+            let mut has_ip_anchor = false;
+            let passed = relevant.into_iter().all(|target| {
+                has_ip_anchor |= !target.is_reachability();
+                state.target_statuses.iter().any(|row| {
+                    row.id == target.id && row.state == TargetState::Pass && fresh(row.checked_at)
+                })
+            });
+            // Antigravity has a built-in reachability-only check and uses the same verified
+            // system exit. A reachability result alone must never authorize it.
+            !route_verified
+                || !passed
+                || (!has_ip_anchor && !(family.as_str() == "antigravity" && shared_exit_verified))
+        })
+        .cloned()
+        .collect()
+}
+
+fn refresh_guarded_paths(
+    paths: &mut BTreeMap<String, Vec<PathBuf>>,
+    agent: &str,
+    discovered: Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    if discovered.is_empty() {
+        return paths.get(agent).cloned().unwrap_or_default();
+    }
+    paths.insert(agent.to_owned(), discovered.clone());
+    discovered
+}
+
 fn clear_all_claudeguard_firewall_state(driver: &dyn PlatformDriver) {
     if driver.firewall().engine_name() != "in-memory-mock" {
         if let Some(hybrid) = cg_platform::active_hybrid_firewall() {
@@ -5847,21 +6241,30 @@ fn clean_proxy_host_authority(raw: &str) -> &str {
     without_scheme.trim_end_matches('/')
 }
 
-fn probe_dedicated_proxy_port(proxy_host: &str, port: u16, now_secs: u64) -> PortEgressObservation {
+fn probe_dedicated_proxy_port(
+    proxy_host: &str,
+    port: u16,
+    now_secs: u64,
+    generation: (u64, u64, u64),
+) -> PortEgressObservation {
     let host = clean_proxy_host_authority(proxy_host);
     let host_clean = if host.is_empty() { "127.0.0.1" } else { host };
     let route = ProbeRoute::Proxy(format!("http://{host_clean}:{port}"));
-    let purity = ip_intel::fetch_ip_purity_via_route(&route, None, None, now_secs);
+    let purity = risk_scorer::enrich_purity_offline(&ip_intel::fetch_ip_purity_via_route(
+        &route, None, None, now_secs,
+    ));
     PortEgressObservation {
         port,
-        ip: purity.ip,
-        country: purity.country,
-        city: purity.city,
+        ip: purity.ip.clone(),
+        country: purity.country.clone(),
+        city: purity.city.clone(),
         colo: None,
         lat_tenths: purity.lat_tenths,
         lon_tenths: purity.lon_tenths,
         asn: purity.asn,
         observed_at: now_secs,
+        generation: Some(generation),
+        purity: Some(purity),
     }
 }
 
@@ -5908,7 +6311,12 @@ fn prepare_claude_switch_windows(
 ) -> Result<(), String> {
     let procs = scanner.refresh();
     let needs_alignment = if let Some(port) = vault.dedicated_proxy_port.filter(|p| *p > 0) {
-        let p = probe_dedicated_proxy_port(&snap.config.proxy_host, port, now_unix_secs());
+        let p = probe_dedicated_proxy_port(
+            &snap.config.proxy_host,
+            port,
+            now_unix_secs(),
+            (snap.cfg_rev, snap.runtime_epoch, snap.network_generation),
+        );
         check_vault_egress_contract(vault, p.ip.as_deref(), p.country.as_deref(), p.asn).is_err()
     } else {
         let (access, results) = probes.inspect_and_probe(
@@ -6089,7 +6497,12 @@ fn execute_vault_launch_off_thread(
     let mut switched_mihomo_global = false;
 
     if let Some(port) = dedicated_port {
-        let probed = probe_dedicated_proxy_port(&snap.config.proxy_host, port, now);
+        let probed = probe_dedicated_proxy_port(
+            &snap.config.proxy_host,
+            port,
+            now,
+            (snap.cfg_rev, snap.runtime_epoch, snap.network_generation),
+        );
         obs_ip = probed.ip.clone();
         obs_country = probed.country.clone();
         obs_asn = probed.asn;
@@ -6179,8 +6592,12 @@ fn execute_vault_launch_off_thread(
                         std::thread::sleep(Duration::from_millis(350));
                         let ts_after = now_unix_secs();
                         if let Some(port) = dedicated_port {
-                            let re_probed =
-                                probe_dedicated_proxy_port(&snap.config.proxy_host, port, ts_after);
+                            let re_probed = probe_dedicated_proxy_port(
+                                &snap.config.proxy_host,
+                                port,
+                                ts_after,
+                                (snap.cfg_rev, snap.runtime_epoch, snap.network_generation),
+                            );
                             if let Err(re_err) = check_vault_egress_contract(
                                 vault,
                                 re_probed.ip.as_deref(),
@@ -6337,9 +6754,33 @@ fn execute_vault_launch_off_thread(
         }
     }
 
+    let risk_report = if let Some(observation) = port_obs_out.as_ref() {
+        observation.purity.as_ref()
+    } else if !switched_mihomo_global
+        && snap.risk_assessment.covers_egress(
+            obs_ip.as_deref(),
+            &snap.access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            now_unix_secs(),
+        )
+    {
+        Some(&snap.risk_assessment.ip_purity)
+    } else {
+        None
+    };
+    if let Some(message) = crate::coordinator::dirty_ip_report_block_reason(
+        snap.config.block_datacenter_asn,
+        risk_report,
+    ) {
+        return VaultLaunchWorkerOutcome::Failed {
+            code: ErrorCode::IllegalState,
+            message,
+        };
+    }
     if dedicated_port.is_none()
         && !switched_mihomo_global
-        && snap.risk_assessment.evaluated_at > 0
+        && risk_report.is_some()
         && snap.risk_assessment.score < vault.min_safety_score
     {
         return VaultLaunchWorkerOutcome::Failed {
@@ -6623,7 +7064,12 @@ fn execute_vault_launch_off_thread(
             checked_at,
         );
         let fresh_ip = if let Some(port) = dedicated_port {
-            let observation = probe_dedicated_proxy_port(&snap.config.proxy_host, port, checked_at);
+            let observation = probe_dedicated_proxy_port(
+                &snap.config.proxy_host,
+                port,
+                checked_at,
+                (snap.cfg_rev, snap.runtime_epoch, snap.network_generation),
+            );
             let ip = observation.ip.clone();
             port_obs_out = Some(observation);
             ip
@@ -6658,6 +7104,8 @@ fn execute_vault_launch_off_thread(
                 target: Box::new(target.clone()),
                 vault: Box::new(vault.clone()),
                 cfg_rev: snap.cfg_rev,
+                network_generation: snap.network_generation,
+                runtime_epoch: snap.runtime_epoch,
                 round: fresh_round,
                 observed_at: checked_at,
                 reply: tx,
@@ -7276,6 +7724,49 @@ fn merge_vault_session_identities(
     }
 }
 
+fn periodic_audit_due(
+    snap: &GuardSnapshot,
+    now: u64,
+    last_attempt: Option<&(AuditOrigin, Instant)>,
+) -> bool {
+    if snap.lifecycle != Lifecycle::Armed
+        || snap.protection != ProtectionState::Monitoring
+        || snap.is_paused_at(now)
+        || snap.lockdown
+        || !snap.verified_access_at(now)
+        || !snap.complete_passing_round_at(now)
+        || (cfg!(target_os = "macos")
+            && !snap.config.enable_stun_dns_audit
+            && !snap.config.block_datacenter_asn
+            && !snap.config.enforce_geo_velocity)
+    {
+        return false;
+    }
+    let (ip, _, _) = current_primary_egress(snap);
+    if ip
+        .as_deref()
+        .is_none_or(|s| s.parse::<std::net::IpAddr>().is_err())
+    {
+        return false;
+    }
+    let audit = &snap.risk_assessment;
+    let recent = audit.evaluated_at > 0
+        && now
+            .checked_sub(audit.evaluated_at)
+            .is_some_and(|age| age < 300)
+        && audit.covers_egress(
+            ip.as_deref(),
+            &snap.access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            now,
+        );
+    !recent
+        && !last_attempt.is_some_and(|(origin, at)| {
+            origin.is_current(snap) && at.elapsed() < Duration::from_secs(60)
+        })
+}
+
 /// Computes a full 10-Dimension Ban-Risk & Egress Safety [`RiskAssessment`] strictly off-thread.
 ///
 /// Honors fail-closed routing: when `ProbeRoute::Skip(_)` or `access_path_inspection` is unsupported,
@@ -7288,8 +7779,77 @@ pub fn compute_deep_risk_assessment(
     allow_network: bool,
     now_secs: u64,
 ) -> RiskAssessment {
+    compute_deep_risk_assessment_with_key(
+        driver,
+        snap,
+        ledger,
+        electron_pids,
+        allow_network,
+        now_secs,
+        Ok(None),
+    )
+}
+
+/// The periodic environment snapshot can still be empty when the first network audit starts.
+fn environment_for_audited_exit(
+    driver: &dyn PlatformDriver,
+    snap: &GuardSnapshot,
+    p: &cg_protocol::IpPurityReport,
+) -> Option<cg_protocol::EnvCheck> {
+    if !snap.config.env_check {
+        return None;
+    }
+    let cc = p.country.as_deref()?;
+    if snap.env.egress_country.as_deref() == Some(cc)
+        && snap.env.tz_match.is_some()
+        && snap.env.locale_match.is_some()
+        && snap.risk_assessment.covers_egress(
+            p.ip.as_deref(),
+            &snap.access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            p.checked_at,
+        )
+    {
+        return Some(snap.env.clone());
+    }
+    let info = driver.read_env_info().ok()?;
+    let targets: Vec<_> = snap
+        .targets
+        .iter()
+        .filter(|t| t.ip.is_some() && t.ip == p.ip && t.country.as_deref() == Some(cc))
+        .cloned()
+        .collect();
+    let mut observation = envcheck::evaluate(&snap.config, info, &targets);
+    if observation.locale_match.is_none()
+        && cg_protocol::normalize_region(&observation.info.region).is_some()
+    {
+        observation.locale_match = Some(observation.info.region.eq_ignore_ascii_case(cc));
+    }
+    if observation.tz_match.is_none()
+        && p.reputation
+            .egress_timezone
+            .as_deref()
+            .is_some_and(|zone| zone.eq_ignore_ascii_case(&observation.info.tz_key))
+    {
+        // Different spellings can be equivalent time zones; do not infer a mismatch from an alias.
+        observation.tz_match = Some(true);
+    }
+    observation.egress_country = Some(cc.to_string());
+    Some(observation)
+}
+
+fn compute_deep_risk_assessment_with_key(
+    driver: &dyn PlatformDriver,
+    snap: &GuardSnapshot,
+    ledger: &EgressLedger,
+    electron_pids: &[(String, u32)],
+    allow_network: bool,
+    now_secs: u64,
+    credential: Result<Option<cg_protocol::IpIntelKey>, ()>,
+) -> RiskAssessment {
     let (obs_ip, obs_country, _obs_asn) = current_primary_egress(snap);
-    let route = if allow_network && driver.capabilities().access_path_inspection {
+    let (probed_access, route) = if allow_network && driver.capabilities().access_path_inspection {
         resolve_access_and_route(
             driver,
             &snap.config,
@@ -7298,23 +7858,35 @@ pub fn compute_deep_risk_assessment(
             snap.config.enforce_access_path,
             now_secs,
         )
-        .1
     } else {
-        ProbeRoute::Skip("offline".into())
+        (
+            AccessEvidence::default(),
+            ProbeRoute::Skip("offline".into()),
+        )
     };
 
-    let mut ip_purity = ip_intel::fetch_ip_purity_via_route(
+    let mut ip_purity = ip_intel::fetch_ip_purity_with_key(
         &route,
         obs_ip.as_deref(),
         obs_country.as_deref(),
         now_secs,
+        300,
+        credential
+            .as_ref()
+            .ok()
+            .and_then(|k| k.as_ref())
+            .map(|k| k.0.as_str()),
     );
-
-    if allow_network && !matches!(route, ProbeRoute::Skip(_)) {
-        let ipv6_cc = ip_intel::probe_ipv6_egress_via_route(&route, Duration::from_secs(3))
-            .and_then(|(_, cc)| cc);
-        ip_intel::attach_dual_stack_ipv6_check(&mut ip_purity, ipv6_cc);
+    if credential.is_err() {
+        ip_purity.reputation.network_status = cg_protocol::IntelLookupStatus::CredentialUnavailable;
     }
+
+    let references = ip_intel::measure_dual_stack_on_access(
+        &mut ip_purity,
+        &route,
+        Duration::from_secs(5),
+        &probed_access,
+    );
 
     // Gate raw daemon UDP STUN probing strictly on `AccessLevel::Tun && !Skip` (`#42 [CRIT-1]`).
     // In `SystemProxy` mode, HTTP proxies do not intercept raw OS UDP sockets in `nova-guard-daemon`,
@@ -7322,24 +7894,26 @@ pub fn compute_deep_risk_assessment(
     let stun_leak = if allow_network
         && snap.config.enable_stun_dns_audit
         && driver.capabilities().access_path_inspection
-        && snap.access.level == AccessLevel::Tun
+        && probed_access.level == AccessLevel::Tun
         && !matches!(route, ProbeRoute::Skip(_))
     {
-        stun_probe::probe_webrtc_stun_leak(
-            ip_purity.ip.as_deref().or(obs_ip.as_deref()),
-            1200,
+        stun_probe::probe_webrtc_stun_on_tunnel(
+            probed_access.tun_iface.as_deref(),
+            references.v4.as_deref(),
+            references.v6.as_deref(),
+            3000,
             now_secs,
         )
-    } else if snap.access.level == AccessLevel::SystemProxy {
+    } else if probed_access.level == AccessLevel::SystemProxy {
         crate::protocol::StunLeakReport {
             checked_at: now_secs,
             stun_reachable_direct: false,
+            matched_egress: false,
             leaked: false,
             reflexive_ip: None,
             reflexive_country: None,
-            summary:
-                "系统代理模式：已免除守护进程裸 UDP 试探（客户端由 WebRTC 防漏参数与 QUIC 护盾保护）"
-                    .into(),
+            counts: None,
+            summary: "系统代理模式不从守护进程发送直连 UDP，未核验应用流量".into(),
         }
     } else {
         crate::protocol::StunLeakReport::default()
@@ -7353,7 +7927,7 @@ pub fn compute_deep_risk_assessment(
             &route,
             ip_purity.country.as_deref().or(obs_country.as_deref()),
             3000,
-            snap.access.level,
+            probed_access.level,
             snap.config.enforce_electron_hygiene_flags,
         );
         dns.checked_at = now_secs;
@@ -7398,27 +7972,69 @@ pub fn compute_deep_risk_assessment(
         _ => None,
     };
 
-    let mut lat_min = u64::MAX;
-    let mut lat_max = 0u64;
-    for t in &snap.targets {
-        if t.latency_ms > 0 {
-            lat_min = lat_min.min(t.latency_ms);
-            lat_max = lat_max.max(t.latency_ms);
+    let same_route = probed_access.is_known()
+        && probed_access.same_route(&snap.access)
+        && !matches!(route, ProbeRoute::Skip(_));
+    let latency_sample = same_route
+        .then(|| {
+            snap.targets.iter().find_map(|t| {
+                let checked_at = t.checked_at?;
+                (t.state == cg_protocol::TargetState::Pass
+                    && t.ip.is_some()
+                    && t.ip == ip_purity.ip
+                    && t.latency_ms > 0
+                    && now_secs
+                        .checked_sub(checked_at)
+                        .is_some_and(|age| age <= 600))
+                .then(|| cg_protocol::LatencySample {
+                    target_id: t.id.clone(),
+                    checked_at,
+                    millis: t.latency_ms,
+                })
+            })
+        })
+        .flatten();
+    let previous = &snap.risk_assessment;
+    let rtt_jitter_ms = latency_sample.as_ref().and_then(|sample| {
+        if !previous.covers_egress(
+            ip_purity.ip.as_deref(),
+            &probed_access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            now_secs,
+        ) {
+            return None;
         }
-    }
-    let rtt_jitter_ms = lat_max.saturating_sub(lat_min);
-
+        let old = previous.latency_sample.as_ref()?;
+        if old.target_id != sample.target_id || sample.checked_at < old.checked_at {
+            return None;
+        }
+        if old.checked_at == sample.checked_at {
+            return previous.latency_delta_ms;
+        }
+        Some(old.millis.abs_diff(sample.millis))
+    });
+    let active_mtu = if same_route && probed_access.level == AccessLevel::Tun {
+        cg_platform::access_win::tunnel_mtu(probed_access.tun_iface.as_deref())
+    } else {
+        None
+    };
+    let env_check = if same_route {
+        environment_for_audited_exit(driver, snap, &ip_purity)
+    } else {
+        None
+    };
     let input = risk_scorer::RiskScoringInput {
         ip_purity,
         stun_leak,
         dns_coherence,
         electron_hygiene,
-        env_check: Some(snap.env.clone()),
+        env_check,
         windows_geo_name: env_win::read_user_geo_name(),
-        accept_language: Some(env_win::read_accept_language_hint()),
+        accept_language: cfg!(windows).then(env_win::read_accept_language_hint),
         edge_challenged: false,
         tls_or_http_downgraded: false,
-        active_mtu: None,
+        active_mtu,
         rtt_jitter_ms,
         history_7d,
         current_observation,
@@ -7429,7 +8045,16 @@ pub fn compute_deep_risk_assessment(
         },
         now_secs,
     };
-    risk_scorer::score_egress_risk(&input)
+    let mut assessment = risk_scorer::score_egress_risk(&input);
+    assessment.latency_sample = latency_sample;
+    if same_route {
+        assessment.scope = Some(cg_protocol::RiskEvidenceScope {
+            access: probed_access,
+            runtime_epoch: snap.runtime_epoch,
+            network_generation: snap.network_generation,
+        });
+    }
+    assessment
 }
 
 fn is_non_cn_geo_probe(p: &ProbeResult) -> bool {
@@ -7604,6 +8229,14 @@ impl CoordinatorActor for RealEngineActor {
                 self.poll_pipe_shutdown_hint_expiry();
                 let grace_expired = self.poll_wake_grace_expiry(now);
                 self.step_and_run(EngineEvent::Tick, now);
+                if cfg!(windows)
+                    && guarded_families_waiting_for_egress(&self.engine, now)
+                        != self.wfp_egress_holds
+                    && self.engine.config.firewall_backend
+                        != cg_protocol::FirewallBackendPref::ComLegacy
+                {
+                    self.sync_wfp_runtime_posture(now);
+                }
                 if grace_expired
                     && self.engine.lifecycle == Lifecycle::Armed
                     && !self.engine.checking
@@ -7626,12 +8259,14 @@ impl CoordinatorActor for RealEngineActor {
                     now,
                     Some("检测到系统进入睡眠/休眠，已预置唤醒宽限保护并锁定物理网卡直连"),
                 );
-                let _ = self.publish_snapshot(ctx.snapshot, now);
+                let snap = self.publish_snapshot(ctx.snapshot, now);
+                self.flush_superseded_waiters(&snap);
             }
             CoordinatorEvent::SystemResumed => {
                 let now = now_unix_secs();
                 self.arm_wake_grace_and_invalidate(now, None);
-                let _ = self.publish_snapshot(ctx.snapshot, now);
+                let snap = self.publish_snapshot(ctx.snapshot, now);
+                self.flush_superseded_waiters(&snap);
             }
             CoordinatorEvent::SystemShuttingDown => {
                 let now = now_unix_secs();
@@ -7650,6 +8285,7 @@ impl CoordinatorActor for RealEngineActor {
             CoordinatorEvent::SingleTargetProbed {
                 cfg_rev,
                 runtime_epoch,
+                network_generation,
                 target_id,
                 access,
                 probe,
@@ -7657,6 +8293,42 @@ impl CoordinatorActor for RealEngineActor {
                 in_flight: _in_flight,
                 reply,
             } => {
+                if network_generation != self.engine.network_generation
+                    || cfg_rev != self.engine.cfg_rev
+                    || runtime_epoch != self.engine.runtime_epoch
+                {
+                    let _ = reply.send(PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: "检测期间网络已改变，请重新核验出口".into(),
+                        receipt: None,
+                    });
+                    return ActorControl::Continue;
+                }
+                if !self.engine.access.same_route(&access) {
+                    // The other targets were tested using a different route. Treat the new
+                    // path as unverified until a complete round has replaced their evidence.
+                    self.invalidate_egress_checks();
+                    let stale = self.publish_snapshot(ctx.snapshot, now_secs);
+                    self.flush_superseded_waiters(&stale);
+                    self.sync_wfp_runtime_posture(now_secs);
+                    self.step_and_run(
+                        EngineEvent::StartRound {
+                            purpose: CheckPurpose::Manual,
+                        },
+                        now_secs,
+                    );
+                    let _ = self.publish_snapshot(ctx.snapshot, now_secs);
+                    if self.engine.checking {
+                        self.recheck_waiters.push(reply);
+                    } else {
+                        let _ = reply.send(PipeResponse::Error {
+                            code: ErrorCode::IllegalState,
+                            message: "接入路径已改变，需要重新核验全部出口目标".into(),
+                            receipt: None,
+                        });
+                    }
+                    return ActorControl::Continue;
+                }
                 self.step_and_run(
                     EngineEvent::TargetRechecked {
                         cfg_rev,
@@ -7854,6 +8526,10 @@ impl CoordinatorActor for RealEngineActor {
                     cfg_rev != self.engine.cfg_rev || runtime_epoch != self.engine.runtime_epoch;
                 match result {
                     Ok(detail) => {
+                        self.invalidate_egress_checks();
+                        let stale_snapshot = self.publish_snapshot(ctx.snapshot, now_secs);
+                        self.flush_superseded_waiters(&stale_snapshot);
+                        self.sync_wfp_runtime_posture(now_secs);
                         let mut receipt = OperationReceipt::new(
                             format!("mihomo-switch-{now_secs}"),
                             OperationStatus::Verified,
@@ -7913,12 +8589,16 @@ impl CoordinatorActor for RealEngineActor {
             CoordinatorEvent::RoundFinished {
                 cfg_rev,
                 runtime_epoch,
+                network_generation,
                 purpose,
                 mut access,
                 mut probes,
                 now_secs,
             } => {
                 self.poll_pipe_shutdown_hint_expiry();
+                if network_generation != self.engine.network_generation {
+                    return ActorControl::Continue;
+                }
                 if cg_platform::access_win::is_system_shutting_down() {
                     self.on_system_shutting_down(now_secs, true);
                 }
@@ -8316,12 +8996,32 @@ impl CoordinatorActor for RealEngineActor {
                     });
                 }
             }
+            CoordinatorEvent::PeriodicRiskAudit => self.start_risk_audit(now_unix_secs(), None),
             CoordinatorEvent::DeepRiskAuditFinished {
+                origin,
                 assessment,
                 now_secs,
                 in_flight: _in_flight,
                 reply,
             } => {
+                let current = self.build_snapshot(now_secs);
+                if !origin.is_current(&current)
+                    || assessment.scope.as_ref().is_some_and(|scope| {
+                        scope.runtime_epoch != current.runtime_epoch
+                            || !scope.access.same_route(&current.access)
+                            || scope.network_generation != current.network_generation
+                    })
+                {
+                    if let Some(tx) = reply {
+                        let _ = tx.send(PipeResponse::Error {
+                            code: ErrorCode::Busy,
+                            message: "体检期间网络或守护状态已变化，旧结果已丢弃，请重新体检"
+                                .into(),
+                            receipt: None,
+                        });
+                    }
+                    return ActorControl::Continue;
+                }
                 let headline = assessment.headline.clone();
                 let score = assessment.score;
                 let grade = assessment.grade;
@@ -8635,17 +9335,23 @@ impl CoordinatorActor for RealEngineActor {
                 target,
                 vault,
                 cfg_rev,
+                network_generation,
+                runtime_epoch,
                 round,
                 observed_at,
                 reply,
             } => {
                 let now_secs = now_unix_secs();
                 let valid = self.engine.cfg_rev == cfg_rev
+                    && self.engine.network_generation == network_generation
+                    && self.engine.runtime_epoch == runtime_epoch
                     && !self.engine.system_shutting_down
                     && self.engine.lifecycle == Lifecycle::Armed
                     && !self.engine.lockdown_manual
                     && !self.engine.is_paused(now_secs)
-                    && now_secs.saturating_sub(observed_at) <= 10
+                    && now_secs
+                        .checked_sub(observed_at)
+                        .is_some_and(|age| age <= 10)
                     && self.engine.config.vaults.iter().any(|v| v == &*vault);
                 if !valid {
                     let _ = reply.send(Err(
@@ -8701,11 +9407,7 @@ impl CoordinatorActor for RealEngineActor {
                     );
                 }
                 self.sync_wfp_runtime_posture(now_secs);
-                let gate = GuardEngine::evaluate_launch_gate_for_agent(
-                    &self.engine,
-                    Some("claude"),
-                    now_secs,
-                );
+                let gate = self.guarded_launch_decision(Some("claude"), now_secs);
                 let _ = self.publish_snapshot(ctx.snapshot, now_secs);
                 let result = if gate.allowed && !access_win::is_system_shutting_down() {
                     // Linearize permission AND CreateProcess on the same actor: no queued
@@ -8754,11 +9456,7 @@ impl CoordinatorActor for RealEngineActor {
                 } => {
                     // Emergency lockdown and OS lifecycle events remain available during a
                     // switch. A late launch reply must not turn them into a success receipt.
-                    let final_gate = GuardEngine::evaluate_launch_gate_for_agent(
-                        &self.engine,
-                        Some("claude"),
-                        now_unix_secs(),
-                    );
+                    let final_gate = self.guarded_launch_decision(Some("claude"), now_unix_secs());
                     if switching_claude && !final_gate.allowed {
                         for (id, _) in &discovered_sessions {
                             let _ = terminate_verified_vault_identity(id);
@@ -8793,7 +9491,7 @@ impl CoordinatorActor for RealEngineActor {
                         return ActorControl::Continue;
                     }
                     if let Some(obs) = port_obs {
-                        self.record_port_egress(obs);
+                        self.record_port_egress(obs, now_secs);
                     }
                     if let Some((access, probes)) = global_probe_round {
                         self.step_and_run(
@@ -8876,9 +9574,71 @@ impl CoordinatorActor for RealEngineActor {
                 now_secs,
             } => {
                 for obs in observations {
-                    self.record_port_egress(obs);
+                    self.record_port_egress(obs, now_secs);
                 }
                 let _ = self.publish_snapshot(ctx.snapshot, now_secs);
+            }
+            CoordinatorEvent::DedicatedHookPortProbed {
+                observation,
+                now_secs,
+            } => {
+                let now_secs = now_unix_secs().max(now_secs);
+                let port = observation.port;
+                let pending = self
+                    .hook_port_probe_waiters
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .remove(&port)
+                    .unwrap_or_default();
+                let snapshot = self.publish_snapshot(ctx.snapshot, now_secs);
+                let current =
+                    observation.is_current(&snapshot, now_secs) && observation.ip.is_some();
+                self.record_port_egress(*observation, now_secs);
+                let observations = self.current_port_egress_map();
+                let fallback = Mutex::new(BurstGuardTracker::new());
+                let tracker = self.burst_guard_ref.as_deref().unwrap_or(&fallback);
+                for (agent, vault, event, reply) in pending {
+                    let outcome = if current {
+                        evaluate_fast_hook_gate_with_ports_at(
+                            &snapshot,
+                            tracker,
+                            &observations,
+                            &agent,
+                            vault.as_deref(),
+                            event.as_deref(),
+                            now_secs,
+                            now_unix_millis(),
+                        )
+                    } else {
+                        FastGateOutcome::NeedsSyncProbe
+                    };
+                    let result = match outcome {
+                        FastGateOutcome::Immediate(PipeResponse::FastGateVerdict {
+                            allowed,
+                            decision,
+                            safety_score,
+                            reason,
+                            ..
+                        }) => PipeResponse::FastGateVerdict {
+                            allowed,
+                            decision,
+                            safety_score,
+                            reason,
+                            latency_path: "dedicated_port_probe".into(),
+                        },
+                        FastGateOutcome::Immediate(other) => other,
+                        FastGateOutcome::NeedsSyncProbe => PipeResponse::FastGateVerdict {
+                            allowed: false,
+                            decision: HookDecision::Block,
+                            safety_score: snapshot.risk_assessment.score,
+                            reason: format!(
+                                "独立代理端口 {port} 未取得当前策略下的有效出口，请重试"
+                            ),
+                            latency_path: "dedicated_port_probe".into(),
+                        },
+                    };
+                    let _ = reply.send(result);
+                }
             }
             CoordinatorEvent::BeginStopping { reply } => {
                 let now = now_unix_secs();
@@ -9381,7 +10141,7 @@ impl BackgroundMonitorHandle {
         coordinator: CoordinatorHandle,
         driver: Arc<dyn PlatformDriver>,
         process_scanner: Arc<ProcessScanner>,
-        egress_ledger: Arc<EgressLedger>,
+        _egress_ledger: Arc<EgressLedger>,
         data_dir: PathBuf,
         enable_initial_tick: bool,
         telemetry_interval: Duration,
@@ -9407,9 +10167,6 @@ impl BackgroundMonitorHandle {
                 let mut last_telemetry: Option<Instant> = None;
                 let last_upd_check: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
                 let auto_upd_in_flight = Arc::new(AtomicBool::new(false));
-                let bg_risk_in_flight = Arc::new(AtomicBool::new(false));
-                let mut last_risk_audit: Option<Instant> = None;
-                let mut last_risk_ip: Option<String> = None;
                 let ag_auto_repair: Arc<Mutex<AutoRepairBudget>> =
                     Arc::new(Mutex::new(AutoRepairBudget::default()));
                 let ag_auto_repair_in_flight = Arc::new(AtomicBool::new(false));
@@ -9522,6 +10279,8 @@ impl BackgroundMonitorHandle {
                             if !due_ports.is_empty() {
                                 let p_coord = coordinator.clone();
                                 let p_host = snap.config.proxy_host.clone();
+                                let generation =
+                                    (snap.cfg_rev, snap.runtime_epoch, snap.network_generation);
                                 let p_stop = t_flag.clone();
                                 let _ = std::thread::Builder::new()
                                     .name("cg-vault-port-probe".to_string())
@@ -9533,7 +10292,7 @@ impl BackgroundMonitorHandle {
                                                 return;
                                             }
                                             results.push(probe_dedicated_proxy_port(
-                                                &p_host, port, ts,
+                                                &p_host, port, ts, generation,
                                             ));
                                         }
                                         if !p_stop.load(Ordering::Acquire) {
@@ -9562,60 +10321,7 @@ impl BackgroundMonitorHandle {
                             now_secs: now,
                         });
 
-                        // Periodic off-thread 10D risk assessment refresh (every 5m or when primary egress IP changes).
-                        let (cur_ip, _, _) = current_primary_egress(&snap);
-                        let ip_changed = cur_ip.is_some() && cur_ip != last_risk_ip;
-                        let risk_due = ip_changed
-                            || last_risk_audit
-                                .is_none_or(|t| t.elapsed() >= Duration::from_secs(300));
-                        if snap.lifecycle == Lifecycle::Armed
-                            && snap.protection == ProtectionState::Monitoring
-                            && snap.all_enabled_pass()
-                            && driver.capabilities().access_path_inspection
-                            && risk_due
-                            && bg_risk_in_flight
-                                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                                .is_ok()
-                        {
-                            last_risk_audit = Some(Instant::now());
-                            last_risk_ip = cur_ip;
-                            let r_driver = driver.clone();
-                            let r_snap = snap.clone();
-                            let r_ledger = egress_ledger.clone();
-                            let r_electron_pids = collect_electron_agent_pids(&procs);
-                            let r_tx = coordinator.event_sender();
-                            let r_flag = bg_risk_in_flight.clone();
-                            let r_stop = t_flag.clone();
-                            let _ = std::thread::Builder::new()
-                                .name("cg-bg-risk-audit".to_string())
-                                .spawn(move || {
-                                    struct ResetRisk(Arc<AtomicBool>);
-                                    impl Drop for ResetRisk {
-                                        fn drop(&mut self) {
-                                            self.0.store(false, Ordering::Release);
-                                        }
-                                    }
-                                    let _guard = ResetRisk(r_flag);
-                                    let assessment = compute_deep_risk_assessment(
-                                        &*r_driver,
-                                        &r_snap,
-                                        &r_ledger,
-                                        &r_electron_pids,
-                                        true,
-                                        now_unix_secs(),
-                                    );
-                                    if !r_stop.load(Ordering::Acquire) {
-                                        let _ = r_tx.try_send(
-                                            CoordinatorEvent::DeepRiskAuditFinished {
-                                                assessment: Box::new(assessment),
-                                                now_secs: now_unix_secs(),
-                                                in_flight: None,
-                                                reply: None,
-                                            },
-                                        );
-                                    }
-                                });
-                        }
+                        coordinator.try_periodic_risk_audit();
 
                         let effective_upd_interval = if has_any_failed_update_slot(&snap.updates) {
                             AUTO_UPDATE_RETRY_INTERVAL.min(update_check_interval)
@@ -9850,6 +10556,7 @@ mod tests {
     #[derive(Default)]
     struct InMemoryFirewallEngine {
         rules: Mutex<Vec<FirewallRuleRecord>>,
+        public_profile_disabled: AtomicBool,
     }
 
     impl FirewallEngine for InMemoryFirewallEngine {
@@ -9861,7 +10568,7 @@ mod tests {
             Ok(FirewallProfileStatus {
                 domain_enabled: true,
                 private_enabled: true,
-                public_enabled: true,
+                public_enabled: !self.public_profile_disabled.load(Ordering::Acquire),
             })
         }
 
@@ -10483,6 +11190,219 @@ mod tests {
         }
 
         coord.shutdown();
+    }
+
+    #[test]
+    fn periodic_audit_requires_a_verified_active_route_and_expires_old_evidence() {
+        let mut snap = GuardSnapshot::default();
+        let now = 2_000;
+        snap.lifecycle = Lifecycle::Armed;
+        snap.protection = ProtectionState::Monitoring;
+        snap.access = AccessEvidence {
+            level: AccessLevel::Tun,
+            revision: snap.cfg_rev,
+            observed_at: now,
+            ..Default::default()
+        };
+        snap.checked_at = Some(now);
+        snap.config.targets.truncate(1);
+        snap.config.targets[0].enabled = true;
+        let mut target =
+            cg_protocol::TargetStatus::from_target(&snap.config.targets[0], TargetState::Pass);
+        target.ip = Some("192.0.2.3".into());
+        target.checked_at = Some(now);
+        snap.targets = vec![target];
+        assert!(periodic_audit_due(&snap, now, None));
+        let attempt = (AuditOrigin::capture(&snap), Instant::now());
+        assert!(!periodic_audit_due(&snap, now, Some(&attempt)));
+        snap.network_generation += 1;
+        assert!(!attempt.0.is_current(&snap));
+        assert!(periodic_audit_due(&snap, now, Some(&attempt)));
+        snap.risk_assessment.evaluated_at = now;
+        snap.risk_assessment.ip_purity.ip = snap.targets[0].ip.clone();
+        snap.risk_assessment.ip_purity.checked_at = now;
+        snap.risk_assessment.scope = Some(cg_protocol::RiskEvidenceScope {
+            access: snap.access.clone(),
+            runtime_epoch: snap.runtime_epoch,
+            network_generation: snap.network_generation,
+        });
+        snap.access.observed_at = now + 299;
+        snap.checked_at = Some(now + 299);
+        snap.targets[0].checked_at = snap.checked_at;
+        assert!(!periodic_audit_due(&snap, now + 299, None));
+        assert!(periodic_audit_due(&snap, now + 300, None));
+        let origin = AuditOrigin::capture(&snap);
+        snap.targets[0].ip = Some("192.0.2.4".into());
+        assert!(!origin.is_current(&snap));
+        assert!(periodic_audit_due(&snap, now + 300, None));
+        snap.targets[0].checked_at = Some(now);
+        assert!(!periodic_audit_due(&snap, now + 300, None));
+        snap.targets[0].checked_at = snap.checked_at;
+        snap.access.level = AccessLevel::Uncovered;
+        assert!(!periodic_audit_due(&snap, now + 300, None));
+        snap.access.level = AccessLevel::Tun;
+        snap.lifecycle = Lifecycle::Disarmed;
+        assert!(!periodic_audit_due(&snap, now + 300, None));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "opt-in: read-only network probes over the current verified Mac route"]
+    fn live_mac_read_only_network_audit() {
+        let driver = cg_platform::default_platform_driver();
+        let mut snap = GuardSnapshot::default();
+        snap.config.targets.truncate(1);
+        snap.config.targets[0].enabled = true;
+        let anchor = "https://www.cloudflare.com/cdn-cgi/trace";
+        snap.config.targets[0].anchor_url = anchor.into();
+        snap.config.targets[0].anchor_kind = cg_protocol::AnchorKind::Trace;
+        let now = now_unix_secs();
+        let (access, route) = resolve_access_and_route(
+            &driver,
+            &snap.config,
+            snap.cfg_rev,
+            &snap.config.targets,
+            true,
+            now,
+        );
+        assert!(
+            access.is_known(),
+            "no verified system proxy or TUN; no external probe sent"
+        );
+        let trace = probe_http::probe_url(&route, anchor, Duration::from_secs(5), 4096).unwrap();
+        assert_eq!(trace.status, 200);
+        let baseline = ip_intel::parse_cdn_cgi_trace(&trace.body, None, None, now).unwrap();
+        assert!(baseline
+            .ip
+            .as_deref()
+            .is_some_and(|v| v.parse::<std::net::IpAddr>().is_ok()));
+        let mut target =
+            cg_protocol::TargetStatus::from_target(&snap.config.targets[0], TargetState::Pass);
+        target.ip = baseline.ip;
+        target.country = baseline.country;
+        snap.targets = vec![target];
+        snap.access = access;
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = EgressLedger::open_with_secret(dir.path(), [1; 32]);
+        let audit = compute_deep_risk_assessment(&driver, &snap, &ledger, &[], true, now);
+        assert!(audit.covers_egress(
+            snap.targets[0].ip.as_deref(),
+            &snap.access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            now_unix_secs()
+        ));
+        eprintln!(
+            "Mac live: route={} country={} asn_present={} DNS={:?} UDP={:?} IPv6={:?}",
+            snap.access.path_tag(),
+            audit.ip_purity.country.as_deref().unwrap_or("unknown"),
+            audit.ip_purity.asn.is_some(),
+            audit.dns_coherence.resolver_countries,
+            audit.stun_leak.comparison(),
+            audit.ip_purity.dual_stack_comparison()
+        );
+    }
+
+    #[test]
+    fn late_network_audit_never_replaces_current_snapshot_or_reports_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let driver = Arc::new(ControllableDriver::new());
+        let coord = boot_actor(
+            dir.path(),
+            driver.clone(),
+            Arc::new(DelayedProbeRunner {
+                gate_tx: None,
+                release_rx: None,
+                pass: Arc::new(AtomicBool::new(false)),
+                ip_on_pass: "192.0.2.3".into(),
+            }),
+            Arc::new(PlatformRecoveryExecutor::new(driver)),
+        );
+        let current = coord.snapshot();
+        let mut before = current.clone();
+        before.network_generation = current.network_generation.wrapping_sub(1);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut result = RiskAssessment::default();
+        result.score = 100;
+        result.evaluated_at = now_unix_secs();
+        coord
+            .event_sender()
+            .send(CoordinatorEvent::DeepRiskAuditFinished {
+                origin: AuditOrigin::capture(&before),
+                assessment: Box::new(result),
+                now_secs: now_unix_secs(),
+                in_flight: None,
+                reply: Some(tx),
+            })
+            .unwrap();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+            PipeResponse::Error {
+                code: ErrorCode::Busy,
+                ..
+            }
+        ));
+        assert_eq!(coord.snapshot().risk_assessment, current.risk_assessment);
+        coord.shutdown();
+    }
+
+    #[test]
+    fn partial_quarantine_keeps_global_cut_until_all_programs_are_covered() {
+        for profile_disabled in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let driver = Arc::new(ControllableDriver::new());
+            let coord = boot_actor(
+                dir.path(),
+                driver.clone(),
+                Arc::new(DelayedProbeRunner {
+                    gate_tx: None,
+                    release_rx: None,
+                    pass: Arc::new(AtomicBool::new(false)),
+                    ip_on_pass: "198.51.100.98".into(),
+                }),
+                Arc::new(PlatformRecoveryExecutor::new(driver.clone())),
+            );
+            let mut config = make_cfg("US");
+            config.cut_mode = CutMode::Firewall;
+            config.guarded_agents = vec!["claude".into()];
+            assert!(matches!(
+                coord.dispatch(PipeRequest::CompleteOnboarding { config }),
+                PipeResponse::Ack { .. }
+            ));
+            assert!(matches!(
+                coord.dispatch(PipeRequest::RecheckNow { target_id: None }),
+                PipeResponse::Ack { .. }
+            ));
+            assert_eq!(coord.snapshot().protection, ProtectionState::GlobalCut);
+            let reason = if profile_disabled {
+                driver
+                    .fw
+                    .public_profile_disabled
+                    .store(true, Ordering::Release);
+                "配置文件未全部启用"
+            } else {
+                let (out, _) = firewall_com::quarantine_rule_names("claude");
+                driver.fw.remove_rules_by_name(&[out]).unwrap();
+                assert!(!driver
+                    .fw
+                    .enumerate_rules("NovaGuard Block")
+                    .unwrap()
+                    .is_empty());
+                "隔离规则仅核实"
+            };
+            let PipeResponse::Error { message, .. } = coord.dispatch(PipeRequest::RecoverSafeFlowA)
+            else {
+                panic!("partial quarantine was accepted");
+            };
+            assert!(message.contains(reason), "{message}");
+            assert_eq!(coord.snapshot().protection, ProtectionState::Degraded);
+            assert!(!driver
+                .fw
+                .enumerate_rules(firewall_com::CUT_ALL_RULE)
+                .unwrap()
+                .is_empty());
+            coord.shutdown();
+        }
     }
 
     #[test]
@@ -13839,6 +14759,12 @@ mod tests {
 
         // 2) Dedicated-port vault with fresh valid PortEgressObservation passes fast hook gate even when global checked_at is None.
         let now = now_unix_secs();
+        let snap_after_suspend = coord.snapshot();
+        let generation = (
+            snap_after_suspend.cfg_rev,
+            snap_after_suspend.runtime_epoch,
+            snap_after_suspend.network_generation,
+        );
         let mut ports = std::collections::HashMap::new();
         ports.insert(
             17891u16,
@@ -13847,10 +14773,42 @@ mod tests {
                 ip: Some("203.0.113.55".into()),
                 country: Some("JP".into()),
                 observed_at: now,
+                generation: Some(generation),
                 ..Default::default()
             },
         );
-        let snap_after_suspend = coord.snapshot();
+        let mut superseded = snap_after_suspend.clone();
+        superseded.network_generation += 1;
+        assert!(!ports[&17891].is_current(&superseded, now));
+        assert!(!ports[&17891].is_current(&snap_after_suspend, now - 1));
+
+        let barrier = || {
+            assert!(matches!(
+                coord.dispatch(PipeRequest::QueryLogs {
+                    since_ts: None,
+                    until_ts: None,
+                    limit: Some(1),
+                    query: None,
+                    level: None,
+                }),
+                PipeResponse::Logs { .. }
+            ));
+        };
+        let mut obsolete = ports[&17891].clone();
+        obsolete.generation = Some((generation.0, generation.1, generation.2 - 1));
+        coord.publish_port_egress(vec![obsolete], now);
+        barrier();
+        assert!(!coord.port_egress_map().contains_key(&17891));
+
+        coord.publish_port_egress(vec![ports[&17891].clone()], now);
+        barrier();
+        assert!(coord.port_egress_map()[&17891].ip.is_some());
+        let mut failed = ports[&17891].clone();
+        failed.ip = None;
+        coord.publish_port_egress(vec![failed], now);
+        barrier();
+        assert!(coord.port_egress_map()[&17891].ip.is_none());
+
         let burst = coord.burst_guard();
         match crate::coordinator::evaluate_fast_hook_gate_with_ports_at(
             &snap_after_suspend,
@@ -14245,5 +15203,64 @@ mod tests {
         }
 
         coord.shutdown();
+    }
+
+    #[test]
+    fn strict_wfp_holds_only_the_selected_family_until_its_egress_is_verified() {
+        let now = 100;
+        let mut cfg = make_cfg("US");
+        cfg.monitor_only = false;
+        cfg.enforce_access_path = true;
+        cfg.guarded_agents = vec!["claude".into(), "chatgpt".into()];
+        let mut state = EngineState::new(cfg, true, false, now);
+        state.lifecycle = Lifecycle::Armed;
+        state.access.level = AccessLevel::Tun;
+        state.checked_at = Some(now);
+        state.target_statuses = state
+            .config
+            .targets
+            .iter()
+            .map(|target| {
+                let condition = if target.enabled {
+                    TargetState::Pass
+                } else {
+                    TargetState::Disabled
+                };
+                let mut row = cg_protocol::TargetStatus::from_target(target, condition);
+                row.checked_at = Some(now);
+                row
+            })
+            .collect();
+        assert!(guarded_families_waiting_for_egress(&state, now).is_empty());
+        let claude = state
+            .target_statuses
+            .iter_mut()
+            .find(|row| row.id == "claude")
+            .unwrap();
+        claude.state = TargetState::Unverified;
+        assert_eq!(guarded_families_waiting_for_egress(&state, now), ["claude"]);
+        assert_eq!(
+            guarded_families_waiting_for_egress(&state, now + 301),
+            ["claude", "chatgpt"]
+        );
+        state.config.monitor_only = true;
+        assert!(guarded_families_waiting_for_egress(&state, now + 301).is_empty());
+    }
+
+    #[test]
+    fn transient_discovery_does_not_erase_a_known_guarded_path() {
+        let mut paths = BTreeMap::new();
+        let first = PathBuf::from("version-one/Claude.exe");
+        let updated = PathBuf::from("version-two/Claude.exe");
+        refresh_guarded_paths(&mut paths, "claude", vec![first.clone()]);
+        assert_eq!(
+            refresh_guarded_paths(&mut paths, "claude", Vec::new()),
+            [first]
+        );
+        assert_eq!(
+            refresh_guarded_paths(&mut paths, "claude", vec![updated.clone()]),
+            [updated]
+        );
+        assert!(refresh_guarded_paths(&mut paths, "codex", Vec::new()).is_empty());
     }
 }

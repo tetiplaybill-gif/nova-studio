@@ -462,6 +462,7 @@ pub fn mask_snapshot(snapshot: &GuardSnapshot) -> GuardSnapshot {
         out.risk_assessment.ip_purity.ip = Some(mask_ip(ip));
     }
     out.risk_assessment.ip_purity.asn_org = mask_text_ips(&out.risk_assessment.ip_purity.asn_org);
+    out.risk_assessment.scope = None;
     if let Some(ip) = out.risk_assessment.stun_leak.reflexive_ip.as_deref() {
         out.risk_assessment.stun_leak.reflexive_ip = Some(mask_ip(ip));
     }

@@ -251,6 +251,24 @@ pub struct WfpFilterAttribution {
     pub layer: String,
 }
 
+#[cfg(any(windows, test))]
+fn strict_app_coverage<'a>(filters: impl Iterator<Item = &'a WfpFilterAttribution>) -> Vec<String> {
+    let mut layers = std::collections::BTreeMap::new();
+    for filter in filters.filter(|f| f.filter_reason == "direct_nic_bypass") {
+        let bit = match filter.layer.as_str() {
+            "ale_auth_connect_v4" => 1,
+            "ale_auth_connect_v6" => 2,
+            _ => continue,
+        };
+        *layers.entry(&filter.agent_id).or_insert(0) |= bit;
+    }
+    layers
+        .into_iter()
+        .filter(|(_, families)| *families == 3)
+        .map(|(agent, _)| agent.clone())
+        .collect()
+}
+
 /// Thread-safe, bounded 256-entry ring buffer and O(1) `filter_id` attribution table shared
 /// with the `FwpmNetEventSubscribe4` system RPC callback.
 pub struct WfpEventStore {
@@ -2367,9 +2385,7 @@ pub mod win_impl {
             &self,
             spec: &WfpRuntimePostureSpec,
         ) -> PlatformResult<WfpStatus> {
-            let effective_tun_luid = spec
-                .active_tun_luid
-                .or_else(|| detect_active_tun_luid_native().map(|(_, luid)| luid));
+            let effective_tun_luid = spec.active_tun_luid;
             let wsl_luids = if spec.strict_tunnel_only {
                 detect_wsl_adapter_luids_native()
             } else {
@@ -2513,6 +2529,11 @@ pub mod win_impl {
                     }
                 }
 
+                if let Some(path) = skipped_exes.first() {
+                    return Err(PlatformError::Io(format!(
+                        "WFP 无法验证受管程序路径，保留原有规则：{path}"
+                    )));
+                }
                 txn.commit()
             })();
 
@@ -2533,15 +2554,7 @@ pub mod win_impl {
             guard.posture_quic_blocked = spec.block_quic_udp443 && posture_shield_count > 0;
             guard.posture_dns_doh_blocked = spec.block_direct_dns_doh && posture_shield_count > 0;
             guard.posture_ipv6_blocked = spec.block_global_ipv6 && posture_shield_count > 0;
-            if skipped_exes.is_empty() {
-                guard.last_error.clear();
-            } else {
-                guard.last_error = format!(
-                    "部分可执行路径无法生成 WFP AppId（{} 项）：{}",
-                    skipped_exes.len(),
-                    skipped_exes[0]
-                );
-            }
+            guard.last_error.clear();
             let full_map = guard.rebuild_attribution_map();
             drop(guard);
 
@@ -2755,7 +2768,7 @@ pub mod win_impl {
         /// Read an O(1) snapshot of current WFP engine state and blocked-packet ring buffer.
         pub fn status(&self) -> WfpStatus {
             let (total_blocked_packets, recent_blocked) = self.events.snapshot_events();
-            let (boot_time_filters_armed, active_filter_count, last_error) = self
+            let (boot_time_filters_armed, active_filter_count, last_error, covered) = self
                 .state
                 .lock()
                 .map(|g| {
@@ -2763,6 +2776,7 @@ pub mod win_impl {
                         g.boot_time_filters_armed,
                         g.total_active_filters(),
                         g.last_error.clone(),
+                        strict_app_coverage(g.posture_attributions.values()),
                     )
                 })
                 .unwrap_or_default();
@@ -2778,6 +2792,8 @@ pub mod win_impl {
                 total_blocked_packets,
                 recent_blocked,
                 last_error,
+                posture_error: String::new(),
+                strict_app_coverage: Some(covered),
             }
         }
 
@@ -3801,6 +3817,8 @@ impl HybridFirewallEngine {
                 total_blocked_packets,
                 recent_blocked,
                 last_error: guard.last_error.clone(),
+                posture_error: String::new(),
+                strict_app_coverage: None,
             }
         }
     }
@@ -4116,6 +4134,23 @@ impl FirewallEngine for HybridFirewallEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coverage_requires_both_committed_block_layers_for_the_exact_app() {
+        let filter = |agent: &str, layer: &str, reason: &str| WfpFilterAttribution {
+            agent_id: agent.into(),
+            layer: layer.into(),
+            filter_reason: reason.into(),
+        };
+        let filters = [
+            filter("claude", "ale_auth_connect_v4", "direct_nic_bypass"),
+            filter("claude-code", "ale_auth_connect_v6", "direct_nic_bypass"),
+            filter("claude", "ale_auth_connect_v6", "dns_block"),
+            filter("codex", "ale_auth_connect_v4", "direct_nic_bypass"),
+            filter("codex", "ale_auth_connect_v6", "direct_nic_bypass"),
+        ];
+        assert_eq!(strict_app_coverage(filters.iter()), vec!["codex"]);
+    }
 
     #[test]
     fn wfp_guid_constants_are_stable_and_distinct() {

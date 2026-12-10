@@ -23,6 +23,7 @@ pub mod egress_ledger;
 pub mod engine_runtime;
 pub mod feishu;
 pub mod hook_installer;
+mod intel_credential;
 pub mod ipc_pipe;
 pub mod journal;
 #[cfg(target_os = "macos")]

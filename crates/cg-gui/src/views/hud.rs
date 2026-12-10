@@ -630,9 +630,9 @@ pub fn render_hud(
                             .text_size(px(10.5))
                             .text_color(rgb(p.text_secondary))
                             .child(if proj.wfp_blocked_total > 0 {
-                                format!("内核已拦 {} 次泄露 · 只读防封保护", proj.wfp_blocked_total)
+                                format!("内核已拦截 {} 次连接", proj.wfp_blocked_total)
                             } else {
-                                "零泄露运行中 · 只读探测不改代理".into()
+                                "暂无内核拦截记录 · 不等于无泄漏".into()
                             }),
                     ),
             )

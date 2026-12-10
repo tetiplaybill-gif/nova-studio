@@ -572,6 +572,49 @@ pub fn render_overview(
             .into_any_element()
     };
 
+    let dirty_gate_on = snap
+        .as_deref()
+        .is_some_and(|s| ctrl_r.effective_toggle("ov-dirty-ip", s.config.block_datacenter_asn));
+    let (purity_label, purity_color) = snap
+        .as_deref()
+        .filter(|s| s.risk_assessment.evaluated_at > 0)
+        .map(|s| {
+            let ip = &s.risk_assessment.ip_purity;
+            if ip.is_tor {
+                ("Tor 红线 · 严禁".to_string(), p.badge_fail.text)
+            } else if ip.is_proxy_or_vpn || ip.is_datacenter {
+                (
+                    format!("{} · 高危", ip.classification.label_zh()),
+                    p.badge_fail.text,
+                )
+            } else if ip.risk_index().is_some_and(|n| n >= 60)
+                || ip.abuse_risk_score >= 60
+                || ip.abuser_score_bps >= 200
+            {
+                (ip.reputation_summary(), p.badge_fail.text)
+            } else {
+                match ip.classification {
+                    cg_protocol::AsnClassification::IspResidential
+                        if ip.risk_index().is_some() && ip.proxy_flags_reported =>
+                    {
+                        ("住宅 ISP · 名单未命中".to_string(), p.badge_pass.text)
+                    }
+                    cg_protocol::AsnClassification::IspResidential => {
+                        ("住宅 ISP · 风控待核验".to_string(), p.badge_warn.text)
+                    }
+                    cg_protocol::AsnClassification::MobileCellular
+                    | cg_protocol::AsnClassification::EducationGov => {
+                        (ip.classification.label_zh().to_string(), p.badge_pass.text)
+                    }
+                    cg_protocol::AsnClassification::BusinessIsp => {
+                        ("商业 ISP".to_string(), p.text_primary)
+                    }
+                    _ => (ip.classification.label_zh().to_string(), p.badge_warn.text),
+                }
+            }
+        })
+        .unwrap_or_else(|| ("待防封体检".to_string(), p.text_muted));
+
     let hero_telemetry_strip = div()
         .flex()
         .items_center()
@@ -582,8 +625,8 @@ pub fn render_overview(
                 .flex_1()
                 .flex_basis(px(0.))
                 .px(px(10.))
-                .py(px(6.5))
-                .gap(px(1.5))
+                .py(px(7.))
+                .gap(px(2.))
                 .child(
                     div()
                         .text_size(px(10.))
@@ -603,8 +646,30 @@ pub fn render_overview(
                 .flex_1()
                 .flex_basis(px(0.))
                 .px(px(10.))
-                .py(px(6.5))
-                .gap(px(1.5))
+                .py(px(7.))
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(rgb(p.text_muted))
+                        .child("IP 纯净度"),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(purity_color))
+                        .child(purity_label),
+                ),
+        )
+        .child(
+            inset_box(p)
+                .flex_1()
+                .flex_basis(px(0.))
+                .px(px(10.))
+                .py(px(7.))
+                .gap(px(2.))
                 .child(
                     div()
                         .text_size(px(10.))
@@ -628,8 +693,8 @@ pub fn render_overview(
                 .flex_1()
                 .flex_basis(px(0.))
                 .px(px(10.))
-                .py(px(6.5))
-                .gap(px(1.5))
+                .py(px(7.))
+                .gap(px(2.))
                 .child(
                     div()
                         .text_size(px(10.))
@@ -674,6 +739,10 @@ pub fn render_overview(
         && snap
             .as_deref()
             .is_some_and(|s| !s.network_isolation_supported);
+    #[cfg(target_os = "macos")]
+    let mac_isolated = is_mac && cg_protocol::mac_system::isolated();
+    #[cfg(not(target_os = "macos"))]
+    let mac_isolated = false;
     let hooks_unconfigured = snap
         .as_deref()
         .is_some_and(|s| !s.hooks.claude_code_hook_installed);
@@ -1669,6 +1738,7 @@ pub fn render_overview(
     let ctrl_q = ctrl.clone();
     let ctrl_d = ctrl.clone();
     let ctrl_v = ctrl.clone();
+    let ctrl_dirty = ctrl.clone();
 
     let (ag_dot, ag_label_color, ag_label) = if ag_degraded {
         (p.badge_fail.dot, p.badge_fail.text, "异常 · 修复")
@@ -1771,7 +1841,7 @@ pub fn render_overview(
                                         .text_size(px(12.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(rgb(p.text_secondary))
-                                        .child("阻断 DNS / DoH"),
+                                        .child("阻断 DNS / DoH 443"),
                                 )
                                 .child(toggle_switch("ov-sh-dns", dns_on, can_act, p).when(
                                     can_act,
@@ -1826,6 +1896,56 @@ pub fn render_overview(
                                         )
                                     },
                                 )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(rgb(if dirty_gate_on {
+                                                    p.text_primary
+                                                } else {
+                                                    p.text_secondary
+                                                }))
+                                                .child("防脏 IP 硬门禁"),
+                                        )
+                                        .when(dirty_gate_on, |r| {
+                                            r.child(tone_tag("拦机房/代理池", BadgeTone::Pass, p))
+                                        }),
+                                )
+                                .child(toggle_switch("ov-dirty-ip", dirty_gate_on, can_act, p).when(
+                                    can_act,
+                                    |sw| {
+                                        sw.on_mouse_up(
+                                            MouseButton::Left,
+                                            cx.listener(move |_, _, _, cx| {
+                                                let next = !dirty_gate_on;
+                                                ctrl_dirty.update(cx, |c, cx| {
+                                                    c.save_toggle_patch(
+                                                        "ov-dirty-ip",
+                                                        next,
+                                                        move |x| x.block_datacenter_asn = next,
+                                                        if next {
+                                                            "防脏 IP 硬门禁已开启：机房/共享代理/高滥用段启动前自动拦停"
+                                                        } else {
+                                                            "已关闭防脏 IP 硬门禁（仍阻断 Tor 红线）"
+                                                        },
+                                                        cx,
+                                                    );
+                                                });
+                                            }),
+                                        )
+                                    },
+                                )),
                         ),
                 ))
                 .when(mac_no_filter, |d| {
@@ -1845,7 +1965,11 @@ pub fn render_overview(
                                 div()
                                     .text_size(px(10.5))
                                     .text_color(rgb(p.text_muted))
-                                    .child("安装 NOVA 系统组件后可在 Mac 上阻断（防泄露页，一次管理员密码）。目前只做直连监测与启动前核验。"),
+                                    .child(if mac_isolated {
+                                        "当前为验收隔离模式，可检查直连监测、启动前核验及系统组件安装状态。"
+                                    } else {
+                                        "安装 NOVA 系统组件后可在 Mac 上阻断（防泄露页，一次管理员密码）。目前只做直连监测与启动前核验。"
+                                    }),
                             ),
                     )
                 })

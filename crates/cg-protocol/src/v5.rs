@@ -138,6 +138,13 @@ pub struct WfpStatus {
     pub recent_blocked: Vec<WfpBlockedEvent>,
     #[serde(default)]
     pub last_error: String,
+    /// Runtime coverage failure from the coordinator, distinct from event subscription status.
+    #[serde(default)]
+    pub posture_error: String,
+    /// Exact application IDs covered by committed IPv4 AND IPv6 strict connection blocks.
+    /// None = this backend/protocol does not report per-application coverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_app_coverage: Option<Vec<String>>,
 }
 
 // ==================== M2 & M3: 10D Risk Scoring, IP Purity & Hygiene ====================
@@ -176,7 +183,52 @@ impl AsnClassification {
     }
 }
 
-/// Multi-source egress IP purity and threat intelligence report (M2).
+/// Independent lookup outcome; never interpret an unavailable source as benign.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntelLookupStatus {
+    #[default]
+    NotRequested,
+    Available,
+    Limited,
+    Unreachable,
+    Rejected,
+    InvalidResponse,
+    MissingField,
+    CredentialUnavailable,
+}
+
+impl IntelLookupStatus {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::NotRequested => "尚无可查询的出口",
+            Self::Available => "已返回",
+            Self::Limited => "数据源限流，稍后重试",
+            Self::Unreachable => "数据源暂不可达",
+            Self::Rejected => "数据源拒绝访问",
+            Self::InvalidResponse => "数据源响应无效或出口不匹配",
+            Self::CredentialUnavailable => "系统凭据无法读取",
+            Self::MissingField => "数据源未提供此项",
+        }
+    }
+}
+
+/// Independent measurements. Omitted fields in older snapshots are not observations of zero.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IpReputationEvidence {
+    pub ipquery_score: Option<u8>,
+    pub egress_timezone: Option<String>,
+    pub ipquery_vpn: Option<bool>,
+    pub ipquery_proxy: Option<bool>,
+    pub ipquery_tor: Option<bool>,
+    pub ipquery_status: IntelLookupStatus,
+    pub network_status: IntelLookupStatus,
+    pub asn_abuse_bps: Option<u32>,
+    pub company_abuse_bps: Option<u32>,
+    pub network_lookup_authenticated: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpPurityReport {
@@ -198,12 +250,19 @@ pub struct IpPurityReport {
     pub asn_org: String,
     #[serde(default)]
     pub classification: AsnClassification,
+    #[serde(default)]
+    pub reputation: IpReputationEvidence,
     /// Composite abuse/fraud risk index `0..=100` (lower is cleaner; `0..=15` is pristine).
     #[serde(default)]
     pub abuse_risk_score: u8,
-    /// Fine-grained `/24` noisy-neighbor abuse rate in basis points (`0..=10000`, e.g. `125` = `1.25%`).
+    /// Reported ASN or registered network abuse rate in basis points, not a /24 measurement.
     #[serde(default)]
     pub abuser_score_bps: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub abuse_rate_reported: bool,
+    /// True only if the source supplied explicit VPN, open-proxy and Tor verdicts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proxy_flags_reported: bool,
     #[serde(default)]
     pub is_datacenter: bool,
     #[serde(default)]
@@ -217,20 +276,178 @@ pub struct IpPurityReport {
     pub dual_stack_split_detected: bool,
     #[serde(default)]
     pub ipv6_egress_country: Option<String>,
+    /// A measured IPv4 reference, also available when the primary HTTP exit is IPv6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ipv4_egress_country: Option<String>,
+    /// Fixed diagnostic labels only, without raw endpoints, addresses or transport errors.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dual_stack_probe_note: String,
     #[serde(default)]
     pub source_tag: String,
     #[serde(default)]
     pub checked_at: u64,
 }
 
-/// Native RFC 5389 UDP STUN WebRTC exposure probe report (M3).
+impl IpPurityReport {
+    pub fn observed_ipv4_country(&self) -> Option<&str> {
+        self.ipv4_egress_country.as_deref().or_else(|| {
+            let primary = self.ip.as_deref()?.parse::<std::net::IpAddr>().ok()?;
+            if primary.to_canonical().is_ipv4() {
+                self.country.as_deref()
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn dual_stack_comparison(&self) -> ProbeComparison {
+        if self.dual_stack_split_detected {
+            return ProbeComparison::Mismatch;
+        }
+        match (
+            self.observed_ipv4_country()
+                .and_then(crate::normalize_region),
+            self.ipv6_egress_country
+                .as_deref()
+                .and_then(crate::normalize_region),
+        ) {
+            (Some(v4), Some(v6)) if v4 != "XX" && v6 != "XX" => {
+                if v4 == v6 {
+                    ProbeComparison::Consistent
+                } else {
+                    ProbeComparison::Mismatch
+                }
+            }
+            _ => ProbeComparison::Unverified,
+        }
+    }
+
+    pub fn dual_stack_label(&self) -> &'static str {
+        if self.dual_stack_comparison() == ProbeComparison::Unverified
+            && !self.dual_stack_probe_note.is_empty()
+        {
+            match (
+                self.observed_ipv4_country(),
+                self.ipv6_egress_country.as_deref(),
+            ) {
+                (Some(_), None) => return "缺 IPv6 地区",
+                (None, Some(_)) => return "缺 IPv4 地区",
+                _ => {}
+            }
+        }
+        self.dual_stack_comparison().label()
+    }
+
+    pub fn network_abuse_rate_bps(&self) -> Option<u32> {
+        // Older reports did not distinguish an omitted rate from a measured zero.
+        (self.abuse_rate_reported || self.abuser_score_bps > 0).then_some(self.abuser_score_bps)
+    }
+
+    pub fn risk_index(&self) -> Option<u8> {
+        self.reputation.ipquery_score.or_else(|| {
+            (self.abuse_risk_score > 0 || self.network_abuse_rate_bps().is_some())
+                .then_some(self.abuse_risk_score)
+        })
+    }
+
+    pub fn risk_index_source(&self) -> &'static str {
+        if self.reputation.ipquery_score.is_some() {
+            "IPQuery"
+        } else {
+            "本地规则"
+        }
+    }
+
+    pub fn reputation_summary(&self) -> String {
+        let score = match self.risk_index() {
+            Some(value) => format!("{} {value}/100", self.risk_index_source()),
+            None => format!("IP 信誉未核验：{}", self.reputation.ipquery_status.reason()),
+        };
+        format!("{score} · {}", self.network_rate_label())
+    }
+
+    pub fn network_rate_label(&self) -> String {
+        let evidence = &self.reputation;
+        if let Some(bps) = evidence.asn_abuse_bps {
+            return format!("ASN 滥用率 {:.2}%", f64::from(bps) / 100.0);
+        }
+        if let Some(bps) = evidence.company_abuse_bps {
+            return format!("注册网段滥用率 {:.2}%", f64::from(bps) / 100.0);
+        }
+        if let Some(bps) = self.network_abuse_rate_bps() {
+            return format!("网络滥用率 {:.2}%", f64::from(bps) / 100.0);
+        }
+        if !evidence.network_lookup_authenticated
+            && matches!(
+                evidence.network_status,
+                IntelLookupStatus::MissingField | IntelLookupStatus::Rejected
+            )
+        {
+            return "网络滥用率：未配置查询密钥".into();
+        }
+        format!("网络滥用率：{}", evidence.network_status.reason())
+    }
+
+    pub fn satisfies_strict_egress_policy(&self) -> bool {
+        !matches!(
+            self.classification,
+            AsnClassification::Unknown
+                | AsnClassification::DatacenterHosting
+                | AsnClassification::PublicProxyVpnTor
+        ) && !self.is_datacenter
+            && !self.is_proxy_or_vpn
+            && !self.is_tor
+            && !self.is_bogon_or_relay
+            && self.abuse_risk_score < 60
+            && self.abuser_score_bps < 200
+    }
+}
+
+/// Comparison of two observations, not an account safety or firewall verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeComparison {
+    Unverified,
+    Consistent,
+    Mismatch,
+}
+
+impl ProbeComparison {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unverified => "待核验",
+            Self::Consistent => "一致",
+            Self::Mismatch => "不一致",
+        }
+    }
+}
+
+/// Packet evidence for a bounded native test. A target is counted once even if retried.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StunProbeCounts {
+    pub ipv4_targets: u8,
+    pub ipv6_targets: u8,
+    pub ipv4_replies: u8,
+    pub ipv6_replies: u8,
+    pub packets_sent: u8,
+    pub rejected_datagrams: u16,
+    /// Targets not sent (or not retried) because their route could not be verified.
+    pub route_suppressed: u8,
+}
+
+/// Native UDP STUN probe; it measures Guard's socket, not a running application's traffic.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StunLeakReport {
     #[serde(default)]
     pub checked_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<StunProbeCounts>,
     #[serde(default)]
     pub stun_reachable_direct: bool,
+    /// A reply was compared to a verified public HTTP egress in the same address family.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub matched_egress: bool,
     /// True when direct UDP exposes a public server-reflexive IP mismatching proxy egress.
     #[serde(default)]
     pub leaked: bool,
@@ -240,6 +457,42 @@ pub struct StunLeakReport {
     pub reflexive_country: Option<String>,
     #[serde(default)]
     pub summary: String,
+}
+
+impl StunLeakReport {
+    pub fn observation_label(&self) -> &'static str {
+        if self.comparison() == ProbeComparison::Unverified {
+            if self.stun_reachable_direct {
+                return "已回包，缺少参照";
+            }
+            if let Some(c) = &self.counts {
+                if c.ipv4_targets == 0 && c.ipv6_targets == 0 {
+                    return "未解析到目标";
+                }
+                if c.route_suppressed > 0 && c.packets_sent == 0 {
+                    return "隧道路由未核实，未发包";
+                }
+                if c.packets_sent == 0 {
+                    return "未能发包";
+                }
+                if c.rejected_datagrams > 0 {
+                    return "无有效回包";
+                }
+                return "未收到回包";
+            }
+        }
+        self.comparison().label()
+    }
+
+    pub fn comparison(&self) -> ProbeComparison {
+        if self.leaked {
+            ProbeComparison::Mismatch
+        } else if self.checked_at > 0 && self.stun_reachable_direct && self.matched_egress {
+            ProbeComparison::Consistent
+        } else {
+            ProbeComparison::Unverified
+        }
+    }
 }
 
 /// DNS resolver geographic coherence & pollution audit report (M3).
@@ -260,6 +513,34 @@ pub struct DnsCoherenceReport {
     pub summary: String,
 }
 
+impl DnsCoherenceReport {
+    pub fn comparison(&self, expected: Option<&str>) -> ProbeComparison {
+        if self.domestic_resolver_detected {
+            return ProbeComparison::Mismatch;
+        }
+        let Some(cc) = expected
+            .and_then(crate::normalize_region)
+            .filter(|s| s != "XX")
+        else {
+            return ProbeComparison::Unverified;
+        };
+        if self.checked_at == 0 || self.resolver_countries.is_empty() {
+            return ProbeComparison::Unverified;
+        }
+        if self
+            .resolver_countries
+            .iter()
+            .any(|s| !s.eq_ignore_ascii_case(&cc))
+        {
+            ProbeComparison::Mismatch
+        } else if self.coherent {
+            ProbeComparison::Consistent
+        } else {
+            ProbeComparison::Unverified
+        }
+    }
+}
+
 /// Live Chromium/Electron command-line hygiene audit report (M3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -274,6 +555,10 @@ pub struct ElectronHygieneReport {
     pub host_resolver_enforced: bool,
     #[serde(default)]
     pub unguarded_running_agents: Vec<String>,
+    #[serde(default)]
+    pub observed_processes: Option<u32>,
+    #[serde(default)]
+    pub readable_processes: Option<u32>,
     #[serde(default)]
     pub summary: String,
 }
@@ -361,11 +646,30 @@ pub struct GeoVelocityAlert {
     pub cooldown_until: Option<u64>,
 }
 
+/// Sample coverage is independent of rule points and of whether findings are adverse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DimensionCoverage {
+    Observed,
+    Partial,
+    #[default]
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatencySample {
+    pub target_id: String,
+    pub checked_at: u64,
+    pub millis: u64,
+}
+
 /// Complete 10-Dimension Ban-Risk & Egress Safety assessment (`GuardSnapshot.risk_assessment`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskAssessment {
-    /// Positive safety score `0..=100` (100 = zero ban risk).
+    /// Local diagnostic score (not a provider account verdict).
+    /// Historical range: positive safety score `0..=100`.
     #[serde(default)]
     pub score: u8,
     #[serde(default)]
@@ -374,6 +678,14 @@ pub struct RiskAssessment {
     pub headline: String,
     #[serde(default)]
     pub dimensions: Vec<RiskDimensionItem>,
+    #[serde(default)]
+    pub coverage: std::collections::BTreeMap<String, DimensionCoverage>,
+    #[serde(default)]
+    pub active_mtu: Option<u32>,
+    #[serde(default)]
+    pub latency_sample: Option<LatencySample>,
+    #[serde(default)]
+    pub latency_delta_ms: Option<u64>,
     #[serde(default)]
     pub recommendations: Vec<String>,
     #[serde(default)]
@@ -392,6 +704,61 @@ pub struct RiskAssessment {
     pub electron_hygiene: ElectronHygieneReport,
     #[serde(default)]
     pub evaluated_at: u64,
+    #[serde(default)]
+    pub scope: Option<RiskEvidenceScope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiskEvidenceScope {
+    pub access: crate::AccessEvidence,
+    pub runtime_epoch: u64,
+    #[serde(default)]
+    pub network_generation: u64,
+}
+
+impl RiskAssessment {
+    pub fn network_probe_summary(&self, quic_blocked: bool) -> String {
+        let udp = self.stun_leak.observation_label();
+        let dns = self
+            .dns_coherence
+            .comparison(self.ip_purity.country.as_deref())
+            .label();
+        let dual = self.ip_purity.dual_stack_label();
+        let quic = if quic_blocked {
+            "规则已启用"
+        } else {
+            "规则未核实"
+        };
+        format!("UDP 出口{udp} · DNS 地区{dns} · 双栈地区{dual} · QUIC {quic}")
+    }
+
+    pub fn covers_egress(
+        &self,
+        ip: Option<&str>,
+        access: &crate::AccessEvidence,
+        runtime_epoch: u64,
+        network_generation: u64,
+        now: u64,
+    ) -> bool {
+        let parsed = ip.and_then(|value| value.parse::<std::net::IpAddr>().ok());
+        parsed.is_some()
+            && parsed
+                == self
+                    .ip_purity
+                    .ip
+                    .as_deref()
+                    .and_then(|value| value.parse().ok())
+            && self.ip_purity.checked_at > 0
+            && now
+                .checked_sub(self.ip_purity.checked_at)
+                .is_some_and(|age| age <= 600)
+            && self.scope.as_ref().is_some_and(|scope| {
+                scope.runtime_epoch == runtime_epoch
+                    && scope.network_generation == network_generation
+                    && scope.access.same_route(access)
+            })
+    }
 }
 
 // ==================== M4: Sovereign Multi-Account Vaults ====================
@@ -799,6 +1166,8 @@ pub struct SanitizedHealthCard {
     pub cg_version: String,
     #[serde(default)]
     pub safety_score: u8,
+    #[serde(default)]
+    pub score_measured: bool,
     #[serde(default)]
     pub grade: SafetyGrade,
     #[serde(default)]

@@ -1010,7 +1010,7 @@ pub fn try_build_sanitized_health_card(
 ) -> Result<SanitizedHealthCard, String> {
     let mut card = build_sanitized_health_card_meta(snap, now_secs);
     if export_png {
-        let p = export_health_card_png(data_dir, card.safety_score, card.grade, now_secs)?;
+        let p = export_health_card_png(data_dir, &card, now_secs)?;
         card.saved_png_path = Some(p.to_string_lossy().to_string());
     }
     Ok(card)
@@ -1025,10 +1025,9 @@ pub fn build_sanitized_health_card(
 ) -> SanitizedHealthCard {
     let mut card = build_sanitized_health_card_meta(snap, now_secs);
     if export_png {
-        card.saved_png_path =
-            export_health_card_png(data_dir, card.safety_score, card.grade, now_secs)
-                .ok()
-                .map(|p| p.to_string_lossy().to_string());
+        card.saved_png_path = export_health_card_png(data_dir, &card, now_secs)
+            .ok()
+            .map(|p| p.to_string_lossy().to_string());
     }
     card
 }
@@ -1040,17 +1039,14 @@ fn build_sanitized_health_card_meta(snap: &GuardSnapshot, now_secs: u64) -> Sani
         snap.version.clone()
     };
 
-    let safety_score = if snap.risk_assessment.evaluated_at > 0 {
-        snap.risk_assessment.score
-    } else if snap.all_enabled_pass() {
-        85
+    let risk = &snap.risk_assessment;
+    let score_measured = risk.evaluated_at > 0;
+    let safety_score = if score_measured { risk.score } else { 0 };
+    let grade = risk.grade;
+    let score_text = if score_measured {
+        format!("{safety_score}/100（{} 级）", grade.code())
     } else {
-        0
-    };
-    let grade = if snap.risk_assessment.evaluated_at > 0 {
-        snap.risk_assessment.grade
-    } else {
-        SafetyGrade::from_score(safety_score)
+        "尚未体检".into()
     };
 
     let raw_country = snap
@@ -1070,11 +1066,8 @@ fn build_sanitized_health_card_meta(snap: &GuardSnapshot, now_secs: u64) -> Sani
         .map(|cc| format!("{cc} · {}", region_name(&cc)))
         .unwrap_or_else(|| "待核验出口地区".to_string());
 
-    let asn_purity_badge = scrub_health_card_text(&format!(
-        "{} · 滥用风险 {}/100",
-        snap.risk_assessment.ip_purity.classification.label_zh(),
-        snap.risk_assessment.ip_purity.abuse_risk_score
-    ));
+    let asn_type = risk.ip_purity.classification.label_zh();
+    let asn_purity_badge = format!("{asn_type} · {}", risk.ip_purity.reputation_summary());
 
     let wfp_shield_badge = if snap.wfp.sublayer_registered {
         format!(
@@ -1087,31 +1080,18 @@ fn build_sanitized_health_card_meta(snap: &GuardSnapshot, now_secs: u64) -> Sani
             friendly_wfp_backend_label(&snap.wfp.active_backend)
         ))
     } else {
-        "系统防火墙守卫就绪".to_string()
+        "系统护盾待核验".to_string()
     };
 
-    let stun_ok = !snap.risk_assessment.stun_leak.leaked;
-    let dns_ok = snap.risk_assessment.dns_coherence.checked_at == 0
-        || snap.risk_assessment.dns_coherence.coherent;
-    let dual_ok = !snap.risk_assessment.ip_purity.dual_stack_split_detected;
-    let electron_ok = snap
-        .risk_assessment
-        .electron_hygiene
-        .unguarded_running_agents
-        .is_empty();
-    let leak_hygiene_badge = format!(
-        "STUN {} · DNS {} · IPv6 {} · Electron {}",
-        if stun_ok { "安全" } else { "泄露风险" },
-        if dns_ok { "一致" } else { "偏移" },
-        if dual_ok { "无分叉" } else { "双栈分叉" },
-        if electron_ok { "合规" } else { "需加固" }
-    );
+    let leak_hygiene_badge = risk.network_probe_summary(snap.leak_shield.quic_blocked);
 
     let geo_stability_badge = if snap.risk_assessment.geo_velocity_alert.is_some() {
         format!(
             "检测到跨国瞬移预警（1h {} 子网 / 24h {} 国家）",
             snap.risk_assessment.distinct_subnets_1h, snap.risk_assessment.distinct_countries_24h
         )
+    } else if risk.distinct_countries_24h == 0 {
+        "尚无地区轨迹样本".into()
     } else {
         format!(
             "轨迹稳定（1h {} 子网 / 24h {} 国家）",
@@ -1130,21 +1110,21 @@ fn build_sanitized_health_card_meta(snap: &GuardSnapshot, now_secs: u64) -> Sani
 
     let markdown_snippet = scrub_health_card_text(&format!(
         "### 🛡️ NovaGuard v{cg_version} 防封健康体检卡\n\
-         - **综合安全分**：**{safety_score}/100（{} 级）**\n\
+         - **本机网络评分**：**{score_text}**\n\
          - **出口地区**：{region_badge}\n\
          - **ASN 纯净度**：{asn_purity_badge}\n\
          - **内核护盾**：{wfp_shield_badge}\n\
          - **防泄露卫生**：{leak_hygiene_badge}\n\
          - **地理轨迹**：{geo_stability_badge}\n\
          - **分身隔离**：{vault_isolation_badge}\n\
-         > 已全程脱敏，零公网 IP / 经纬度 / 账号凭据泄露。",
-        grade.code()
+         > 已全程脱敏，零公网 IP / 经纬度 / 账号凭据泄露。"
     ));
 
     SanitizedHealthCard {
         generated_at: now_secs,
         cg_version,
         safety_score,
+        score_measured,
         grade,
         region_badge: scrub_health_card_text(&region_badge),
         asn_purity_badge,
@@ -1200,8 +1180,7 @@ fn prune_health_card_pngs(dir: &Path, keep: usize) {
 
 fn export_health_card_png(
     data_dir: &Path,
-    safety_score: u8,
-    grade: SafetyGrade,
+    card: &SanitizedHealthCard,
     now_secs: u64,
 ) -> Result<PathBuf, String> {
     let fallback_dir = data_dir.join("diagnostics");
@@ -1262,7 +1241,7 @@ fn export_health_card_png(
         }
     }
     let mut f = file.ok_or_else(|| "无法分配唯一健康卡 PNG 文件名".to_string())?;
-    let bytes = encode_health_card_png(safety_score, grade);
+    let bytes = encode_health_card_png(card);
     f.write_all(&bytes)
         .and_then(|()| f.sync_all())
         .map_err(|e| format!("写入健康卡 PNG 失败：{e}"))?;
@@ -1279,10 +1258,11 @@ fn export_health_card_png(
     Ok(chosen)
 }
 
-fn encode_health_card_png(safety_score: u8, grade: SafetyGrade) -> Vec<u8> {
+fn encode_health_card_png(card: &SanitizedHealthCard) -> Vec<u8> {
     const W: u32 = 240;
     const H: u32 = 72;
-    let accent: [u8; 4] = match grade {
+    let accent: [u8; 4] = match card.grade {
+        _ if !card.score_measured => [120, 128, 145, 255],
         SafetyGrade::S => [16, 185, 129, 255],
         SafetyGrade::A => [59, 130, 246, 255],
         SafetyGrade::B => [234, 179, 8, 255],
@@ -1291,7 +1271,7 @@ fn encode_health_card_png(safety_score: u8, grade: SafetyGrade) -> Vec<u8> {
     };
     let bg: [u8; 4] = [18, 24, 38, 255];
     let track: [u8; 4] = [42, 52, 70, 255];
-    let bar_fill_x = 20u32 + ((W - 40) * (safety_score.min(100) as u32)) / 100;
+    let bar_fill_x = 20u32 + ((W - 40) * (card.safety_score.min(100) as u32)) / 100;
 
     let mut raw = Vec::with_capacity((H as usize) * (1 + (W as usize) * 4));
     for y in 0..H {
@@ -1781,6 +1761,15 @@ mod tests {
         assert!(z_cur_str.contains("[1700000003] AUDIT [power]"));
         assert!(!z_cur_str.contains("bob_secret"));
         assert!(!z_prev_str.contains("alice_secret"));
+    }
+
+    #[test]
+    fn unmeasured_health_card_does_not_publish_a_grade_or_unobserved_reputation() {
+        let card = build_sanitized_health_card_meta(&GuardSnapshot::default(), 100);
+        assert!(!card.score_measured);
+        assert!(card.markdown_snippet.contains("尚未体检"));
+        assert!(card.asn_purity_badge.contains("未核验"));
+        assert!(card.leak_hygiene_badge.contains("DNS 地区待核验"));
     }
 
     #[test]

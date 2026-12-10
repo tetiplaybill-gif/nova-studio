@@ -58,6 +58,8 @@ pub fn evaluate_electron_hygiene_from_cmdlines(
     if observed.is_empty() {
         return ElectronHygieneReport {
             checked_at: now_secs,
+            observed_processes: Some(0),
+            readable_processes: Some(0),
             webrtc_flag_enforced: true,
             quic_disabled_flag: true,
             host_resolver_enforced: true,
@@ -117,6 +119,8 @@ pub fn evaluate_electron_hygiene_from_cmdlines(
 
     ElectronHygieneReport {
         checked_at: now_secs,
+        observed_processes: Some(observed.len() as u32),
+        readable_processes: Some(readable_count as u32),
         webrtc_flag_enforced: all_webrtc,
         quic_disabled_flag: all_quic,
         host_resolver_enforced: all_host_resolver,

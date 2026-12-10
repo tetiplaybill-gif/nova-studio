@@ -83,6 +83,17 @@ pub struct PortEgressObservation {
     pub lon_tenths: Option<i16>,
     pub asn: Option<u32>,
     pub observed_at: u64,
+    pub generation: Option<(u64, u64, u64)>,
+    pub purity: Option<cg_protocol::IpPurityReport>,
+}
+
+impl PortEgressObservation {
+    pub fn is_current(&self, snap: &GuardSnapshot, now: u64) -> bool {
+        self.generation == Some((snap.cfg_rev, snap.runtime_epoch, snap.network_generation))
+            && now
+                .checked_sub(self.observed_at)
+                .is_some_and(|age| age <= snap.config.hook_freshness_ttl_secs.clamp(10, 300))
+    }
 }
 
 /// Panic-safe single-flight atomic guard. Moving this guard into `CoordinatorEvent::*Finished`
@@ -127,6 +138,47 @@ pub enum VaultLaunchWorkerOutcome {
     },
 }
 
+/// The network on which an asynchronous audit started, including unsuccessful probes.
+#[derive(Clone, Debug)]
+pub struct AuditOrigin {
+    revision: u64,
+    epoch: u64,
+    generation: u64,
+    access: AccessEvidence,
+    ip: Option<std::net::IpAddr>,
+    lifecycle: Lifecycle,
+    protection: ProtectionState,
+}
+
+impl AuditOrigin {
+    pub fn capture(snap: &GuardSnapshot) -> Self {
+        Self {
+            revision: snap.cfg_rev,
+            epoch: snap.runtime_epoch,
+            generation: snap.network_generation,
+            access: snap.access.clone(),
+            ip: current_primary_egress(snap)
+                .0
+                .and_then(|ip| ip.parse().ok()),
+            lifecycle: snap.lifecycle,
+            protection: snap.protection,
+        }
+    }
+
+    pub fn is_current(&self, snap: &GuardSnapshot) -> bool {
+        self.revision == snap.cfg_rev
+            && self.epoch == snap.runtime_epoch
+            && self.generation == snap.network_generation
+            && self.lifecycle == snap.lifecycle
+            && self.protection == snap.protection
+            && self.access.same_route(&snap.access)
+            && self.ip
+                == current_primary_egress(snap)
+                    .0
+                    .and_then(|ip| ip.parse().ok())
+    }
+}
+
 /// Extracts primary observed `(ip, country, asn)` from the latest snapshot.
 pub fn current_primary_egress(
     snap: &GuardSnapshot,
@@ -145,21 +197,59 @@ pub fn current_primary_egress(
                     && t.anchor_kind != AnchorKind::Reachability
                     && (t.ip.is_some() || t.country.is_some())
             })
-        })
-        .or_else(|| {
-            snap.targets.iter().find(|t| {
-                t.state != TargetState::Disabled && (t.ip.is_some() || t.country.is_some())
-            })
         });
 
-    let ip = preferred_target
-        .and_then(|t| t.ip.clone())
-        .or_else(|| snap.risk_assessment.ip_purity.ip.clone());
-    let country = preferred_target
-        .and_then(|t| t.country.clone())
-        .or_else(|| snap.risk_assessment.ip_purity.country.clone());
-    let asn = snap.risk_assessment.ip_purity.asn;
+    let ip = preferred_target.and_then(|t| t.ip.clone());
+    let country = preferred_target.and_then(|t| t.country.clone());
+    let asn = snap
+        .risk_assessment
+        .covers_egress(
+            ip.as_deref(),
+            &snap.access,
+            snap.runtime_epoch,
+            snap.network_generation,
+            snap.risk_assessment
+                .evaluated_at
+                .max(snap.checked_at.unwrap_or_default()),
+        )
+        .then_some(snap.risk_assessment.ip_purity.asn)
+        .flatten();
     (ip, country, asn)
+}
+
+pub(crate) fn strict_wfp_block_reason(snap: &GuardSnapshot, agent: Option<&str>) -> Option<String> {
+    if snap.config.monitor_only || !snap.config.enforce_access_path {
+        return None;
+    }
+    // Account-vault and ordinary agent launch both use these family IDs.
+    let family = agent.map(|agent| match agent {
+        "claude-code" => "claude",
+        "codex" => "chatgpt",
+        other => other,
+    });
+    if family.is_some_and(|id| {
+        !snap
+            .config
+            .guarded_agents
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(id))
+    }) {
+        return None;
+    }
+    if !snap.wfp.posture_error.is_empty() {
+        return Some(format!("严格网络守护未就绪：{}", snap.wfp.posture_error));
+    }
+    let covered = snap.wfp.strict_app_coverage.as_ref()?;
+    let missing = |id: &str| !covered.iter().any(|s| s.eq_ignore_ascii_case(id));
+    // A CLI, a desktop app, or a different selected app must not stand in for the target.
+    let target = match agent {
+        Some(id) if missing(id) => id,
+        None => snap.config.guarded_agents.iter().find(|id| missing(id))?,
+        _ => return None,
+    };
+    Some(format!(
+        "尚未核验 {target} 的 IPv4 和 IPv6 应用过滤规则，暂不允许受管启动"
+    ))
 }
 
 /// Verifies whether observed `(ip, country, asn)` satisfies a Sovereign Account Vault's pinning contract.
@@ -254,10 +344,16 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
     now_secs: u64,
     now_ms: u64,
 ) -> FastGateOutcome {
-    let safety_score = if snap.risk_assessment.evaluated_at > 0 {
+    let risk_ip = current_primary_egress(snap).0;
+    let risk_matches = snap.risk_assessment.covers_egress(
+        risk_ip.as_deref(),
+        &snap.access,
+        snap.runtime_epoch,
+        snap.network_generation,
+        now_secs,
+    );
+    let safety_score = if risk_matches {
         snap.risk_assessment.score
-    } else if snap.all_enabled_pass() {
-        100
     } else {
         0
     };
@@ -339,7 +435,6 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
 
     // 3. Dedicated-port Vault lookup FIRST so a fresh valid dedicated-port egress probe is
     //    never falsely rejected when global `snap.checked_at` is stale (`#88` [CRIT-4]).
-    let ttl = snap.config.hook_freshness_ttl_secs.clamp(10, 300);
     let normalized_vault = vault_id.map(str::trim).filter(|s| !s.is_empty());
     let mut dedicated_egress: Option<&PortEgressObservation> = None;
     let mut uses_dedicated_port = false;
@@ -367,10 +462,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                         ));
                     }
                     match port_egress.get(&port) {
-                        Some(obs)
-                            if obs.ip.is_some()
-                                && now_secs.saturating_sub(obs.observed_at) <= ttl =>
-                        {
+                        Some(obs) if obs.ip.is_some() && obs.is_current(snap, now_secs) => {
                             dedicated_egress = Some(obs);
                         }
                         _ => return FastGateOutcome::NeedsSyncProbe,
@@ -383,7 +475,8 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
     if !uses_dedicated_port {
         let is_fresh = snap
             .checked_at
-            .is_some_and(|ts| now_secs.saturating_sub(ts) <= ttl);
+            .and_then(|ts| now_secs.checked_sub(ts))
+            .is_some_and(|age| age <= snap.config.hook_freshness_ttl_secs.clamp(10, 300));
         if !is_fresh || snap.protection == ProtectionState::Pending {
             return FastGateOutcome::NeedsSyncProbe;
         }
@@ -393,10 +486,34 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                 snap.protection
             ));
         }
-        if (snap.config.enforce_access_path && !snap.access.is_known()) || !snap.all_enabled_pass()
+        let all_current = snap
+            .targets
+            .iter()
+            .filter(|t| t.state != TargetState::Disabled)
+            .all(|t| {
+                t.checked_at
+                    .and_then(|at| now_secs.checked_sub(at))
+                    .is_some_and(|age| age <= snap.config.hook_freshness_ttl_secs.clamp(10, 300))
+            });
+        if (snap.config.enforce_access_path && !snap.access.is_known())
+            || !snap.all_enabled_pass()
+            || !all_current
         {
             return FastGateOutcome::NeedsSyncProbe;
         }
+    }
+
+    if let Some(reason) = strict_wfp_block_reason(snap, Some(agent_id)) {
+        return block(reason);
+    }
+    let risk_reason = match dedicated_egress {
+        Some(obs) => {
+            dirty_ip_report_block_reason(snap.config.block_datacenter_asn, obs.purity.as_ref())
+        }
+        None => dirty_ip_block_reason(snap, now_secs),
+    };
+    if let Some(reason) = risk_reason {
+        return block(reason);
     }
 
     // 4. BurstGuard sliding-window rate & robotic cadence check (O(1) in-memory).
@@ -436,18 +553,6 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                     ));
                 }
             }
-        }
-        if snap.config.block_datacenter_asn
-            && (snap.risk_assessment.ip_purity.is_datacenter
-                || matches!(
-                    snap.risk_assessment.ip_purity.classification,
-                    AsnClassification::DatacenterHosting | AsnClassification::PublicProxyVpnTor
-                ))
-        {
-            return block(
-                "🛡️ [NovaGuard 机房 IP 拦截] 当前出口属于云机房/VPS 或高风险共享代理段，已按策略阻断提示词"
-                    .to_string(),
-            );
         }
     }
 
@@ -493,7 +598,7 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
             return block(format!("🛡️ [NovaGuard 分身契约拦截] {reason}"));
         }
         if !uses_dedicated_port
-            && snap.risk_assessment.evaluated_at > 0
+            && risk_matches
             && snap.risk_assessment.score < vault.min_safety_score
         {
             return block(format!(
@@ -501,18 +606,91 @@ pub fn evaluate_fast_hook_gate_with_ports_at(
                 snap.risk_assessment.score, vault.name, vault.min_safety_score
             ));
         }
-    } else if snap.risk_assessment.evaluated_at > 0
-        && snap.risk_assessment.score < snap.config.min_global_safety_score
-    {
+    } else if risk_matches && snap.risk_assessment.score < snap.config.min_global_safety_score {
         return block(format!(
             "🛡️ [NovaGuard 安全分拦截] 当前 10D 出口安全分 {} 低于全局阈值 {}",
             snap.risk_assessment.score, snap.config.min_global_safety_score
         ));
     }
 
-    allow(format!(
-        "出口合规安全（安全分 {safety_score}/100，缓存命中 O(1)）"
-    ))
+    allow("出口已通过当前规则核验".into())
+}
+
+/// Evaluates whether the latest 10D risk/IP-purity audit should hard-block launch or account switching.
+///
+/// - Tor exit nodes are ALWAYS hard-blocked when detected.
+/// - When `config.block_datacenter_asn` ("防脏 IP 硬门禁") is enabled, datacenter/VPS hosting,
+///   public VPN/proxy pools, shared relays (WARP/iCloud Relay), and high-abuse networks
+///   (`abuse_risk_score >= 60` or `abuser_score_bps >= 200`) are blocked before launch.
+pub(crate) fn dirty_ip_block_reason(snap: &GuardSnapshot, now: u64) -> Option<String> {
+    let ip = current_primary_egress(snap).0;
+    let active = snap.risk_assessment.covers_egress(
+        ip.as_deref(),
+        &snap.access,
+        snap.runtime_epoch,
+        snap.network_generation,
+        now,
+    );
+    dirty_ip_report_block_reason(
+        snap.config.block_datacenter_asn,
+        active.then_some(&snap.risk_assessment.ip_purity),
+    )
+}
+
+pub(crate) fn dirty_ip_report_block_reason(
+    strict: bool,
+    report: Option<&cg_protocol::IpPurityReport>,
+) -> Option<String> {
+    let Some(purity) = report else {
+        return strict.then(|| "当前出口还没有有效的 IP 风险核验，请重新检查后重试".into());
+    };
+    if purity.is_tor {
+        return Some(
+            "🛡️ [NovaGuard Tor 红线拦截] 检测到 Tor 匿名节点出口，高概率瞬封，已硬阻断启动"
+                .to_string(),
+        );
+    }
+    if !strict {
+        return None;
+    }
+    if purity.is_datacenter
+        || matches!(
+            purity.classification,
+            AsnClassification::DatacenterHosting | AsnClassification::PublicProxyVpnTor
+        )
+    {
+        return Some(format!(
+            "🛡️ [NovaGuard 防脏 IP 拦截] 当前出口属于 {}（{}），已按防脏 IP 硬门禁阻断",
+            purity.classification.label_zh(),
+            if purity.asn_org.trim().is_empty() {
+                "机房/共享池"
+            } else {
+                purity.asn_org.trim()
+            }
+        ));
+    }
+    if purity.is_proxy_or_vpn {
+        return Some(
+            "🛡️ [NovaGuard 防脏 IP 拦截] 当前出口命中公开 VPN / 共享代理黑名单，已阻断启动"
+                .to_string(),
+        );
+    }
+    if purity.is_bogon_or_relay {
+        return Some(
+            "🛡️ [NovaGuard 防脏 IP 拦截] 当前出口为共享中继节点（WARP/Relay），已阻断启动"
+                .to_string(),
+        );
+    }
+    if purity.abuse_risk_score >= 60 || purity.abuser_score_bps >= 200 {
+        return Some(format!(
+            "🛡️ [NovaGuard 防脏 IP 拦截] 当前出口滥用风险过高（风险分 {} / {} bps），已阻断启动",
+            purity.abuse_risk_score, purity.abuser_score_bps
+        ));
+    }
+    if matches!(purity.classification, AsnClassification::Unknown) {
+        return Some("当前出口类别仍未确认，请重新检查 IP 风险后重试".into());
+    }
+    None
 }
 
 /// Thread-safe O(1) snapshot container backed by `Arc<RwLock<GuardSnapshot>>`.
@@ -599,6 +777,7 @@ pub enum CoordinatorEvent {
     RoundFinished {
         cfg_rev: u64,
         runtime_epoch: u64,
+        network_generation: u64,
         purpose: CheckPurpose,
         access: AccessEvidence,
         probes: Vec<(String, ProbeResult)>,
@@ -607,6 +786,7 @@ pub enum CoordinatorEvent {
     SingleTargetProbed {
         cfg_rev: u64,
         runtime_epoch: u64,
+        network_generation: u64,
         target_id: String,
         access: AccessEvidence,
         probe: ProbeResult,
@@ -649,7 +829,9 @@ pub enum CoordinatorEvent {
         in_flight: Option<InFlightGuard>,
         reply: Option<SyncSender<PipeResponse>>,
     },
+    PeriodicRiskAudit,
     DeepRiskAuditFinished {
+        origin: AuditOrigin,
         assessment: Box<RiskAssessment>,
         now_secs: u64,
         in_flight: Option<InFlightGuard>,
@@ -717,6 +899,8 @@ pub enum CoordinatorEvent {
         target: Box<cg_platform::process_win::LaunchTarget>,
         vault: Box<AccountVault>,
         cfg_rev: u64,
+        network_generation: u64,
+        runtime_epoch: u64,
         round: (AccessEvidence, Vec<(String, ProbeResult)>),
         observed_at: u64,
         reply: SyncSender<Result<(), String>>,
@@ -732,6 +916,10 @@ pub enum CoordinatorEvent {
     },
     PortEgressProbed {
         observations: Vec<PortEgressObservation>,
+        now_secs: u64,
+    },
+    DedicatedHookPortProbed {
+        observation: Box<PortEgressObservation>,
         now_secs: u64,
     },
     BeginStopping {
@@ -838,28 +1026,12 @@ impl CoordinatorHandle {
         }
     }
 
-    /// Publishes background dedicated-port egress observations into the shared cache and coordinator.
-    /// Failed probes (`ip: None`) are never cached so transient hiccups do not poison `FastHookGate`.
+    /// Let the coordinator commit observations against the current policy. A failed observation
+    /// invalidates a previously successful sample for the same endpoint.
     pub fn publish_port_egress(&self, observations: Vec<PortEgressObservation>, now_secs: u64) {
-        let valid: Vec<PortEgressObservation> = observations
-            .into_iter()
-            .filter(|obs| obs.ip.is_some())
-            .collect();
-        if valid.is_empty() {
-            return;
-        }
-        {
-            let mut guard = match self.port_egress.write() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            for obs in &valid {
-                guard.insert(obs.port, obs.clone());
-            }
-        }
-        if !self.stopped.load(Ordering::Acquire) {
+        if !observations.is_empty() && !self.stopped.load(Ordering::Acquire) {
             let _ = self.tx.try_send(CoordinatorEvent::PortEgressProbed {
-                observations: valid,
+                observations,
                 now_secs,
             });
         }
@@ -961,6 +1133,12 @@ impl CoordinatorHandle {
             message: "mutation coordinator exited before replying".into(),
             receipt: None,
         })
+    }
+
+    pub fn try_periodic_risk_audit(&self) {
+        if !self.stopped.load(Ordering::Acquire) {
+            let _ = self.tx.try_send(CoordinatorEvent::PeriodicRiskAudit);
+        }
     }
 
     /// Enqueues a background monitor tick (non-blocking; drops cleanly if busy).
@@ -1176,8 +1354,17 @@ mod tests {
                     ip: Some("198.51.100.20".into()),
                     country: Some("US".into()),
                     asn: Some(7922),
+                    checked_at: now_s,
                     ..Default::default()
                 },
+                scope: Some(cg_protocol::RiskEvidenceScope {
+                    access: AccessEvidence {
+                        level: AccessLevel::Tun,
+                        ..Default::default()
+                    },
+                    runtime_epoch: 0,
+                    network_generation: 0,
+                }),
                 ..Default::default()
             },
             ..Default::default()
@@ -1370,5 +1557,92 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn dirty_ip_gate_uses_only_current_endpoint_and_recent_risk() {
+        let now = 1_750_000_000;
+        let mut snap = healthy_fresh_snapshot(now);
+        snap.risk_assessment.scope = Some(cg_protocol::RiskEvidenceScope {
+            access: snap.access.clone(),
+            runtime_epoch: snap.runtime_epoch,
+            network_generation: snap.network_generation,
+        });
+        snap.risk_assessment.ip_purity.checked_at = now;
+        snap.risk_assessment.ip_purity.classification = AsnClassification::IspResidential;
+        assert!(dirty_ip_block_reason(&snap, now).is_none());
+
+        let mut tor = snap.clone();
+        tor.config.block_datacenter_asn = false;
+        tor.risk_assessment.ip_purity.is_tor = true;
+        assert!(dirty_ip_block_reason(&tor, now).is_some());
+
+        snap.config.block_datacenter_asn = true;
+        assert!(dirty_ip_block_reason(&snap, now).is_none());
+        assert!(dirty_ip_block_reason(&snap, now + 601).is_some());
+        assert!(dirty_ip_block_reason(&snap, now - 1).is_some());
+
+        let mut changed = snap.clone();
+        changed.targets[0].ip = Some("192.0.2.8".into());
+        assert!(dirty_ip_block_reason(&changed, now).is_some());
+        changed.targets[0].ip = snap.targets[0].ip.clone();
+        changed.access.proxy_addr = Some("127.0.0.1:18080".into());
+        assert!(dirty_ip_block_reason(&changed, now).is_some());
+        changed.access = snap.access.clone();
+        changed.network_generation += 1;
+        assert!(dirty_ip_block_reason(&changed, now).is_some());
+        changed.config.block_datacenter_asn = false;
+        assert!(dirty_ip_block_reason(&changed, now).is_none());
+
+        let purity = &snap.risk_assessment.ip_purity;
+        for report in [
+            IpPurityReport {
+                is_proxy_or_vpn: true,
+                ..purity.clone()
+            },
+            IpPurityReport {
+                is_bogon_or_relay: true,
+                ..purity.clone()
+            },
+            IpPurityReport {
+                abuse_risk_score: 72,
+                ..purity.clone()
+            },
+            IpPurityReport {
+                classification: AsnClassification::DatacenterHosting,
+                ..purity.clone()
+            },
+        ] {
+            assert!(dirty_ip_report_block_reason(true, Some(&report)).is_some());
+        }
+    }
+
+    #[test]
+    fn strict_launch_requires_individual_desktop_or_cli_coverage() {
+        let mut snap = healthy_fresh_snapshot(100);
+        snap.config.enforce_access_path = true;
+        snap.config.monitor_only = false;
+        snap.config.guarded_agents = vec!["claude".into(), "chatgpt".into()];
+        snap.wfp.strict_app_coverage = Some(vec!["claude-code".into(), "chatgpt".into()]);
+        assert!(strict_wfp_block_reason(&snap, Some("claude")).is_some());
+        assert!(strict_wfp_block_reason(&snap, Some("claude-code")).is_none());
+        assert!(strict_wfp_block_reason(&snap, Some("codex")).is_some());
+        assert!(strict_wfp_block_reason(&snap, Some("chatgpt")).is_none());
+        assert!(strict_wfp_block_reason(&snap, None).is_some());
+        assert!(strict_wfp_block_reason(&snap, Some("antigravity")).is_none());
+        snap.config.monitor_only = true;
+        assert!(strict_wfp_block_reason(&snap, Some("claude")).is_none());
+    }
+
+    #[test]
+    fn strict_launch_denies_wfp_downgrade_for_selected_agent_only() {
+        let mut snap = healthy_fresh_snapshot(100);
+        snap.config.enforce_access_path = true;
+        snap.config.guarded_agents = vec!["claude".into()];
+        snap.wfp.posture_error = "compatibility fallback".into();
+        assert!(strict_wfp_block_reason(&snap, Some("claude-code")).is_some());
+        assert!(strict_wfp_block_reason(&snap, Some("codex")).is_none());
+        snap.config.monitor_only = true;
+        assert!(strict_wfp_block_reason(&snap, Some("claude-code")).is_none());
     }
 }

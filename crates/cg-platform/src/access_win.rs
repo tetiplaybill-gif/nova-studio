@@ -302,14 +302,65 @@ pub fn select_tun(adapters: &[(String, String, bool)]) -> Option<String> {
         if is_tun_excluded(desc) || is_tun_excluded(friendly) {
             continue;
         }
-        if is_tun_name(desc) {
-            return Some(desc.clone());
-        }
-        if is_tun_name(friendly) {
-            return Some(friendly.clone());
+        // The description identifies a driver, not an adapter. Multiple Wintun
+        // devices share it; Windows alias-to-LUID lookups require the friendly name.
+        let alias = friendly.trim();
+        if !alias.is_empty() && (is_tun_name(desc) || is_tun_name(alias)) {
+            return Some(alias.to_owned());
         }
     }
     None
+}
+
+/// Read the actual selected tunnel interface, without modifying system settings.
+pub fn tunnel_mtu(interface: Option<&str>) -> Option<u32> {
+    let name = interface?.trim();
+    if name.is_empty() || name.len() > 255 || name.contains(char::is_control) {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+        {
+            return None;
+        }
+        let output = std::process::Command::new("/sbin/ifconfig")
+            .arg(name)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = std::str::from_utf8(&output.stdout).ok()?;
+        let mut fields = text.lines().next()?.split_ascii_whitespace();
+        fields.find(|v| *v == "mtu")?;
+        fields.next()?.parse::<u32>().ok().filter(|v| *v > 0)
+    }
+    #[cfg(windows)]
+    {
+        use windows::{
+            core::PCWSTR,
+            Win32::NetworkManagement::IpHelper::{
+                ConvertInterfaceAliasToLuid, GetIfEntry2, MIB_IF_ROW2,
+            },
+        };
+        let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+        let mut row = MIB_IF_ROW2::default();
+        // Both APIs only read the local adapter table. Wide string and row live through the calls.
+        unsafe {
+            ConvertInterfaceAliasToLuid(PCWSTR(wide.as_ptr()), &mut row.InterfaceLuid)
+                .ok()
+                .ok()?;
+            GetIfEntry2(&mut row).ok().ok()?;
+        }
+        (row.Mtu > 0).then_some(row.Mtu)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
 }
 
 /// Select the first active (`Up`) TUN adapter verified to carry default public IPv4 routing
@@ -1724,6 +1775,25 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_tunnel_descriptions_resolve_to_the_routed_alias_only() {
+        let adapter = |alias: &str, routed| {
+            (
+                "Wintun Userspace Tunnel".to_owned(),
+                alias.to_owned(),
+                true,
+                routed,
+            )
+        };
+        let selected = select_routed_tun(&[
+            adapter("  ", true),
+            adapter("工作网络一", false),
+            adapter("工作网络二", true),
+        ]);
+        assert_eq!(selected.as_deref(), Some("工作网络二"));
+        assert_eq!(select_routed_tun(&[adapter(" ", true)]), None);
+    }
+
+    #[test]
     fn wide_string_and_tun_selection_rules() {
         let name = "Wintun Userspace Tunnel";
         let units: Vec<u16> = name.encode_utf16().collect();
@@ -1755,7 +1825,7 @@ mod tests {
                 ("Wintun Userspace Tunnel".into(), "Sparkle TUN".into(), true),
             ])
             .as_deref(),
-            Some("Wintun Userspace Tunnel")
+            Some("Sparkle TUN")
         );
         assert!(is_tun_name("sing-tun"));
         assert!(is_tun_name("tun0"));
@@ -1796,7 +1866,7 @@ mod tests {
                 ("Mihomo Tunnel".into(), "Meta".into(), true, true),
             ])
             .as_deref(),
-            Some("Mihomo Tunnel")
+            Some("Meta")
         );
         assert_eq!(
             select_routed_tun(&[(

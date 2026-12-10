@@ -89,30 +89,34 @@ pub fn resolve_documents_dir_from_personal(
         .trim_end_matches('\\')
         .to_string();
 
-    let rel_opt = if norm_raw.len() > "%USERPROFILE%\\".len()
-        && norm_raw[.."%USERPROFILE%\\".len()].eq_ignore_ascii_case("%USERPROFILE%\\")
-    {
-        Some(&norm_raw["%USERPROFILE%\\".len()..])
-    } else if norm_raw.len() > home_norm.len() + 1
-        && norm_raw[..home_norm.len()].eq_ignore_ascii_case(&home_norm)
-        && norm_raw.as_bytes()[home_norm.len()] == b'\\'
-    {
-        Some(&norm_raw[home_norm.len() + 1..])
-    } else {
-        None
-    };
-
-    if let Some(rel) = rel_opt
-        .map(|r| r.trim_matches('\\'))
-        .filter(|r| !r.is_empty())
-    {
-        let first_seg = rel.split('\\').next().unwrap_or("");
-        if first_seg.eq_ignore_ascii_case("Documents") || user_home.join(first_seg).is_dir() {
-            let candidate = user_home.join(rel);
-            if vault_win::ensure_no_reparse_points_chain(&candidate).is_ok() {
-                return candidate;
-            }
+    // Split the Windows path before joining so this pure resolver is host-independent.
+    // Match ASCII delimiters with checked UTF-8 boundaries (profile names may be non-ASCII).
+    let relative_to = |prefix: &str| {
+        let head = norm_raw.get(..prefix.len())?;
+        if !head.eq_ignore_ascii_case(prefix) {
+            return None;
         }
+        norm_raw.get(prefix.len()..)?.strip_prefix('\\')
+    };
+    let Some(rel) = relative_to("%USERPROFILE%").or_else(|| relative_to(&home_norm)) else {
+        return fallback;
+    };
+    let mut parts = rel.split('\\').peekable();
+    let Some(&first) = parts.peek() else {
+        return fallback;
+    };
+    if !first.eq_ignore_ascii_case("Documents") && !user_home.join(first).is_dir() {
+        return fallback;
+    }
+    let mut candidate = user_home.to_path_buf();
+    for part in parts {
+        if part.is_empty() || part == "." || part.contains([':', '\0']) {
+            return fallback;
+        }
+        candidate.push(part);
+    }
+    if vault_win::ensure_no_reparse_points_chain(&candidate).is_ok() {
+        return candidate;
     }
     fallback
 }
@@ -1082,6 +1086,16 @@ mod tests {
             resolve_documents_dir_from_personal(&home, Some(r"%USERPROFILE%\OneDrive\Documents")),
             onedrive_docs
         );
+
+        for raw in [
+            r"不是配置的个人文件夹路径",
+            r"%USERPROFILE%\OneDrive\C:\outside",
+        ] {
+            assert_eq!(
+                resolve_documents_dir_from_personal(&home, Some(raw)),
+                home.join("Documents")
+            );
+        }
 
         // Re-running uninstall with sync_all_vaults=false (exact UI button payload) STILL cleans
         // all Sovereign Vault hooks and keeps oh-my-posh line & original .cg-bak intact!

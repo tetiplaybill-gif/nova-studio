@@ -32,6 +32,8 @@ pub struct GuardSnapshot {
     pub protection: ProtectionState,
     pub cfg_rev: u64,
     pub runtime_epoch: u64,
+    #[serde(default)]
+    pub network_generation: u64,
     pub checking: bool,
     #[serde(default)]
     pub checked_at: Option<u64>,
@@ -116,6 +118,39 @@ impl GuardSnapshot {
     /// Verifies that `(lifecycle, protection)` satisfies `CONTRACT-v3.10.md` §2.4.
     pub fn has_legal_state_pair(&self) -> bool {
         is_legal_state_pair(self.lifecycle, self.protection)
+    }
+
+    fn evidence_is_fresh(&self, at: u64, now: u64) -> bool {
+        at > 0
+            && now
+                .checked_sub(at)
+                .is_some_and(|age| age <= self.config.hook_freshness_ttl_secs.clamp(10, 300))
+    }
+
+    pub fn verified_access_at(&self, now: u64) -> bool {
+        self.access.is_known()
+            && self.access.revision == self.cfg_rev
+            && self.evidence_is_fresh(self.access.observed_at, now)
+    }
+
+    /// Every enabled target must have passed in the same completed check round.
+    pub fn complete_passing_round_at(&self, now: u64) -> bool {
+        let Some(at) = self.checked_at else {
+            return false;
+        };
+        if self.checking || !self.evidence_is_fresh(at, now) {
+            return false;
+        }
+        let mut expected = self.config.targets.iter().filter(|t| t.enabled).peekable();
+        expected.peek().is_some()
+            && expected.all(|t| {
+                self.targets
+                    .iter()
+                    .find(|status| status.id == t.id)
+                    .is_some_and(|status| {
+                        status.state == TargetState::Pass && status.checked_at == Some(at)
+                    })
+            })
     }
 
     /// Returns true if at least one target is enabled and all enabled targets are `Pass`.

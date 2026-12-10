@@ -201,11 +201,11 @@ fn macro_region_zh(country: &str) -> (&'static str, &'static str) {
 
 fn grade_title_zh(grade: SafetyGrade) -> &'static str {
     match grade {
-        SafetyGrade::S => "S 级 · 极低封号风险",
-        SafetyGrade::A => "A 级 · 出口纯净合规",
+        SafetyGrade::S => "S 级 · 本机检查良好",
+        SafetyGrade::A => "A 级 · 本机检查良好",
         SafetyGrade::B => "B 级 · 可用（建议优化）",
         SafetyGrade::C => "C 级 · 存在风控隐患",
-        SafetyGrade::F => "F 级 · 高危封号风险",
+        SafetyGrade::F => "F 级 · 本机网络检查未通过",
     }
 }
 
@@ -226,19 +226,13 @@ fn ascii_asn_label(class: AsnClassification) -> &'static str {
 /// Guarantees ZERO raw IP literals and ZERO Windows usernames leak into any field or Markdown snippet.
 pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> SanitizedHealthCard {
     let risk = &snap.risk_assessment;
-    let safety_score = if risk.evaluated_at > 0 {
-        risk.score
-    } else if snap.is_tripped() {
-        25
-    } else if snap.all_enabled_pass() {
-        88
+    let score_measured = risk.evaluated_at > 0;
+    let safety_score = if score_measured { risk.score } else { 0 };
+    let grade = risk.grade;
+    let score_label = if score_measured {
+        format!("{safety_score} / 100 · {}", grade_title_zh(grade))
     } else {
-        55
-    };
-    let grade = if risk.evaluated_at > 0 {
-        risk.grade
-    } else {
-        SafetyGrade::from_score(safety_score)
+        "尚未体检".into()
     };
 
     // Strict allowlist: country ISO-2 code + broad macro-region ONLY (never real city or IP).
@@ -263,11 +257,8 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
     };
 
     // ASN purity badge: classification + fraud score ONLY (never IP or org leak).
-    let asn_purity_badge = format!(
-        "{} · 欺诈值 {}%",
-        risk.ip_purity.classification.label_zh(),
-        risk.ip_purity.abuse_risk_score.min(100)
-    );
+    let asn_label = risk.ip_purity.classification.label_zh();
+    let asn_purity_badge = format!("{asn_label} · {}", risk.ip_purity.reputation_summary());
 
     // WFP kernel shield badge.
     let wfp_shield_badge = if snap.wfp.sublayer_registered && snap.wfp.dynamic_session_open {
@@ -282,32 +273,17 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
             snap.leak_shield.active_rules
         )
     } else {
-        "基础守卫就绪".to_string()
+        "系统护盾待核验".to_string()
     };
 
     // Protocol leak & DNS coherence badge.
-    let stun_txt = if risk.stun_leak.leaked {
-        "STUN 存在穿透"
-    } else {
-        "WebRTC STUN 0 泄露"
-    };
-    let quic_txt = if snap.leak_shield.quic_blocked || risk.electron_hygiene.quic_disabled_flag {
-        "QUIC 已封堵"
-    } else {
-        "QUIC 未封堵"
-    };
-    let dns_txt = if risk.dns_coherence.domestic_resolver_detected {
-        "DNS 疑似分流异常"
-    } else if risk.dns_coherence.coherent {
-        "DNS 地理一致"
-    } else {
-        "DNS 待核验"
-    };
-    let leak_hygiene_badge = format!("{stun_txt} · {quic_txt} · {dns_txt}");
+    let leak_hygiene_badge = risk.network_probe_summary(snap.leak_shield.quic_blocked);
 
     // Spatiotemporal geo-velocity stability badge (never city names or IPs).
     let geo_stability_badge = if risk.geo_velocity_alert.is_some() {
         "检测到跨洲瞬移预警 · 已触发防封冷却".to_string()
+    } else if risk.distinct_countries_24h == 0 {
+        "尚无地区轨迹样本".to_string()
     } else {
         format!(
             "0 次跨洲瞬移 · 24h 涉及 {} 国",
@@ -333,20 +309,19 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
 
     let raw_md = format!(
         concat!(
-            "### 🛡️ NOVA Guard v5 防封体检报告卡\n\n",
-            "- **综合防封安全分**：**{score} / 100**（`{grade_title}`）\n",
+            "### 🛡️ NOVA Guard v5 网络体检报告卡\n\n",
+            "- **本机网络评分**：**{score_label}**\n",
             "- **脱敏出口大区**：`{region}`\n\n",
             "| 审计维度 | 实测状态 |\n",
             "| :--- | :--- |\n",
             "| 出口纯净度 | {asn} |\n",
             "| 内核级护盾 | {wfp} |\n",
-            "| 协议零泄露 | {leak} |\n",
+            "| 协议探测 | {leak} |\n",
             "| 时空轨迹稳定度 | {geo} |\n",
             "| 主权隔离与门禁 | {vault} |\n\n",
-            "> 由 NOVA Guard v{ver} 本地离线审计生成 · 零真实 IP / 零用户名 / 零隐私路径包含\n"
+            "> 由 NOVA Guard v{ver} 本地生成 · 不含真实 IP、用户名或本机路径\n"
         ),
-        score = safety_score,
-        grade_title = grade_title_zh(grade),
+        score_label = score_label,
         region = region_badge,
         asn = asn_purity_badge,
         wfp = wfp_shield_badge,
@@ -370,6 +345,7 @@ pub fn build_sanitized_health_card(snap: &GuardSnapshot, now_secs: u64) -> Sanit
         generated_at: now_secs,
         cg_version,
         safety_score,
+        score_measured,
         grade,
         region_badge: redact_sensitive_tokens(&region_badge),
         asn_purity_badge: redact_sensitive_tokens(&asn_purity_badge),
@@ -428,6 +404,7 @@ pub fn render_health_card_png(
         (100, 116, 139)
     };
     let accent = match card.grade {
+        _ if !card.score_measured => ink_muted,
         SafetyGrade::S | SafetyGrade::A => {
             if is_dark {
                 (52, 211, 153)
@@ -495,7 +472,11 @@ pub fn render_health_card_png(
         accent,
     );
 
-    let score_str = format!("{}", card.safety_score);
+    let score_str = if card.score_measured {
+        card.safety_score.to_string()
+    } else {
+        "--".into()
+    };
     let score_w = measure_text_px(&score_str, 8);
     canvas.draw_text(
         (cx as usize).saturating_sub(score_w / 2),
@@ -516,7 +497,11 @@ pub fn render_health_card_png(
 
     // Grade pill inside left panel.
     canvas.fill_rounded_rect(122, 464, 260, 52, 16, card_bg, Some(accent));
-    let grade_txt = format!("GRADE {}  SAFETY SCORE", card.grade.code());
+    let grade_txt = if card.score_measured {
+        format!("GRADE {}  NETWORK SCORE", card.grade.code())
+    } else {
+        "NOT MEASURED".into()
+    };
     let gw = measure_text_px(&grade_txt, 2);
     canvas.draw_text(
         (252usize).saturating_sub(gw / 2),
@@ -529,65 +514,81 @@ pub fn render_health_card_png(
     // Right 2x3 metrics Bento grid (pure ASCII desensitized telemetry, <= 24 chars per tile).
     let asn_line = snap
         .map(|s| {
-            let risk = s.risk_assessment.ip_purity.abuse_risk_score.min(100);
-            format!(
-                "{} ({risk}%)",
-                ascii_asn_label(s.risk_assessment.ip_purity.classification)
-            )
+            let purity = &s.risk_assessment.ip_purity;
+            let asn = ascii_asn_label(purity.classification);
+            match purity.risk_index() {
+                Some(index) => format!("{asn} ({index}/100)"),
+                None => format!("{asn} (UNVERIFIED)"),
+            }
         })
-        .unwrap_or_else(|| "ISP PURITY VERIFIED".into());
+        .unwrap_or_else(|| "ASN UNVERIFIED".into());
     let wfp_line = snap
         .map(|s| {
             if s.wfp.sublayer_registered {
                 format!("WFP DYNAMIC ({} FILTERS)", s.wfp.active_filter_count)
-            } else {
+            } else if s.leak_shield.enabled {
                 format!("SHIELD ACTIVE ({} RULES)", s.leak_shield.active_rules)
+            } else {
+                "SHIELD UNVERIFIED".into()
             }
         })
-        .unwrap_or_else(|| "KERNEL SHIELD ARMED".into());
+        .unwrap_or_else(|| "SHIELD UNVERIFIED".into());
+    let comparison_text = |c| match c {
+        cg_protocol::ProbeComparison::Consistent => "MATCH",
+        cg_protocol::ProbeComparison::Mismatch => "MISMATCH",
+        cg_protocol::ProbeComparison::Unverified => "UNVERIFIED",
+    };
     let stun_line = snap
         .map(|s| {
-            if s.risk_assessment.stun_leak.leaked {
-                "STUN LEAK DETECTED".to_string()
-            } else {
-                "STUN 0 LEAK / QUIC BLOCKED".to_string()
+            let probe = &s.risk_assessment.stun_leak;
+            if probe.comparison() == cg_protocol::ProbeComparison::Unverified {
+                if let Some(c) = &probe.counts {
+                    if !probe.stun_reachable_direct && c.packets_sent > 0 {
+                        return format!("UDP NO VALID REPLY ({} SENT)", c.packets_sent);
+                    }
+                }
             }
+            format!("UDP {}", comparison_text(probe.comparison()))
         })
-        .unwrap_or_else(|| "WEBRTC / QUIC HARDENED".into());
+        .unwrap_or_else(|| "UDP UNVERIFIED".into());
     let dns_line = snap
         .map(|s| {
-            if s.risk_assessment.dns_coherence.domestic_resolver_detected {
-                "DNS MISMATCH ALERT".to_string()
-            } else {
-                "REMOTE DNS COHERENT".to_string()
-            }
+            let r = &s.risk_assessment;
+            format!(
+                "DNS {}",
+                comparison_text(r.dns_coherence.comparison(r.ip_purity.country.as_deref()))
+            )
         })
-        .unwrap_or_else(|| "DNS COHERENCE OK".into());
+        .unwrap_or_else(|| "DNS UNVERIFIED".into());
     let geo_line = snap
         .map(|s| {
             if s.risk_assessment.geo_velocity_alert.is_some() {
                 "GEO-VELOCITY COOLDOWN".to_string()
+            } else if s.risk_assessment.coverage.get("geo_velocity")
+                != Some(&cg_protocol::DimensionCoverage::Observed)
+            {
+                "NO HISTORY DATA".into()
             } else {
                 format!(
-                    "0 TELEPORTS / {} COUNTRY 24H",
+                    "{} COUNTRY / 24H",
                     s.risk_assessment.distinct_countries_24h.max(1)
                 )
             }
         })
-        .unwrap_or_else(|| "STABLE EGRESS TRAJECTORY".into());
+        .unwrap_or_else(|| "NO HISTORY DATA".into());
     let vault_line = snap
         .map(|s| {
             let vc = s.vaults.len().max(s.config.vaults.len());
             let lat_us = s.hooks.last_gate_latency_us;
             format!("{vc} VAULTS / HOOK {lat_us}US")
         })
-        .unwrap_or_else(|| "SOVEREIGN ISOLATION READY".into());
+        .unwrap_or_else(|| "NO VAULT DATA".into());
 
     let tiles: [(&str, String); 6] = [
         ("01  EGRESS ASN PURITY", asn_line),
         ("02  KERNEL WFP SHIELD", wfp_line),
-        ("03  WEBRTC & QUIC HYGIENE", stun_line),
-        ("04  DNS & TIMEZONE COHERENCE", dns_line),
+        ("03  UDP EGRESS PROBE", stun_line),
+        ("04  DNS RESOLVER REGION", dns_line),
         ("05  7D GEO-VELOCITY LEDGER", geo_line),
         ("06  VAULTS & CLI FAST GATE", vault_line),
     ];
@@ -603,6 +604,26 @@ pub fn render_health_card_png(
         let safe_val = sanitize_ascii_only(&redact_sensitive_tokens(value));
         let clipped = clip_card_tile_value(&safe_val, 24);
         canvas.draw_text(tx + 22, ty + 74, 2, &clipped, ink_primary);
+        if idx == 0 {
+            let value = snap
+                .map(|s| {
+                    let p = &s.risk_assessment.ip_purity;
+                    let source = if p.reputation.ipquery_score.is_some() {
+                        "IPQUERY"
+                    } else {
+                        "LOCAL"
+                    };
+                    match p.network_abuse_rate_bps() {
+                        Some(bps) => format!(
+                            "{source} / NETWORK {:.2}%",
+                            f64::from(p.reputation.asn_abuse_bps.unwrap_or(bps)) / 100.0
+                        ),
+                        None => format!("{source} / NETWORK NOT REPORTED"),
+                    }
+                })
+                .unwrap_or_else(|| "NO REPUTATION SAMPLE".into());
+            canvas.draw_text(tx + 22, ty + 108, 1, &value, ink_muted);
+        }
     }
 
     // Bottom footer bar (strictly <= 86 chars so `68 + width <= 1100` stays well inside `1172` border).
@@ -987,6 +1008,15 @@ mod tests {
             r"C:\Users\alice\AppData\Local\Claude"
         ));
         assert!(!contains_windows_username("US · 北美大区 · 原生住宅 ISP"));
+    }
+
+    #[test]
+    fn no_audit_does_not_yield_a_synthetic_score_or_green_protocols() {
+        let card = build_sanitized_health_card(&GuardSnapshot::default(), 100);
+        assert!(!card.score_measured);
+        assert!(card.markdown_snippet.contains("尚未体检"));
+        assert!(card.leak_hygiene_badge.contains("UDP 出口待核验"));
+        assert!(card.leak_hygiene_badge.contains("DNS 地区待核验"));
     }
 
     #[test]

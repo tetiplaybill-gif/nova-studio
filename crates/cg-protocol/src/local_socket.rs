@@ -77,6 +77,7 @@ pub fn unavailable_reason(request: &PipeRequest) -> Option<&'static str> {
     use PipeRequest::*;
     let why = match request {
         SetManualLockdown { .. } | TriggerPanicLockdown => "当前没有需要解除的封锁。",
+        SyncLeakShield if crate::mac_system::isolated() => crate::mac_system::ISOLATION_NOTICE,
         SyncLeakShield => {
             "需要 NOVA 系统组件。请在「防泄露」页点「安装系统组件」，输入一次管理员密码。"
         }
@@ -104,6 +105,7 @@ pub fn unavailable_reason(request: &PipeRequest) -> Option<&'static str> {
         | CompleteOnboarding { .. }
         | QueryLogs { .. }
         | CheckUpdates { .. }
+        | SaveIpIntelKey { .. }
         | SaveFeishuConfig { .. }
         | TestFeishu { .. }
         | SwitchProxyNode { .. }
@@ -124,6 +126,7 @@ pub fn unavailable_reason(request: &PipeRequest) -> Option<&'static str> {
         | ExecuteCleanRoom { .. }
         | RestoreCleanRoomBackup { .. }
         | LaunchVault { .. }
+        | LaunchVaultBrowser { .. }
         | SwitchClaudeAccount { .. }
         | ClaudeDesktopAccount { .. }
         | StopVault { .. }

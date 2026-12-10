@@ -1436,6 +1436,7 @@ mod tests {
                 if t.enabled {
                     st.country = Some("US".into());
                     st.ip = Some("198.51.100.10".into());
+                    st.checked_at = Some(now);
                 }
                 st
             })

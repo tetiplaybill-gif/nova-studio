@@ -77,8 +77,16 @@ pub fn render_breaker_page(
     #[cfg(target_os = "macos")]
     let mac_ready =
         native_mac && mac_component == crate::mac_guard::system_component::ComponentState::Ready;
+    #[cfg(target_os = "macos")]
+    let mac_isolated = native_mac
+        && matches!(
+            mac_component,
+            crate::mac_guard::system_component::ComponentState::Isolated { .. }
+        );
     #[cfg(not(target_os = "macos"))]
     let mac_ready = false;
+    #[cfg(not(target_os = "macos"))]
+    let mac_isolated = false;
     let can_act = connected && !busy;
 
     let lock_armed = ctrl_r.is_confirm_armed("br-lock");
@@ -98,6 +106,21 @@ pub fn render_breaker_page(
     let privacy_mask = ctrl_r.privacy_mask;
     let wfp_filter = ctrl_r.wfp_agent_filter.clone();
     let wfp = snap.as_ref().map(|s| s.wfp.clone()).unwrap_or_default();
+    let missing_wfp_apps = snap.as_ref().and_then(|s| {
+        if s.lifecycle != Lifecycle::Armed || s.config.monitor_only || !s.config.enforce_access_path
+        {
+            return None;
+        }
+        let covered = s.wfp.strict_app_coverage.as_ref()?;
+        let missing: Vec<_> = s
+            .config
+            .guarded_agents
+            .iter()
+            .filter(|app| !covered.contains(app))
+            .map(String::as_str)
+            .collect();
+        (!missing.is_empty()).then(|| format!("未覆盖：{}", missing.join("、")))
+    });
 
     let total_running: usize = proj.agent_statuses.iter().map(|a| a.running_count).sum();
     let total_orphans: usize = proj.agent_statuses.iter().map(|a| a.orphan_count).sum();
@@ -377,6 +400,8 @@ pub fn render_breaker_page(
                                         .text_color(rgb(p.text_secondary))
                                         .child(if native_mac && mac_ready && cfg.cut_mode != crate::protocol::CutMode::Off {
                                             "封锁时锁定受管启动、退出受管客户端，并用 pf 切断全部外网连接（本机与局域网除外）。解除后恢复。"
+                                        } else if mac_isolated {
+                                            "验收隔离模式下，封锁仅作用于受管启动和进程。"
                                         } else if native_mac {
                                             "封锁时锁定受管启动并退出受管客户端。要同时切断网络，请在下方选择「全局断网」（需要 NOVA 系统组件）。"
                                         } else { "手动封锁独立生效，不被自动巡检覆盖，确认安全后可随时解封。" }),
@@ -511,6 +536,8 @@ pub fn render_breaker_page(
                 let editable = can_act && (!manual_process && !extension || on);
                 let sub = if manual_process {
                     "可在「防线与进程实况」手动操作"
+                } else if extension && mac_isolated {
+                    "验收隔离模式下无法启用系统断网规则"
                 } else if extension {
                     "需要 NOVA 系统组件（防泄露页安装）"
                 } else {
@@ -746,7 +773,7 @@ pub fn render_breaker_page(
                 } else if filter_available {
                     "系统过滤器尚未连接。启用前请为 Claude 和 Codex 各配置一个固定出口 IP，并开启系统代理。"
                 } else {
-                    "受管启动前核验出口；熔断与封锁时的断网由下方「断网保护」通过 macOS 自带的 pf 防火墙执行。"
+                    "此安装包未启用按应用过滤。受管启动前仍会核验出口。开启下方 pf 断网保护时，普通软件的外网连接也会中断。"
                 };
                 let network = ctrl.clone();
                 let processes = ctrl.clone();
@@ -884,7 +911,7 @@ pub fn render_breaker_page(
                 let mut protection = bento_card_bloom(p, 17., 13., choreo.tile(2, 0))
                     .gap(px(6.)).child(div().flex().items_center().justify_between()
                         .child(div().font_weight(FontWeight::SEMIBOLD).child("熔断与断网保护"))
-                        .child(tone_tag(if mac_ready { "系统组件已就绪" } else { "需要系统组件" },
+                        .child(tone_tag(if mac_ready { "系统组件已就绪" } else if mac_isolated { "验收隔离" } else { "需要系统组件" },
                             if mac_ready { BadgeTone::Pass } else { BadgeTone::Warn }, p)))
                     .child(div().text_size(px(11.5)).text_color(rgb(p.text_secondary)).child(
                         "受管目标连续未通过白名单达到熔断阈值时触发，并保持到你在上方「解除封锁并恢复」。仅监测模式下不触发。"))
@@ -895,7 +922,11 @@ pub fn render_breaker_page(
                     .child(make_rule_cell("br-wfp-boot", "开机即断网，直到 NOVA 放行", "重启后由系统组件先切断外网，NOVA 核验出口后自动放行（需选择全局断网）。", wfp_boot_guard, false, ctrl.clone(), |x, v| x.wfp_boot_guard = v, cx));
                 if !mac_ready {
                     protection = protection.child(div().text_size(px(11.)).text_color(rgb(p.badge_warn.text))
-                        .child("全局断网、断网相关开关需要 NOVA 系统组件：到「防泄露 → 防漏护盾与雷达」点「安装系统组件」，输入一次管理员密码。"));
+                        .child(if mac_isolated {
+                            "本次预览只读系统组件状态。全局断网和开机断网不会在此会话启用。"
+                        } else {
+                            "全局断网、断网相关开关需要 NOVA 系统组件：到「防泄露 → 防漏护盾与雷达」点「安装系统组件」，输入一次管理员密码。"
+                        }));
                 }
                 let body = div()
                     .w_full()
@@ -988,12 +1019,20 @@ pub fn render_breaker_page(
                                             .child(if native_mac { "系统网络过滤" } else { "WFP 内核过滤引擎（系统级拦截）" }),
                                     )
                                     .child(tone_tag(
-                                        if native_mac { "此安装包未含网络扩展".into() } else if wfp.sublayer_registered && wfp.dynamic_session_open {
+                                        if native_mac {
+                                            "此安装包未含网络扩展".into()
+                                        } else if !wfp.posture_error.is_empty() {
+                                            wfp.posture_error.clone()
+                                        } else if let Some(detail) = &missing_wfp_apps {
+                                            detail.clone()
+                                        } else if wfp.sublayer_registered && wfp.dynamic_session_open {
                                             format!("动态子层就绪 · {} 条规则", wfp.active_filter_count)
                                         } else {
                                             "待激活 / COM 兼容".into()
                                         },
-                                        if wfp.sublayer_registered {
+                                        if !wfp.posture_error.is_empty() || missing_wfp_apps.is_some() {
+                                            BadgeTone::Warn
+                                        } else if wfp.sublayer_registered && wfp.dynamic_session_open {
                                             BadgeTone::Pass
                                         } else {
                                             BadgeTone::Muted

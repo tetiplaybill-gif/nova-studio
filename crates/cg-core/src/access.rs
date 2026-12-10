@@ -133,11 +133,11 @@ pub fn select_tun(adapters: &[(String, String, bool)]) -> Option<String> {
         if is_tun_excluded(desc) || is_tun_excluded(friendly) {
             continue;
         }
-        if is_tun_name(desc) {
-            return Some(desc.clone());
-        }
-        if is_tun_name(friendly) {
-            return Some(friendly.clone());
+        // The description identifies a driver, not an adapter. Multiple Wintun
+        // devices share it; Windows alias-to-LUID lookups require the friendly name.
+        let alias = friendly.trim();
+        if !alias.is_empty() && (is_tun_name(desc) || is_tun_name(alias)) {
+            return Some(alias.to_owned());
         }
     }
     None

@@ -79,6 +79,7 @@ pub struct EngineState {
     pub config: Config,
     pub cfg_rev: u64,
     pub runtime_epoch: u64,
+    pub network_generation: u64,
     pub next_round_id: u64,
     pub checking: bool,
     pub active_round: Option<RoundToken>,
@@ -144,6 +145,7 @@ impl EngineState {
             protection: ProtectionState::Pending,
             cfg_rev: 0,
             runtime_epoch: 1,
+            network_generation: 0,
             next_round_id: 1,
             checking: false,
             active_round: None,
@@ -250,6 +252,7 @@ impl EngineState {
             protection: self.protection,
             cfg_rev: self.cfg_rev,
             runtime_epoch: self.runtime_epoch,
+            network_generation: self.network_generation,
             checking: self.checking,
             checked_at: self.checked_at,
             paused_until: self.paused_until.filter(|u| *u > now_secs),
@@ -816,7 +819,11 @@ impl GuardEngine {
                 requires_recheck: false,
             };
         }
-        if state.checked_at.is_none() {
+        if state
+            .checked_at
+            .and_then(|at| now_secs.checked_sub(at))
+            .is_none_or(|age| age > state.config.hook_freshness_ttl_secs.clamp(10, 300))
+        {
             return LaunchDecision {
                 allowed: false,
                 reason: "尚未完成当前代次出口检查，需先完成探测".into(),
@@ -913,7 +920,28 @@ impl GuardEngine {
                 requires_recheck: true,
             };
         }
+        let ttl = state.config.hook_freshness_ttl_secs.clamp(10, 300);
+        if relevant.iter().any(|row| {
+            row.checked_at
+                .and_then(|at| now_secs.checked_sub(at))
+                .is_none_or(|age| age > ttl)
+        }) {
+            return LaunchDecision {
+                allowed: false,
+                reason: "客户端的出口核验已过期，需要重新检测".into(),
+                requires_recheck: true,
+            };
+        }
 
+        let risk_matches = relevant.iter().any(|target| {
+            state.risk_assessment.covers_egress(
+                target.ip.as_deref(),
+                &state.access,
+                state.runtime_epoch,
+                state.network_generation,
+                now_secs,
+            )
+        });
         // v5 Module M2 risk gates: enforce ONLY after an actual risk evaluation (`evaluated_at > 0`)
         // so cold boot and first-run onboarding are never false-blocked.
         if state.risk_assessment.evaluated_at > 0 {
@@ -946,7 +974,8 @@ impl GuardEngine {
                 }
             }
 
-            if state.config.block_datacenter_asn
+            if risk_matches
+                && state.config.block_datacenter_asn
                 && (state.risk_assessment.ip_purity.is_datacenter
                     || matches!(
                         state.risk_assessment.ip_purity.classification,
@@ -976,7 +1005,8 @@ impl GuardEngine {
                 };
             }
 
-            if state.config.min_global_safety_score > 0
+            if risk_matches
+                && state.config.min_global_safety_score > 0
                 && state.risk_assessment.score < state.config.min_global_safety_score
             {
                 let mut top_penalties: Vec<(u8, &RiskDimensionItem)> = state
@@ -2662,6 +2692,19 @@ fn handle_recover_flow_a(state: &mut EngineState, now_secs: u64, cmds: &mut Vec<
     });
 }
 
+fn expects_recovery_receipt(
+    state: &EngineState,
+    epoch: u64,
+    kind: PendingTxKind,
+    receipt: &OperationReceipt,
+) -> bool {
+    state.runtime_epoch == epoch
+        && state.protection == ProtectionState::Recovering
+        && state.pending_tx.as_ref().is_some_and(|tx| {
+            tx.kind == kind && tx.runtime_epoch == epoch && tx.tx_id == receipt.id
+        })
+}
+
 fn handle_flow_a_network_restored(
     state: &mut EngineState,
     runtime_epoch: u64,
@@ -2670,7 +2713,12 @@ fn handle_flow_a_network_restored(
     now_secs: u64,
     cmds: &mut Vec<EffectCommand>,
 ) {
-    if runtime_epoch != state.runtime_epoch || state.protection != ProtectionState::Recovering {
+    if !expects_recovery_receipt(
+        state,
+        runtime_epoch,
+        PendingTxKind::FlowANetworkRestore,
+        &receipt,
+    ) {
         return;
     }
     state.pending_tx = None;
@@ -2719,7 +2767,12 @@ fn handle_flow_a_app_release_completed(
     now_secs: u64,
     cmds: &mut Vec<EffectCommand>,
 ) {
-    if runtime_epoch != state.runtime_epoch || state.protection != ProtectionState::Recovering {
+    if !expects_recovery_receipt(
+        state,
+        runtime_epoch,
+        PendingTxKind::FlowAAppRelease,
+        &receipt,
+    ) {
         return;
     }
     state.pending_tx = None;
@@ -2822,7 +2875,12 @@ fn handle_flow_b_completed(
     now_secs: u64,
     cmds: &mut Vec<EffectCommand>,
 ) {
-    if runtime_epoch != state.runtime_epoch || state.protection != ProtectionState::Recovering {
+    if !expects_recovery_receipt(
+        state,
+        runtime_epoch,
+        PendingTxKind::FlowBDisarmRestore,
+        &receipt,
+    ) {
         return;
     }
     state.pending_tx = None;
@@ -4025,11 +4083,34 @@ mod tests {
                 .any(|c| matches!(c, EffectCommand::ExecuteFlowANetworkRestore { .. }))
         );
         let epoch_a = state.runtime_epoch;
+        let id = &state.pending_tx.as_ref().unwrap().tx_id;
+        for wrong in [
+            EngineEvent::FlowAAppReleaseCompleted {
+                runtime_epoch: epoch_a,
+                receipt: verified_receipt(id),
+            },
+            EngineEvent::FlowANetworkRestored {
+                runtime_epoch: epoch_a,
+                receipt: verified_receipt("old"),
+                app_isolation_intact: true,
+            },
+            EngineEvent::FlowBCompleted {
+                runtime_epoch: epoch_a,
+                receipt: verified_receipt(id),
+                reason: "late".into(),
+            },
+        ] {
+            let (unchanged, effects) = GuardEngine::step(state.clone(), wrong, 121);
+            assert_eq!(unchanged.pending_tx, state.pending_tx);
+            assert_eq!(unchanged.protection, ProtectionState::Recovering);
+            assert!(!effects.contains(&EffectCommand::ClearWal));
+        }
+        let receipt = verified_receipt(&state.pending_tx.as_ref().unwrap().tx_id);
         let (state, cmds_a2) = GuardEngine::step(
             state,
             EngineEvent::FlowANetworkRestored {
                 runtime_epoch: epoch_a,
-                receipt: verified_receipt("flow-a-1"),
+                receipt,
                 app_isolation_intact: true,
             },
             121,
@@ -4081,11 +4162,12 @@ mod tests {
                 .any(|c| matches!(c, EffectCommand::ExecuteFlowAAppRelease { .. }))
         );
 
+        let receipt = verified_receipt(&state.pending_tx.as_ref().unwrap().tx_id);
         let (state, cmds_done) = GuardEngine::step(
             state,
             EngineEvent::FlowAAppReleaseCompleted {
                 runtime_epoch: epoch_a,
-                receipt: verified_receipt("flow-a-2"),
+                receipt,
             },
             126,
         );
@@ -4111,12 +4193,13 @@ mod tests {
         assert_eq!(state.protection, ProtectionState::Recovering);
         let epoch = state.runtime_epoch;
 
+        let id = state.pending_tx.as_ref().unwrap().tx_id.clone();
         // Failed cleanup must stay Degraded and NOT disarm!
         let (degraded, cmds_fail) = GuardEngine::step(
             state.clone(),
             EngineEvent::FlowBCompleted {
                 runtime_epoch: epoch,
-                receipt: OperationReceipt::new("fb", OperationStatus::Partial),
+                receipt: OperationReceipt::new(&id, OperationStatus::Partial),
                 reason: "用户停用保护".into(),
             },
             111,
@@ -4130,7 +4213,7 @@ mod tests {
             state,
             EngineEvent::FlowBCompleted {
                 runtime_epoch: epoch,
-                receipt: verified_receipt("fb"),
+                receipt: verified_receipt(&id),
                 reason: "用户停用保护".into(),
             },
             112,
@@ -4461,11 +4544,12 @@ mod tests {
         // Flow A stage 1 where app_isolation_intact=false -> stops Flow A into Degraded
         let (flow_a, _) = GuardEngine::step(degraded_iso, EngineEvent::RecoverSafeFlowA, 103);
         let ep2 = flow_a.runtime_epoch;
+        let receipt = verified_receipt(&flow_a.pending_tx.as_ref().unwrap().tx_id);
         let (broken_a, cmds_a) = GuardEngine::step(
             flow_a,
             EngineEvent::FlowANetworkRestored {
                 runtime_epoch: ep2,
-                receipt: verified_receipt("a1"),
+                receipt,
                 app_isolation_intact: false,
             },
             104,
@@ -4756,11 +4840,12 @@ mod tests {
             105,
         );
         assert_eq!(state.protection, ProtectionState::Recovering);
+        let id = state.pending_tx.as_ref().unwrap().tx_id.clone();
         let (degraded, cmds) = GuardEngine::step(
             state,
             EngineEvent::FlowAAppReleaseCompleted {
                 runtime_epoch: 1,
-                receipt: OperationReceipt::new("rel", OperationStatus::Failed),
+                receipt: OperationReceipt::new(id, OperationStatus::Failed),
             },
             106,
         );
@@ -6246,11 +6331,12 @@ mod tests {
         assert_eq!(recovering.protection, ProtectionState::Recovering);
 
         let ep = recovering.runtime_epoch;
+        let receipt = verified_receipt(&recovering.pending_tx.as_ref().unwrap().tx_id);
         let (held, _) = GuardEngine::step(
             recovering,
             EngineEvent::FlowANetworkRestored {
                 runtime_epoch: ep,
-                receipt: verified_receipt("a1"),
+                receipt,
                 app_isolation_intact: true,
             },
             112,
@@ -6706,6 +6792,11 @@ mod tests {
             grade: SafetyGrade::S,
             headline: "S 级（95/100）".into(),
             ip_purity: cg_protocol::IpPurityReport {
+                ip: state
+                    .target_statuses
+                    .iter()
+                    .find(|t| t.id == "claude")
+                    .and_then(|t| t.ip.clone()),
                 classification: AsnClassification::IspResidential,
                 is_datacenter: false,
                 asn_org: "Comcast Cable".into(),
@@ -6713,6 +6804,11 @@ mod tests {
                 ..cg_protocol::IpPurityReport::default()
             },
             evaluated_at: 1_025,
+            scope: Some(cg_protocol::RiskEvidenceScope {
+                access: state.access.clone(),
+                runtime_epoch: state.runtime_epoch,
+                network_generation: state.network_generation,
+            }),
             ..RiskAssessment::default()
         };
         let (state_ok, _) = GuardEngine::step(
@@ -6776,6 +6872,11 @@ mod tests {
             },
             1_050,
         );
+        let mut state_low = state_low;
+        state_low.checked_at = Some(1_055);
+        for row in &mut state_low.target_statuses {
+            row.checked_at = Some(1_055);
+        }
         let low_gate =
             GuardEngine::evaluate_launch_gate_for_agent(&state_low, Some("claude"), 1_055);
         assert!(!low_gate.allowed);
@@ -6797,21 +6898,36 @@ mod tests {
             implied_speed_kmh: 132_225,
             cooldown_until: Some(4_000),
         });
-        let (state_tp, _) = GuardEngine::step(
+        let (mut state_tp, _) = GuardEngine::step(
             state_ok,
             EngineEvent::RiskUpdated {
                 assessment: Box::new(teleport_risk),
             },
             1_100,
         );
+        let stale_gate =
+            GuardEngine::evaluate_launch_gate_for_agent(&state_tp, Some("claude"), 2_000);
+        assert!(!stale_gate.allowed && stale_gate.requires_recheck);
+        state_tp.checked_at = Some(2_000);
+        for row in &mut state_tp.target_statuses {
+            row.checked_at = Some(2_000);
+        }
         let tp_blocked =
             GuardEngine::evaluate_launch_gate_for_agent(&state_tp, Some("claude"), 2_000);
         assert!(!tp_blocked.allowed);
         assert!(tp_blocked.reason.contains("跨国瞬移"));
 
         // Once cooldown expires (`now_secs >= 4_000`), launch is permitted again!
-        let tp_expired =
-            GuardEngine::evaluate_launch_gate_for_agent(&state_tp, Some("claude"), 4_000);
+        let mut fresh_after_cooldown = state_tp.clone();
+        fresh_after_cooldown.checked_at = Some(4_000);
+        for row in &mut fresh_after_cooldown.target_statuses {
+            row.checked_at = Some(4_000);
+        }
+        let tp_expired = GuardEngine::evaluate_launch_gate_for_agent(
+            &fresh_after_cooldown,
+            Some("claude"),
+            4_000,
+        );
         assert!(tp_expired.allowed);
 
         // And disabling `enforce_geo_velocity` bypasses the cooldown gate.
@@ -6950,12 +7066,29 @@ mod tests {
             grade: SafetyGrade::F,
             evaluated_at: 205,
             ip_purity: cg_protocol::IpPurityReport {
-                ip: Some("203.0.113.9".into()),
+                ip: ready
+                    .target_statuses
+                    .iter()
+                    .find(|t| t.id == "claude")
+                    .and_then(|t| t.ip.clone()),
+                checked_at: 205,
                 ..Default::default()
             },
+            scope: Some(cg_protocol::RiskEvidenceScope {
+                access: ready.access.clone(),
+                runtime_epoch: ready.runtime_epoch,
+                network_generation: ready.network_generation,
+            }),
             ..Default::default()
         };
         assert!(!GuardEngine::evaluate_launch_gate_for_agent(&ready, Some("claude"), 208).allowed);
+        let mut new_probes = pass_probes();
+        new_probes
+            .iter_mut()
+            .find(|(id, _)| id == "claude")
+            .unwrap()
+            .1
+            .ip = Some("198.51.100.97".into());
         let (after_ip_hop, _) = GuardEngine::step(
             ready,
             EngineEvent::RoundCompleted {
@@ -6963,7 +7096,7 @@ mod tests {
                 runtime_epoch: init_epoch,
                 purpose: CheckPurpose::Monitor,
                 access: covered_access(),
-                probes: pass_probes(),
+                probes: new_probes,
             },
             210,
         );

@@ -225,7 +225,7 @@ fn build_feishu_payload(
 }
 
 #[cfg(target_os = "macos")]
-fn notification_key() -> &'static cg_platform::macos::NotificationKey {
+pub(crate) fn notification_key() -> &'static cg_platform::macos::NotificationKey {
     use cg_platform::macos::NotificationKey;
     static KEY: std::sync::OnceLock<NotificationKey> = std::sync::OnceLock::new();
     #[cfg(test)]

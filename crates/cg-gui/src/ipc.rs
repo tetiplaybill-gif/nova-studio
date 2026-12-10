@@ -440,6 +440,11 @@ impl DaemonClient {
                     snapshot: Some(Box::new(snap.clone())),
                 }
             }
+            PipeRequest::SaveIpIntelKey { .. } => PipeResponse::Error {
+                code: ErrorCode::Unsupported,
+                message: "演示模式不会保存凭据，请连接本机守护引擎".into(),
+                receipt: None,
+            },
             PipeRequest::SaveFeishuConfig {
                 enabled,
                 webhook,
@@ -734,6 +739,39 @@ impl DaemonClient {
                     code: ErrorCode::IllegalState,
                     message: "演示模式不切换真实账号，请连接本机守护服务".into(),
                     receipt: None,
+                }
+            }
+            PipeRequest::LaunchVaultBrowser { vault_id, .. } => {
+                if snap.is_tripped() || snap.lockdown || snap.lifecycle != Lifecycle::Armed {
+                    return PipeResponse::Error {
+                        code: ErrorCode::IllegalState,
+                        message: "当前处于熔断/锁定或非布防状态，隔离浏览器门禁已拒止".into(),
+                        receipt: None,
+                    };
+                }
+                let Some(v) = snap.config.vaults.iter().find(|v| v.id == vault_id) else {
+                    return PipeResponse::Error {
+                        code: ErrorCode::NotFound,
+                        message: format!("未找到隔离仓：{vault_id}"),
+                        receipt: None,
+                    };
+                };
+                let mut receipt = OperationReceipt::new(
+                    format!("demo-vault-browser-{vault_id}-{now}"),
+                    OperationStatus::Verified,
+                );
+                receipt.verified_scope = format!("{vault_id}:browser");
+                receipt.push_item(
+                    "isolated_browser",
+                    OperationStatus::Verified,
+                    format!(
+                        "（演示）已为账号仓「{}」启动独立隔离浏览器（独立 Cookie + 禁 QUIC + 禁 WebRTC）",
+                        v.name
+                    ),
+                );
+                PipeResponse::Ack {
+                    receipt: Some(receipt),
+                    snapshot: Some(Box::new(snap.clone())),
                 }
             }
             PipeRequest::LaunchVault { vault_id, app, .. } => {
@@ -1214,6 +1252,7 @@ fn request_timeout_ms(req: &PipeRequest) -> u64 {
         | PipeRequest::RestoreCleanRoomBackup { .. }
         | PipeRequest::SyncWslBridge
         | PipeRequest::LaunchVault { .. }
+        | PipeRequest::LaunchVaultBrowser { .. }
         | PipeRequest::ConfigureCliHooks { .. }
         | PipeRequest::BuildHealthCard { .. } => 30_000,
         _ => 8_000,

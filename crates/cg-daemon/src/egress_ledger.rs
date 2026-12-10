@@ -704,7 +704,7 @@ fn save_disk_state(data_dir: &Path, state: &LedgerDiskState) -> Result<(), Strin
     atomic_write_in_dir(data_dir, &path, &bytes)
 }
 
-fn atomic_write_in_dir(dir: &Path, target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write_in_dir(dir: &Path, target: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut tmp = NamedTempFile::new_in(dir)
         .map_err(|e| format!("failed to create temp file in {}: {e}", dir.display()))?;
     tmp.write_all(bytes)

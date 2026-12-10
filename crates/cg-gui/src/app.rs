@@ -36,8 +36,7 @@ use crate::tray_win::{
 };
 use crate::views;
 use crate::widgets::controls::{
-    float_shadow, liquid_glass_pill, offset_pane, segmented_capsule_item, segmented_capsule_track,
-    spinning_ui_icon,
+    float_shadow, offset_pane, segmented_capsule_item, segmented_capsule_track, spinning_ui_icon,
 };
 use crate::widgets::text_input::{self, ActivePaletteGlobal, DraftTextInput};
 use gpui::{
@@ -56,7 +55,8 @@ const POLL_INTERVAL_ACTIVE: Duration = Duration::from_secs(2);
 const POLL_INTERVAL_IDLE: Duration = Duration::from_secs(5);
 const CONFIRM_WINDOW: Duration = Duration::from_secs(4);
 const HUD_DISMISS_DEBOUNCE: Duration = Duration::from_millis(260);
-const HEADER_HEIGHT: f32 = 32.0;
+const HEADER_HEIGHT: f32 = 40.0;
+const SIDEBAR_WIDTH: f32 = 196.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ConsoleCacheKey {
@@ -368,6 +368,7 @@ pub struct InputHandles {
     pub target_regions: HashMap<String, Entity<DraftTextInput>>,
     pub feishu_webhook: Entity<DraftTextInput>,
     pub feishu_secret: Entity<DraftTextInput>,
+    pub intel_key: Entity<DraftTextInput>,
     pub onboarding_cidr: Entity<DraftTextInput>,
     pub onboarding_regions: Entity<DraftTextInput>,
     pub onboarding_port: Entity<DraftTextInput>,
@@ -460,6 +461,7 @@ pub struct AppController {
     pub pending_ui_prefs_ops: usize,
     pub feishu_initialized: bool,
     pub feishu_dirty: bool,
+    pub intel_source_open: bool,
     pub last_seen_toast_seq: Option<u64>,
     pub last_tray_state: Option<(TrayTone, bool, String)>,
     pub hud_auto_dismissed_at: Option<Instant>,
@@ -650,6 +652,15 @@ impl AppController {
                     !was_dirty
                 },
                 Some(AppController::save_feishu_from_drafts),
+                cx,
+            ),
+            intel_key: make_input(
+                "ipapi.is 只读查询密钥",
+                false,
+                true,
+                true,
+                |_, _| false,
+                Some(AppController::save_ip_intel_key),
                 cx,
             ),
             feishu_secret: make_input(
@@ -935,6 +946,7 @@ impl AppController {
             pending_ui_prefs_ops: 0,
             feishu_initialized: false,
             feishu_dirty: false,
+            intel_source_open: false,
             last_seen_toast_seq: None,
             last_tray_state: None,
             hud_auto_dismissed_at: None,
@@ -2070,6 +2082,7 @@ impl AppController {
             }
             PipeRequest::DeleteVault { vault_id, .. }
             | PipeRequest::LaunchVault { vault_id, .. }
+            | PipeRequest::LaunchVaultBrowser { vault_id, .. }
             | PipeRequest::StopVault { vault_id }
             | PipeRequest::GenerateVaultShortcuts { vault_id } => {
                 Some(ActionScope::VaultOp(vault_id.clone()))
@@ -2134,6 +2147,7 @@ impl AppController {
             clear_targets_dirty_on_ok,
             clear_feishu_inputs_on_ok,
         } = opts;
+        let saved_intel_key = matches!(req, PipeRequest::SaveIpIntelKey { .. });
         let is_export = matches!(req, PipeRequest::ExportDiagnostics);
         let claude_selection = match &req {
             PipeRequest::SwitchClaudeAccount { vault_id, app, .. } => {
@@ -2222,6 +2236,12 @@ impl AppController {
                             .as_ref()
                             .is_some_and(|rc| rc.status == OperationStatus::Failed);
                         if !hard_failed {
+                            if saved_intel_key {
+                                ctrl.inputs
+                                    .intel_key
+                                    .update(cx, |i, cx| i.set_text_silent("", cx));
+                                ctrl.intel_source_open = false;
+                            }
                             if clear_targets_dirty_on_ok {
                                 ctrl.drafts.dirty = false;
                                 ctrl.drafts.validation_error = None;
@@ -2390,6 +2410,21 @@ impl AppController {
         self.inputs
             .feishu_secret
             .update(cx, |i, cx| i.set_text_silent("", cx));
+    }
+
+    pub fn save_ip_intel_key(&mut self, cx: &mut Context<Self>) {
+        let key = self.inputs.intel_key.read(cx).text().trim().to_owned();
+        if key.is_empty() {
+            self.set_toast("请先填写只读查询密钥", false, cx);
+            return;
+        }
+        self.send_request(
+            PipeRequest::SaveIpIntelKey {
+                key: Some(cg_protocol::IpIntelKey(key)),
+            },
+            Some("查询密钥已加密保存，守护进程将自动复查"),
+            cx,
+        );
     }
 
     pub fn save_feishu_from_drafts(&mut self, cx: &mut Context<Self>) {
@@ -4670,7 +4705,7 @@ impl Render for ConsoleWindowView {
         let dock_geom = self.dock_indicator.liquid_geometry();
         let active_icon_dy = self.page_transition.active_icon_bloom_dy();
         let active_icon_scale = self.page_transition.active_icon_bloom_scale();
-        let dock = render_ceramic_dock(
+        let sidebar = render_nova_sidebar(
             ctrl_entity.clone(),
             DockRenderState {
                 active_nav: nav,
@@ -4792,6 +4827,19 @@ impl Render for ConsoleWindowView {
             .gap(px(11.))
             .child(animated_page);
 
+        let workspace_pane = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .px(px(20.))
+            .pt(px(12.))
+            .pb(px(14.))
+            .gap(px(12.))
+            .child(header)
+            .child(body_scroll);
+
         let ctrl_root_click = ctrl_entity.clone();
         let mut root = div()
             .id("console-root")
@@ -4820,20 +4868,15 @@ impl Render for ConsoleWindowView {
             )
             .relative()
             .flex()
-            .flex_col()
+            .flex_row()
             .size_full()
             .bg(rgb(p.frame_bg))
             .border_1()
             .border_color(rgb(p.frame_border))
             .font_family(crate::theme::UI_FONT)
             .text_color(rgb(p.text_primary))
-            .px(px(18.))
-            .pt(px(14.))
-            .pb(px(13.))
-            .gap(px(11.))
-            .child(header)
-            .child(body_scroll)
-            .child(dock);
+            .child(sidebar)
+            .child(workspace_pane);
 
         if self.policy_presence.is_mounted() {
             root = root.child(render_policy_dropdown_overlay(
@@ -5116,7 +5159,7 @@ fn policy_preset_display(preset: PolicyPreset) -> (&'static str, &'static str) {
 
 fn render_ceramic_header(
     ctrl: Entity<AppController>,
-    tripped: bool,
+    _tripped: bool,
     is_unconfigured: bool,
     connection_banner: Option<&str>,
     is_maximized: bool,
@@ -5135,22 +5178,8 @@ fn render_ceramic_header(
     let privacy_mask = ctrl_r.privacy_mask;
     let hud_open = ctrl_r.hud_window.is_some();
     let active_nav = ctrl_r.nav_section;
-    let has_any_update = ctrl_r.snapshot.as_ref().is_some_and(|s| {
-        [
-            &s.updates.claudeguard,
-            &s.updates.antigravity_proxy,
-            &s.updates.claude_desktop,
-            &s.updates.claude_code,
-            &s.updates.codex_desktop,
-            &s.updates.codex_cli,
-            &s.updates.antigravity_ide,
-            &s.updates.antigravity_cn,
-            &s.updates.ag_usage_monitor,
-            &s.updates.ag_capsule,
-        ]
-        .iter()
-        .any(|slot| slot.phase == UpdateCheckPhase::UpdateAvailable)
-    });
+    let connected = ctrl_r.connected;
+    let audit_busy = ctrl_r.is_scope_busy(&ActionScope::DeepRiskAudit);
     let theme_style = ctrl_r.theme_style;
     let is_dark = p.is_dark;
     let busy = ctrl_r.busy_action;
@@ -5158,14 +5187,25 @@ fn render_ceramic_header(
     let ctrl_pol = ctrl.clone();
     let ctrl_onb = ctrl.clone();
     let ctrl_reconn = ctrl.clone();
+    let ctrl_audit = ctrl.clone();
     let ctrl_priv = ctrl.clone();
     let ctrl_hud = ctrl.clone();
-    let ctrl_upd = ctrl.clone();
-    let ctrl_ntf = ctrl.clone();
     let ctrl_theme = ctrl.clone();
     let ctrl_close = ctrl;
 
     let hover_tile = p.sidebar_hover_bg;
+    let (page_title, page_sub) = match active_nav {
+        NavSection::Overview => ("守护总览", "实时出口态势 · 防脏 IP 与内核防漏"),
+        NavSection::Usage => ("AI 实时用量", "Claude / Codex / Antigravity 额度追踪"),
+        NavSection::Vaults => ("主权账号仓", "一仓一固定 IP · 隔离浏览器防串号"),
+        NavSection::CleanRoom => ("防连坐清理", "设备指纹与遥测残留扫描 · 加密备份"),
+        NavSection::Targets => ("出口白名单", "多出口地区与固定 IP 精确校验"),
+        NavSection::Breaker => ("熔断与策略", "违规隔离 · 自动处置与紧急锁死"),
+        NavSection::Environment => ("内核防泄露", "QUIC / DoH 443 / IPv6 防漏 · 10D 风险雷达"),
+        NavSection::Audit => ("安全审计", "24h 轨迹 · 诊断包与脱敏健康卡"),
+        NavSection::Updates => ("系统更新", "核心客户端与守护组件版本巡检"),
+        NavSection::Notify => ("告警通知", "桌面通知与飞书 Webhook 实时告警"),
+    };
 
     let mut header = div()
         .flex()
@@ -5174,49 +5214,55 @@ fn render_ceramic_header(
         .justify_between()
         .w_full()
         .h(px(HEADER_HEIGHT))
-        .px(px(2.))
+        .pb(px(6.))
+        .border_b_1()
+        .border_color(rgb(p.card_border))
         .gap(px(10.));
 
-    // Left: Sculpted 28px Optical Prism Sanctuary Brand Mark + Policy selector
-    let brand_emblem = if tripped {
-        div()
-            .w(px(28.))
-            .h(px(28.))
-            .rounded(px(8.5))
-            .bg(rgba(p.badge_fail.bg))
-            .border_1()
-            .border_color(rgba(p.hero_tripped.border))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(ui_icon(
-                "icons/ui/shield_alert.svg",
-                15.5,
-                p.badge_fail.text,
-            ))
-    } else {
-        brand_mark(28.0, p.is_dark)
-    };
+    // Left: Current Page Title + Policy Preset Selector
     let mut left_group = div()
         .flex()
         .items_center()
-        .gap(px(9.))
-        .child(brand_emblem)
+        .gap(px(10.))
         .child(
             div()
-                .text_size(px(14.))
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgb(p.text_primary))
-                .child(cg_protocol::brand::DISPLAY_NAME),
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(p.text_primary))
+                                .child(page_title),
+                        )
+                        .when(ctrl_r.client.is_demo(), |h| {
+                            h.child(
+                                div()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(px(999.))
+                                    .bg(rgba(p.badge_warn.bg))
+                                    .text_size(px(10.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.badge_warn.text))
+                                    .child("演示"),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(rgb(p.text_muted))
+                        .child(page_sub),
+                ),
         )
-        .when(ctrl_r.client.is_demo(), |header| {
-            header.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(p.text_secondary))
-                    .child("界面演示"),
-            )
-        })
+        .child(div().w(px(1.)).h(px(20.)).bg(rgb(p.card_border)))
         .child(
             div()
                 .id("header-policy-select")
@@ -5225,20 +5271,20 @@ fn render_ceramic_header(
                 .gap(px(6.))
                 .h(px(28.))
                 .px(px(10.))
-                .rounded(px(8.))
+                .rounded(px(9.))
                 .bg(rgb(p.card_bg))
                 .border_1()
                 .border_color(rgb(if policy_open {
                     p.primary_btn_bg
                 } else {
-                    p.line_strong
+                    p.card_border
                 }))
                 .cursor_pointer()
                 .hover(move |s| s.bg(rgb(hover_tile)))
                 .active(|s| s.opacity(0.90))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(11.))
                         .text_color(rgb(p.text_muted))
                         .child("策略"),
                 )
@@ -5381,6 +5427,54 @@ fn render_ceramic_header(
                 .gap(px(6.))
                 .child(
                     div()
+                        .id("header-deep-audit")
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(28.))
+                        .px(px(10.5))
+                        .rounded(px(999.))
+                        .bg(rgb(p.accent_soft_bg))
+                        .border_1()
+                        .border_color(rgb(p.accent_soft_border))
+                        .cursor_pointer()
+                        .when(connected && !audit_busy, |d| {
+                            d.hover(|s| s.opacity(0.90)).active(|s| s.opacity(0.80))
+                        })
+                        .when(!connected || audit_busy, |d| d.opacity(0.65))
+                        .text_size(px(11.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.accent_soft_text))
+                        .child(spinning_ui_icon(
+                            "header-audit-spin",
+                            "icons/ui/radar.svg",
+                            12.5,
+                            p.accent_soft_text,
+                            audit_busy,
+                        ))
+                        .child(if audit_busy {
+                            "体检中…"
+                        } else {
+                            "防封体检"
+                        })
+                        .when(connected && !audit_busy, |btn| {
+                            btn.on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    ctrl_audit.update(cx, |c, cx| {
+                                        c.send_request(
+                                            PipeRequest::RunDeepRiskAudit,
+                                            Some("已完成 10D 深度防封体检"),
+                                            cx,
+                                        );
+                                    });
+                                }),
+                            )
+                        }),
+                )
+                .child(
+                    div()
                         .id("privacy-mask-toggle")
                         .flex()
                         .items_center()
@@ -5464,108 +5558,6 @@ fn render_ceramic_header(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
                                 toggle_hud_window(ctrl_hud.clone(), cx);
-                            }),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("header-nav-updates")
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.5))
-                        .h(px(28.))
-                        .px(px(9.5))
-                        .rounded(px(999.))
-                        .bg(rgb(if active_nav == NavSection::Updates {
-                            p.accent_soft_bg
-                        } else {
-                            p.card_bg
-                        }))
-                        .border_1()
-                        .border_color(rgb(if active_nav == NavSection::Updates {
-                            p.accent_soft_border
-                        } else {
-                            p.card_border
-                        }))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(rgb(hover_tile)))
-                        .text_size(px(11.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(rgb(if active_nav == NavSection::Updates {
-                            p.accent_soft_text
-                        } else {
-                            p.text_secondary
-                        }))
-                        .child(ui_icon(
-                            "icons/ui/download.svg",
-                            12.0,
-                            if active_nav == NavSection::Updates {
-                                p.accent_soft_text
-                            } else {
-                                p.text_secondary
-                            },
-                        ))
-                        .child("更新")
-                        .when(has_any_update, |pill| {
-                            pill.child(
-                                div()
-                                    .w(px(5.5))
-                                    .h(px(5.5))
-                                    .rounded(px(999.))
-                                    .bg(rgb(p.badge_warn.dot)),
-                            )
-                        })
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            cx.listener(move |_, _, _, cx| {
-                                ctrl_upd.update(cx, |c, cx| c.set_nav(NavSection::Updates, cx));
-                            }),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("header-nav-notify")
-                        .flex()
-                        .items_center()
-                        .gap(px(4.5))
-                        .h(px(28.))
-                        .px(px(9.5))
-                        .rounded(px(999.))
-                        .bg(rgb(if active_nav == NavSection::Notify {
-                            p.accent_soft_bg
-                        } else {
-                            p.card_bg
-                        }))
-                        .border_1()
-                        .border_color(rgb(if active_nav == NavSection::Notify {
-                            p.accent_soft_border
-                        } else {
-                            p.card_border
-                        }))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(rgb(hover_tile)))
-                        .text_size(px(11.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(rgb(if active_nav == NavSection::Notify {
-                            p.accent_soft_text
-                        } else {
-                            p.text_secondary
-                        }))
-                        .child(ui_icon(
-                            "icons/ui/bell.svg",
-                            12.0,
-                            if active_nav == NavSection::Notify {
-                                p.accent_soft_text
-                            } else {
-                                p.text_secondary
-                            },
-                        ))
-                        .child("通知")
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            cx.listener(move |_, _, _, cx| {
-                                ctrl_ntf.update(cx, |c, cx| c.set_nav(NavSection::Notify, cx));
                             }),
                         ),
                 )
@@ -5823,8 +5815,8 @@ fn render_policy_dropdown_overlay(
                 .id("policy-dropdown-menu")
                 .occlude()
                 .absolute()
-                .top(px(52.0 + slide_y))
-                .left(px(140.))
+                .top(px(56.0 + slide_y))
+                .left(px(340.))
                 .w(px(300.))
                 .p(px(5.))
                 .gap(px(2.))
@@ -6080,6 +6072,7 @@ fn render_theme_popover_overlay(
         )
 }
 
+#[allow(dead_code)]
 struct DockRenderState {
     active_nav: NavSection,
     active_nav_idx: usize,
@@ -6093,7 +6086,8 @@ struct DockRenderState {
     env_alert: bool,
 }
 
-fn render_ceramic_dock(
+#[allow(unused_variables)]
+fn render_nova_sidebar(
     ctrl: Entity<AppController>,
     st: DockRenderState,
     p: &'static ThemePalette,
@@ -6101,16 +6095,74 @@ fn render_ceramic_dock(
 ) -> gpui::Div {
     let DockRenderState {
         active_nav,
-        active_nav_idx,
-        pill_geom,
-        active_icon_dy,
-        active_icon_scale,
         vault_active,
         cleanroom_alert,
         targets_alert,
         targets_dirty,
         env_alert,
+        ..
     } = st;
+
+    let ctrl_r = ctrl.read(cx);
+    let snap = ctrl_r.snapshot.clone();
+    let connected = ctrl_r.connected;
+    let vault_dirty = ctrl_r.drafts.vault_dirty;
+    let tripped = snap.as_ref().is_some_and(|s| s.is_tripped());
+    let has_any_update = snap.as_ref().is_some_and(|s| {
+        [
+            &s.updates.claudeguard,
+            &s.updates.antigravity_proxy,
+            &s.updates.claude_desktop,
+            &s.updates.claude_code,
+            &s.updates.codex_desktop,
+            &s.updates.codex_cli,
+            &s.updates.antigravity_ide,
+            &s.updates.antigravity_cn,
+            &s.updates.ag_usage_monitor,
+            &s.updates.ag_capsule,
+        ]
+        .iter()
+        .any(|slot| slot.phase == UpdateCheckPhase::UpdateAvailable)
+    });
+    let (status_label, status_dot_col, status_bg, status_fg) = if !connected {
+        (
+            "守护离线",
+            p.badge_warn.dot,
+            p.badge_warn.bg,
+            p.badge_warn.text,
+        )
+    } else if tripped {
+        (
+            "已熔断隔离",
+            p.badge_fail.dot,
+            p.badge_fail.bg,
+            p.badge_fail.text,
+        )
+    } else if snap
+        .as_ref()
+        .is_some_and(|s| s.lifecycle == Lifecycle::Armed)
+    {
+        (
+            "核心守护中",
+            p.badge_pass.dot,
+            p.badge_pass.bg,
+            p.badge_pass.text,
+        )
+    } else {
+        (
+            "待启动守护",
+            p.badge_warn.dot,
+            p.badge_warn.bg,
+            p.badge_warn.text,
+        )
+    };
+
+    let risk_eval = snap
+        .as_ref()
+        .filter(|s| s.risk_assessment.evaluated_at > 0)
+        .map(|s| (s.risk_assessment.grade, s.risk_assessment.score));
+    let dirty_gate_on = snap.as_ref().is_some_and(|s| s.config.block_datacenter_asn);
+
     let target_dot = if targets_alert {
         Some(p.badge_fail.dot)
     } else if targets_dirty {
@@ -6118,8 +6170,7 @@ fn render_ceramic_dock(
     } else {
         None
     };
-
-    let vault_dot = if ctrl.read(cx).drafts.vault_dirty {
+    let vault_dot = if vault_dirty {
         Some(p.badge_warn.dot)
     } else if vault_active {
         Some(p.badge_pass.dot)
@@ -6127,175 +6178,333 @@ fn render_ceramic_dock(
         None
     };
 
-    // Streamlined 8-item daily-driver protection Dock (low-frequency `更新` & `通知` live in the top utility bar,
-    // while `Ctrl+1..9` and all `NavSection` deep-links remain 100% preserved).
-    let items: [(NavSection, &'static str, &'static str, Option<u32>); 8] = [
-        (NavSection::Overview, "总览", "icons/ui/home.svg", None),
-        (NavSection::Usage, "AI 用量", "icons/ui/eye.svg", None),
-        (NavSection::Vaults, "账号仓", "icons/ui/lock.svg", vault_dot),
-        (
-            NavSection::CleanRoom,
-            "防连坐",
-            "icons/ui/shield.svg",
-            cleanroom_alert.then_some(p.badge_warn.dot),
-        ),
-        (
-            NavSection::Targets,
-            "白名单",
-            "icons/ui/globe.svg",
-            target_dot,
-        ),
-        (NavSection::Breaker, "熔断", "icons/ui/flame.svg", None),
-        (
-            NavSection::Environment,
-            "防泄露",
-            "icons/ui/radar.svg",
-            env_alert.then_some(p.badge_fail.dot),
-        ),
-        (NavSection::Audit, "审计", "icons/ui/clock.svg", None),
-    ];
-
-    let dock_btns =
-        items.into_iter().map(|(sec, label, icon_path, dot)| {
-            let active = sec == active_nav;
-            let ctrl_n = ctrl.clone();
-            let fg = if active {
-                p.sidebar_active_text
+    let render_nav_item = |sec: NavSection,
+                           label: &'static str,
+                           icon_path: &'static str,
+                           dot: Option<u32>,
+                           cx: &mut Context<ConsoleWindowView>| {
+        let active = sec == active_nav;
+        let ctrl_n = ctrl.clone();
+        let fg = if active {
+            p.sidebar_active_text
+        } else {
+            p.text_secondary
+        };
+        let hover_bg = p.sidebar_hover_bg;
+        let hover_txt = p.text_primary;
+        let mut row = div()
+            .id(gpui::ElementId::Name(format!("dock-{sec:?}").into()))
+            .relative()
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(34.))
+            .px(px(11.))
+            .rounded(px(10.))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .font_weight(if active {
+                gpui::FontWeight::SEMIBOLD
             } else {
-                p.text_secondary
-            };
-            let hover_bg = p.sidebar_hover_bg;
-            let hover_txt = p.text_primary;
+                gpui::FontWeight::MEDIUM
+            })
+            .text_color(rgb(fg))
+            .active(|s| s.opacity(0.86));
 
-            let dock_icon =
-                if active {
+        if active {
+            row = row
+                .bg(rgb(p.sidebar_active_bg))
+                .border_1()
+                .border_color(rgb(p.sidebar_active_border))
+                .child(
                     div()
-                        .relative()
-                        .top(px(active_icon_dy))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(ui_icon(icon_path, 14.0, fg).with_transformation(
-                            Transformation::scale(size(active_icon_scale, active_icon_scale)),
-                        ))
-                        .into_any_element()
-                } else {
-                    ui_icon(icon_path, 14.0, fg).into_any_element()
-                };
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(7.))
+                        .bottom(px(7.))
+                        .w(px(3.))
+                        .rounded(px(999.))
+                        .bg(rgb(p.toggle_track_on)),
+                );
+        } else {
+            row = row.hover(move |s| s.bg(rgb(hover_bg)).text_color(rgb(hover_txt)));
+        }
 
-            let mut btn = div()
-                .id(gpui::ElementId::Name(format!("dock-{sec:?}").into()))
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.))
-                .h(px(32.))
-                .px(px(12.))
-                .rounded(px(10.5))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(if active {
-                    gpui::FontWeight::SEMIBOLD
-                } else {
-                    gpui::FontWeight::MEDIUM
-                })
-                .text_color(rgb(fg))
-                .active(|s| s.opacity(0.86))
-                .child(dock_icon)
-                .child(label);
-
-            if active {
-                // Fallback solid pill only on frame 0 before `on_children_prepainted` measures bounds.
-                if pill_geom.is_none() {
-                    btn = btn
-                        .bg(rgb(p.sidebar_active_bg))
-                        .border_1()
-                        .border_color(rgb(p.sidebar_active_border));
-                }
-            } else {
-                btn = btn.hover(move |s| s.bg(rgb(hover_bg)).text_color(rgb(hover_txt)));
-                if let Some(dot_rgb) = dot {
-                    btn = btn.child(
-                        div()
-                            .absolute()
-                            .top(px(5.))
-                            .right(px(5.))
-                            .w(px(5.5))
-                            .h(px(5.5))
-                            .rounded(px(999.))
-                            .bg(rgb(dot_rgb)),
-                    );
-                }
-            }
-
-            btn.on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |_, _, _, cx| {
-                    cx.stop_propagation();
-                    ctrl_n.update(cx, |c, cx| c.set_nav(sec, cx));
-                }),
-            )
-        });
-
-    let view_weak = cx.entity().downgrade();
-    let buttons_row = div()
-        .relative()
-        .flex()
-        .items_center()
-        .gap(px(3.))
-        .on_children_prepainted(move |bounds: Vec<Bounds<gpui::Pixels>>, window, cx| {
-            if let Some(first) = bounds.first() {
-                let origin_x = first.left().as_f32();
-                let reduce_motion = cx.reduce_motion();
-                let clamped_idx = active_nav_idx.min(bounds.len().saturating_sub(1));
-                let _ = view_weak.update(cx, |view, _| {
-                    let was_init = view.dock_indicator.geometry().is_some();
-                    view.dock_indicator.record_bounds(
-                        origin_x,
-                        &bounds,
-                        clamped_idx,
-                        reduce_motion,
-                    );
-                    if !was_init || view.dock_indicator.is_active() {
-                        window.request_animation_frame();
-                    }
-                });
-            }
-        })
-        .children(dock_btns);
-
-    let mut inner_track = div().relative().flex().items_center();
-    if active_nav_idx < 8
-        && let Some((pill_x, pill_w)) = pill_geom
-    {
-        inner_track = inner_track.child(liquid_glass_pill(pill_x, pill_w, 10.5, p));
-    }
-    inner_track = inner_track.child(buttons_row);
-
-    div()
-        .flex()
-        .flex_shrink_0()
-        .w_full()
-        .justify_center()
-        .pt(px(1.))
-        .child(
+        row.child(
             div()
                 .flex()
                 .items_center()
-                .p(px(4.))
-                .rounded(px(15.))
-                .bg(rgb(p.sidebar_bg))
-                .border_1()
+                .gap(px(9.))
+                .child(ui_icon(icon_path, 14.5, fg))
+                .child(label),
+        )
+        .when_some(dot, |r, dot_rgb| {
+            r.child(div().w(px(6.)).h(px(6.)).rounded(px(999.)).bg(rgb(dot_rgb)))
+        })
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                cx.stop_propagation();
+                ctrl_n.update(cx, |c, cx| c.set_nav(sec, cx));
+            }),
+        )
+    };
+
+    let section_label = |title: &'static str| {
+        div()
+            .px(px(10.))
+            .pt(px(8.))
+            .pb(px(3.))
+            .text_size(px(10.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(p.text_muted))
+            .child(title)
+    };
+
+    let brand_emblem = if tripped {
+        div()
+            .w(px(30.))
+            .h(px(30.))
+            .rounded(px(9.))
+            .bg(rgba(p.badge_fail.bg))
+            .border_1()
+            .border_color(rgba(p.hero_tripped.border))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(ui_icon(
+                "icons/ui/shield_alert.svg",
+                16.0,
+                p.badge_fail.text,
+            ))
+    } else {
+        brand_mark(30.0, p.is_dark)
+    };
+
+    let ctrl_risk = ctrl.clone();
+    let (risk_title, risk_sub, risk_col) = match risk_eval {
+        Some((grade, score)) => {
+            let tone = crate::state::safety_grade_tone(grade);
+            let col = match tone {
+                crate::theme::BadgeTone::Pass => p.badge_pass.text,
+                crate::theme::BadgeTone::Warn => p.badge_warn.text,
+                crate::theme::BadgeTone::Fail => p.badge_fail.text,
+                crate::theme::BadgeTone::Muted => p.text_secondary,
+            };
+            (
+                format!("防封评级 {} · {score}分", grade.code()),
+                if dirty_gate_on {
+                    "防脏 IP 硬门禁已开启"
+                } else {
+                    "点此查看 10D 风险雷达"
+                },
+                col,
+            )
+        }
+        None => (
+            "10D 防封体检待检".into(),
+            if dirty_gate_on {
+                "防脏 IP 门禁就绪 · 点击体检"
+            } else {
+                "建议先检测 IP 纯净度"
+            },
+            p.text_secondary,
+        ),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .w(px(SIDEBAR_WIDTH))
+        .h_full()
+        .bg(rgb(p.sidebar_bg))
+        .border_r_1()
+        .border_color(rgb(p.card_border))
+        .px(px(12.))
+        .pt(px(14.))
+        .pb(px(12.))
+        .justify_between()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                // Brand block
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
+                        .px(px(4.))
+                        .pb(px(10.))
+                        .window_control_area(WindowControlArea::Drag)
+                        .child(brand_emblem)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .min_w(px(0.))
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(rgb(p.text_primary))
+                                        .child(cg_protocol::brand::DISPLAY_NAME),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .px(px(6.))
+                                        .py(px(1.5))
+                                        .rounded(px(999.))
+                                        .bg(rgba(status_bg))
+                                        .child(
+                                            div()
+                                                .w(px(5.5))
+                                                .h(px(5.5))
+                                                .rounded(px(999.))
+                                                .bg(rgb(status_dot_col)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(10.))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(rgb(status_fg))
+                                                .child(status_label),
+                                        ),
+                                ),
+                        ),
+                )
+                .child(div().w_full().h(px(1.)).bg(rgb(p.card_border)).mb(px(2.)))
+                // Group 1: Core
+                .child(section_label("核心守护"))
+                .child(render_nav_item(
+                    NavSection::Overview,
+                    "守护总览",
+                    "icons/ui/home.svg",
+                    None,
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::Usage,
+                    "AI 实时用量",
+                    "icons/ui/eye.svg",
+                    None,
+                    cx,
+                ))
+                // Group 2: Multi-account
+                .child(section_label("多号防连坐"))
+                .child(render_nav_item(
+                    NavSection::Vaults,
+                    "主权账号仓",
+                    "icons/ui/lock.svg",
+                    vault_dot,
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::CleanRoom,
+                    "防连坐清理",
+                    "icons/ui/shield.svg",
+                    cleanroom_alert.then_some(p.badge_warn.dot),
+                    cx,
+                ))
+                // Group 3: Defense & Audit
+                .child(section_label("防线与审计"))
+                .child(render_nav_item(
+                    NavSection::Targets,
+                    "出口白名单",
+                    "icons/ui/globe.svg",
+                    target_dot,
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::Breaker,
+                    "熔断与策略",
+                    "icons/ui/flame.svg",
+                    None,
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::Environment,
+                    "内核防泄露",
+                    "icons/ui/radar.svg",
+                    env_alert.then_some(p.badge_fail.dot),
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::Audit,
+                    "安全审计",
+                    "icons/ui/clock.svg",
+                    None,
+                    cx,
+                )),
+        )
+        // Bottom sidebar utilities + live 10D Risk Card
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .pt(px(8.))
+                .border_t_1()
                 .border_color(rgb(p.card_border))
-                .shadow(vec![
-                    BoxShadow::new(px(0.), px(1.), rgba(p.specular_top_rgba).into()).inset(),
-                    BoxShadow::new(px(0.), px(2.), rgba(p.shadow_rgba).into()).blur_radius(px(6.)),
-                    BoxShadow::new(px(0.), px(10.), rgba(p.shadow_float_rgba).into())
-                        .blur_radius(px(26.))
-                        .spread_radius(px(-6.)),
-                ])
-                .child(inner_track),
+                .child(render_nav_item(
+                    NavSection::Updates,
+                    "系统更新",
+                    "icons/ui/download.svg",
+                    has_any_update.then_some(p.badge_warn.dot),
+                    cx,
+                ))
+                .child(render_nav_item(
+                    NavSection::Notify,
+                    "告警通知",
+                    "icons/ui/bell.svg",
+                    None,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .id("sidebar-risk-card")
+                        .mt(px(4.))
+                        .px(px(10.))
+                        .py(px(8.))
+                        .rounded(px(11.))
+                        .bg(rgb(p.inset_bg))
+                        .border_1()
+                        .border_color(rgb(p.inset_border))
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.92))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(risk_col))
+                                .child(risk_title),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(rgb(p.text_muted))
+                                .child(risk_sub),
+                        )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                ctrl_risk.update(cx, |c, cx| {
+                                    c.env_tab = EnvSubTab::RiskRadar;
+                                    c.set_nav(NavSection::Environment, cx);
+                                });
+                            }),
+                        ),
+                ),
         )
 }
 

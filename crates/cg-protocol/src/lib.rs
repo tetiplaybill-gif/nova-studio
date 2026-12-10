@@ -34,8 +34,8 @@ pub use model::{
     region_hit, region_name,
 };
 pub use pipe::{
-    DEFAULT_PIPE_NAME, ErrorCode, FrameError, MAX_FRAME_BYTES, PipeRequest, PipeResponse,
-    decode_frame, encode_frame, read_frame, try_decode_frame, write_frame,
+    DEFAULT_PIPE_NAME, ErrorCode, FrameError, IpIntelKey, MAX_FRAME_BYTES, PipeRequest,
+    PipeResponse, decode_frame, encode_frame, read_frame, try_decode_frame, write_frame,
 };
 pub use snapshot::{GuardSnapshot, SNAPSHOT_SCHEMA_VERSION};
 pub use state::{
@@ -45,11 +45,12 @@ pub use state::{
 pub use v5::{
     AccountVault, AsnClassification, BurstGuardMode, BurstGuardStatus, CleanRoomBackupMeta,
     CleanRoomFinding, CleanRoomReport, CleanRoomRiskLevel, CleanRoomScope, CleanRoomVector,
-    DnsCoherenceReport, ElectronHygieneReport, FirewallBackendPref, GeoVelocityAlert, HookDecision,
-    HookFailMode, HookIntegrationStatus, HotkeyStatus, IpPurityReport, MsixIsolationMode,
-    RiskAssessment, RiskDimensionItem, SafetyGrade, SanitizedHealthCard, StunLeakReport,
-    VaultAppTarget, VaultRuntimeState, VaultRuntimeStatus, WfpBlockedEvent, WfpStatus,
-    WslBridgeStatus, is_valid_vault_id,
+    DimensionCoverage, DnsCoherenceReport, ElectronHygieneReport, FirewallBackendPref,
+    GeoVelocityAlert, HookDecision, HookFailMode, HookIntegrationStatus, HotkeyStatus,
+    IntelLookupStatus, IpPurityReport, IpReputationEvidence, LatencySample, MsixIsolationMode,
+    ProbeComparison, RiskAssessment, RiskDimensionItem, RiskEvidenceScope, SafetyGrade,
+    SanitizedHealthCard, StunLeakReport, StunProbeCounts, VaultAppTarget, VaultRuntimeState,
+    VaultRuntimeStatus, WfpBlockedEvent, WfpStatus, WslBridgeStatus, is_valid_vault_id,
 };
 
 /// The public NOVA download page used by the desktop update UI.

@@ -419,40 +419,40 @@ struct DarkAccent {
     toggle_track_on: u32,
 }
 
-/// Builds a Light [`ThemePalette`] anchored on the exact unified Apple Studio White & Cool Gray canvas.
+/// Builds a Light [`ThemePalette`] anchored on the unified Apple Studio Porcelain canvas.
 const fn build_light_palette(a: LightAccent) -> ThemePalette {
     ThemePalette {
         is_dark: false,
         name: a.name,
 
-        frame_bg: 0xF3F5F8,
-        frame_border: 0xDFE3EC,
+        frame_bg: 0xF2F5FA,
+        frame_border: 0xDCE3EF,
         card_bg: 0xFFFFFF,
-        card_border: 0xE6E9F0,
-        card_hover_border: 0xCFD6E4,
-        inset_bg: 0xF6F8FB,
-        inset_border: 0xE9EDF4,
-        guide_bg: 0xF7F9FC,
-        line_strong: 0xCFD6E4,
+        card_border: 0xE2E8F2,
+        card_hover_border: 0xC6D3E8,
+        inset_bg: 0xF5F8FD,
+        inset_border: 0xE5ECF6,
+        guide_bg: 0xF7FAFF,
+        line_strong: 0xCAD5E8,
 
-        text_primary: 0x161B24,
-        text_secondary: 0x4C5566,
-        text_muted: 0x828B9C,
+        text_primary: 0x0F172A,
+        text_secondary: 0x475569,
+        text_muted: 0x7C8BA1,
 
-        sidebar_bg: 0xF8F9FC,
-        sidebar_active_bg: 0xFFFFFF,
+        sidebar_bg: 0xFAFCFF,
+        sidebar_active_bg: 0xEFF5FF,
         sidebar_active_text: a.sidebar_active_text,
         sidebar_active_border: a.sidebar_active_border,
-        sidebar_hover_bg: 0xEDF0F6,
+        sidebar_hover_bg: 0xEDF2FA,
         dock_pill_top: 0xFFFFFF,
-        dock_pill_bottom: 0xF6F8FC,
+        dock_pill_bottom: 0xF4F8FF,
 
-        switcher_track_bg: 0xEEF1F6,
+        switcher_track_bg: 0xEBF0F8,
         switcher_active_bg: 0xFFFFFF,
-        switcher_active_text: 0x161B24,
-        capsule_track_bg: 0xEFF2F7,
+        switcher_active_text: 0x0F172A,
+        capsule_track_bg: 0xEDF2F9,
         capsule_active_bg: 0xFFFFFF,
-        capsule_active_text: 0x161B24,
+        capsule_active_text: 0x0F172A,
 
         primary_btn_bg: a.primary_btn_bg,
         primary_btn_top: a.primary_btn_top,
@@ -463,132 +463,132 @@ const fn build_light_palette(a: LightAccent) -> ThemePalette {
         primary_btn_text: a.primary_btn_text,
         primary_shadow_rgba: a.primary_shadow_rgba,
         primary_specular_rgba: a.primary_specular_rgba,
-        specular_top_rgba: 0xFFFFFFE6,
+        specular_top_rgba: 0xFFFFFFEB,
         accent_soft_bg: a.accent_soft_bg,
         accent_soft_border: a.accent_soft_border,
         accent_soft_text: a.accent_soft_text,
         secondary_btn_bg: 0xFFFFFF,
-        secondary_btn_border: 0xDCE1EB,
-        secondary_btn_text: 0x1E2532,
-        danger_btn_bg: 0xBE424F,
-        danger_btn_hover_bg: 0xA83642,
+        secondary_btn_border: 0xD7E0EE,
+        secondary_btn_text: 0x1E293B,
+        danger_btn_bg: 0xD9384D,
+        danger_btn_hover_bg: 0xBE2B3F,
         danger_btn_text: 0xFFFFFF,
-        danger_soft_bg: 0xFEF6F7,
-        danger_soft_border: 0xECCDD1,
-        danger_soft_text: 0x9C303C,
+        danger_soft_bg: 0xFFF5F6,
+        danger_soft_border: 0xF4C7CE,
+        danger_soft_text: 0xB42336,
         link_text: a.link_text,
         link_hover_text: a.link_hover_text,
 
         input_bg: 0xFFFFFF,
-        input_border: 0xD8DEE9,
+        input_border: 0xD4DDEC,
         input_focus_border: a.input_focus_border,
         input_selection_rgba: a.input_selection_rgba,
-        toggle_track_off: 0xD7DCE6,
+        toggle_track_off: 0xD3DCEB,
         toggle_track_on: a.toggle_track_on,
         toggle_knob: 0xFFFFFF,
 
-        cc_pill_bg: 0xEFF2F7,
-        cc_pill_text: 0x1E2532,
+        cc_pill_bg: 0xEDF2FA,
+        cc_pill_text: 0x1E293B,
 
         hero_healthy: HeroSurface {
             bg: 0xFFFFFFFF,
-            border: 0xE5E9F1FF,
-            title: 0x161B24,
-            subtitle: 0x4C5566,
-            pill_bg: 0x28846214,
-            pill_text: 0x1F6E50,
-            ring: 0x2F946EFF,
+            border: 0x16A36E38,
+            title: 0x0F172A,
+            subtitle: 0x475569,
+            pill_bg: 0x16A36E18,
+            pill_text: 0x0E7A52,
+            ring: 0x16A36EFF,
         },
         hero_tripped: HeroSurface {
-            bg: 0xFEF9FAFF,
-            border: 0xC44B5836,
-            title: 0x161B24,
-            subtitle: 0x9C303C,
-            pill_bg: 0xBE424F14,
-            pill_text: 0x9C303C,
-            ring: 0xC64956FF,
+            bg: 0xFFF8F9FF,
+            border: 0xD9384D48,
+            title: 0x0F172A,
+            subtitle: 0xB42336,
+            pill_bg: 0xD9384D18,
+            pill_text: 0xB42336,
+            ring: 0xD9384DFF,
         },
         hero_disarmed: HeroSurface {
             bg: 0xFFFFFFFF,
-            border: 0xE5E8F0FF,
-            title: 0x161B24,
-            subtitle: 0x4C5566,
-            pill_bg: 0xAD7B2E14,
-            pill_text: 0x8A5F1E,
-            ring: 0xBA8634FF,
+            border: 0xD9821E38,
+            title: 0x0F172A,
+            subtitle: 0x475569,
+            pill_bg: 0xD9821E18,
+            pill_text: 0x9A5B13,
+            ring: 0xD9821EFF,
         },
 
         badge_pass: BadgeSurface {
-            bg: 0x28846214,
-            text: 0x1F6E50,
-            dot: 0x2F946E,
+            bg: 0x16A36E18,
+            text: 0x0E7A52,
+            dot: 0x16A36E,
         },
         badge_fail: BadgeSurface {
-            bg: 0xBE424F14,
-            text: 0x9C303C,
-            dot: 0xC64956,
+            bg: 0xD9384D18,
+            text: 0xB42336,
+            dot: 0xD9384D,
         },
         badge_warn: BadgeSurface {
-            bg: 0xAD7B2E14,
-            text: 0x8A5F1E,
-            dot: 0xBA8634,
+            bg: 0xD9821E18,
+            text: 0x9A5B13,
+            dot: 0xD9821E,
         },
         badge_muted: BadgeSurface {
-            bg: 0x161B240D,
-            text: 0x4C5566,
-            dot: 0x828B9C,
+            bg: 0x0F172A0D,
+            text: 0x475569,
+            dot: 0x7C8BA1,
         },
 
         timeline: TimelinePalette {
-            pass: 0x56A382,
-            warn: 0xCFA05A,
-            fail: 0xCC6872,
-            empty: 0xE7EAF1,
+            pass: 0x22B57D,
+            warn: 0xE09B3E,
+            fail: 0xE05264,
+            empty: 0xE2E8F2,
         },
 
-        toast_bg_rgba: 0xFFFFFFF8,
-        toast_border_rgba: 0xDCE2EEFF,
+        toast_bg_rgba: 0xFFFFFFFA,
+        toast_border_rgba: 0xD5DFEEFF,
 
-        shadow_rgba: 0x0F172A0E,
-        shadow_float_rgba: 0x0F172A1E,
-        scrim_rgba: 0x0F172A42,
+        shadow_rgba: 0x0F172A0F,
+        shadow_float_rgba: 0x0F172A22,
+        scrim_rgba: 0x0F172A48,
     }
 }
 
-/// Builds a Dark [`ThemePalette`] anchored on the exact unified Apple Pro Studio Graphite canvas.
+/// Builds a Dark [`ThemePalette`] anchored on the unified NOVA Midnight Prism obsidian-navy canvas.
 const fn build_dark_palette(a: DarkAccent) -> ThemePalette {
     ThemePalette {
         is_dark: true,
         name: a.name,
 
-        frame_bg: 0x0E1015,
-        frame_border: 0x212633,
-        card_bg: 0x151820,
-        card_border: 0x232836,
-        card_hover_border: 0x343C4F,
-        inset_bg: 0x1A1E28,
-        inset_border: 0x282F3E,
-        guide_bg: 0x13161E,
-        line_strong: 0x333B4D,
+        frame_bg: 0x090C14,
+        frame_border: 0x1C2538,
+        card_bg: 0x111726,
+        card_border: 0x1F2A42,
+        card_hover_border: 0x354A73,
+        inset_bg: 0x0C101C,
+        inset_border: 0x1B2438,
+        guide_bg: 0x0E1320,
+        line_strong: 0x2B3958,
 
-        text_primary: 0xEEF2F9,
-        text_secondary: 0x9BA6B8,
-        text_muted: 0x6D778A,
+        text_primary: 0xF1F5FD,
+        text_secondary: 0x9BAAC4,
+        text_muted: 0x677794,
 
-        sidebar_bg: 0x13161E,
+        sidebar_bg: 0x0D121F,
         sidebar_active_bg: a.sidebar_active_bg,
         sidebar_active_text: a.sidebar_active_text,
         sidebar_active_border: a.sidebar_active_border,
-        sidebar_hover_bg: 0x1D222E,
+        sidebar_hover_bg: 0x161E31,
         dock_pill_top: a.dock_pill_top,
         dock_pill_bottom: a.dock_pill_bottom,
 
-        switcher_track_bg: 0x181C26,
-        switcher_active_bg: 0x242A38,
-        switcher_active_text: 0xEEF2F9,
-        capsule_track_bg: 0x181C26,
-        capsule_active_bg: 0x242A38,
-        capsule_active_text: 0xEEF2F9,
+        switcher_track_bg: 0x0F1422,
+        switcher_active_bg: 0x1C263D,
+        switcher_active_text: 0xF1F5FD,
+        capsule_track_bg: 0x0F1422,
+        capsule_active_bg: 0x1C263D,
+        capsule_active_text: 0xF1F5FD,
 
         primary_btn_bg: a.primary_btn_bg,
         primary_btn_top: a.primary_btn_top,
@@ -599,149 +599,149 @@ const fn build_dark_palette(a: DarkAccent) -> ThemePalette {
         primary_btn_text: a.primary_btn_text,
         primary_shadow_rgba: a.primary_shadow_rgba,
         primary_specular_rgba: a.primary_specular_rgba,
-        specular_top_rgba: 0xFFFFFF14,
+        specular_top_rgba: 0x99BFFF18,
         accent_soft_bg: a.accent_soft_bg,
         accent_soft_border: a.accent_soft_border,
         accent_soft_text: a.accent_soft_text,
-        secondary_btn_bg: 0x1B1F2A,
-        secondary_btn_border: 0x2C3344,
-        secondary_btn_text: 0xE6ECF6,
-        danger_btn_bg: 0xC64D5A,
-        danger_btn_hover_bg: 0xD65B68,
+        secondary_btn_bg: 0x161E30,
+        secondary_btn_border: 0x273552,
+        secondary_btn_text: 0xE6EEF9,
+        danger_btn_bg: 0xDC3E54,
+        danger_btn_hover_bg: 0xEB4D63,
         danger_btn_text: 0xFFFFFF,
-        danger_soft_bg: 0x26171C,
-        danger_soft_border: 0x4E2B34,
-        danger_soft_text: 0xEA9CA4,
+        danger_soft_bg: 0x28131B,
+        danger_soft_border: 0x5B2635,
+        danger_soft_text: 0xFB9CA8,
         link_text: a.link_text,
         link_hover_text: a.link_hover_text,
 
-        input_bg: 0x11141B,
-        input_border: 0x293040,
+        input_bg: 0x0B0F1A,
+        input_border: 0x24314A,
         input_focus_border: a.input_focus_border,
         input_selection_rgba: a.input_selection_rgba,
-        toggle_track_off: 0x293040,
+        toggle_track_off: 0x243047,
         toggle_track_on: a.toggle_track_on,
-        toggle_knob: 0xF4F7FC,
+        toggle_knob: 0xF6F9FF,
 
-        cc_pill_bg: 0x1E2330,
-        cc_pill_text: 0xE6ECF6,
+        cc_pill_bg: 0x192338,
+        cc_pill_text: 0xE6EEF9,
 
         hero_healthy: HeroSurface {
-            bg: 0x151820FF,
-            border: 0x252B3AFF,
-            title: 0xEEF2F9,
-            subtitle: 0x9BA6B8,
-            pill_bg: 0x48B58A1A,
-            pill_text: 0x7AD4B0,
-            ring: 0x48B58AFF,
+            bg: 0x101A28FF,
+            border: 0x22C58B44,
+            title: 0xF1F5FD,
+            subtitle: 0x9BAAC4,
+            pill_bg: 0x22C58B22,
+            pill_text: 0x6EE7B7,
+            ring: 0x22C58BFF,
         },
         hero_tripped: HeroSurface {
-            bg: 0x1E1519FF,
-            border: 0xD463703C,
-            title: 0xEEF2F9,
-            subtitle: 0xE6A1A9,
-            pill_bg: 0xD463701C,
-            pill_text: 0xEA9CA4,
-            ring: 0xD86874FF,
+            bg: 0x211219FF,
+            border: 0xF255685C,
+            title: 0xF1F5FD,
+            subtitle: 0xFCA5B0,
+            pill_bg: 0xF2556826,
+            pill_text: 0xFB9CA8,
+            ring: 0xF25568FF,
         },
         hero_disarmed: HeroSurface {
-            bg: 0x151820FF,
-            border: 0x2B3140FF,
-            title: 0xEEF2F9,
-            subtitle: 0x9BA6B8,
-            pill_bg: 0xD4A14E1A,
-            pill_text: 0xE0B976,
-            ring: 0xD4A14EFF,
+            bg: 0x141826FF,
+            border: 0xF5A52440,
+            title: 0xF1F5FD,
+            subtitle: 0x9BAAC4,
+            pill_bg: 0xF5A52422,
+            pill_text: 0xFCD377,
+            ring: 0xF5A524FF,
         },
 
         badge_pass: BadgeSurface {
-            bg: 0x48B58A1A,
-            text: 0x7AD4B0,
-            dot: 0x48B58A,
+            bg: 0x22C58B20,
+            text: 0x6EE7B7,
+            dot: 0x22C58B,
         },
         badge_fail: BadgeSurface {
-            bg: 0xD463701C,
-            text: 0xEA9CA4,
-            dot: 0xD86874,
+            bg: 0xF2556822,
+            text: 0xFB9CA8,
+            dot: 0xF25568,
         },
         badge_warn: BadgeSurface {
-            bg: 0xD4A14E1A,
-            text: 0xE0B976,
-            dot: 0xD4A14E,
+            bg: 0xF5A52420,
+            text: 0xFCD377,
+            dot: 0xF5A524,
         },
         badge_muted: BadgeSurface {
-            bg: 0xFFFFFF10,
-            text: 0x9BA6B8,
-            dot: 0x6D778A,
+            bg: 0x94A3B818,
+            text: 0x9BAAC4,
+            dot: 0x677794,
         },
 
         timeline: TimelinePalette {
-            pass: 0x52B08A,
-            warn: 0xCFA05A,
-            fail: 0xD16B76,
-            empty: 0x232836,
+            pass: 0x22C58B,
+            warn: 0xF5A524,
+            fail: 0xF25568,
+            empty: 0x1E273B,
         },
 
-        toast_bg_rgba: 0x171B24F6,
-        toast_border_rgba: 0x2E3648FF,
+        toast_bg_rgba: 0x131B2CF8,
+        toast_border_rgba: 0x2F4166FF,
 
-        shadow_rgba: 0x0204084C,
-        shadow_float_rgba: 0x0102067A,
-        scrim_rgba: 0x02040A88,
+        shadow_rgba: 0x01030A64,
+        shadow_float_rgba: 0x01020896,
+        scrim_rgba: 0x02050E9A,
     }
 }
 
-/// Crystal Glass (Light — Default, "琉璃冰晶"): Pure Apple Studio White & Cool Silver-Gray canvas
-/// paired with airy sculpted frosted crystal-ice Liquid Glass controls matching the Celestial Origami Shield.
+/// Crystal Glass (Light — Default, "琉璃冰晶"): Pure Apple Studio Porcelain canvas
+/// paired with crisp cobalt-sapphire primary actions.
 pub const CRYSTAL_GLASS_LIGHT: ThemePalette = build_light_palette(LightAccent {
     name: "Crystal Glass Light",
-    sidebar_active_text: 0x1E3D75,
-    sidebar_active_border: 0xCDDDF4,
-    primary_btn_bg: 0xE5EEFC,
-    primary_btn_top: 0xEEF4FE,
-    primary_btn_bottom: 0xDAE6FA,
-    primary_btn_hover_bg: 0xDAE7FB,
-    primary_btn_hover_top: 0xE4EDFD,
-    primary_btn_hover_bottom: 0xCEE0FA,
-    primary_btn_text: 0x1E3D75,
-    primary_shadow_rgba: 0x244A8A1A,
-    primary_specular_rgba: 0xFFFFFFF0,
-    accent_soft_bg: 0xEEF4FD,
-    accent_soft_border: 0xB8CEEF,
-    accent_soft_text: 0x1E3D75,
-    link_text: 0x486492,
-    link_hover_text: 0x1E3D75,
-    input_focus_border: 0x5B84CC,
-    input_selection_rgba: 0x5B84CC24,
-    toggle_track_on: 0x4E78C2,
+    sidebar_active_text: 0x1D4ED8,
+    sidebar_active_border: 0xBFDBFE,
+    primary_btn_bg: 0x2563EB,
+    primary_btn_top: 0x3B82F6,
+    primary_btn_bottom: 0x1D4ED8,
+    primary_btn_hover_bg: 0x1D4ED8,
+    primary_btn_hover_top: 0x2563EB,
+    primary_btn_hover_bottom: 0x1E40AF,
+    primary_btn_text: 0xFFFFFF,
+    primary_shadow_rgba: 0x2563EB2E,
+    primary_specular_rgba: 0xFFFFFF48,
+    accent_soft_bg: 0xEFF6FF,
+    accent_soft_border: 0xBFDBFE,
+    accent_soft_text: 0x1D4ED8,
+    link_text: 0x2563EB,
+    link_hover_text: 0x1E40AF,
+    input_focus_border: 0x3B82F6,
+    input_selection_rgba: 0x3B82F626,
+    toggle_track_on: 0x2563EB,
 });
 
-/// Crystal Glass (Dark — Default, "琉璃冰晶"): Pure Apple Pro Studio Graphite canvas paired with
-/// sculpted frosted dark-crystal Liquid Glass controls and crisp ice-white ink.
+/// Crystal Glass (Dark — Default, "琉璃冰晶"): NOVA Midnight Prism deep obsidian-navy canvas paired with
+/// luminous sapphire-cobalt controls and crisp optical white ink.
 pub const CRYSTAL_GLASS_DARK: ThemePalette = build_dark_palette(DarkAccent {
     name: "Crystal Glass Dark",
-    sidebar_active_bg: 0x1D283D,
-    sidebar_active_text: 0xD7E6FF,
-    sidebar_active_border: 0x354E7A,
-    dock_pill_top: 0x253452,
-    dock_pill_bottom: 0x1B263D,
-    primary_btn_bg: 0x233659,
-    primary_btn_top: 0x2B4068,
-    primary_btn_bottom: 0x1D2D4C,
-    primary_btn_hover_bg: 0x2C436E,
-    primary_btn_hover_top: 0x344D7D,
-    primary_btn_hover_bottom: 0x253A61,
-    primary_btn_text: 0xECF3FF,
-    primary_shadow_rgba: 0x050D1E5A,
-    primary_specular_rgba: 0xA8C8FF38,
-    accent_soft_bg: 0x1C2840,
-    accent_soft_border: 0x3D5D96,
-    accent_soft_text: 0xC4DCFF,
-    link_text: 0x90B5EE,
-    link_hover_text: 0xD7E6FF,
-    input_focus_border: 0x5B88D4,
-    input_selection_rgba: 0x5B88D438,
-    toggle_track_on: 0x5B88D4,
+    sidebar_active_bg: 0x162544,
+    sidebar_active_text: 0xEBF4FF,
+    sidebar_active_border: 0x3562B8,
+    dock_pill_top: 0x1D3059,
+    dock_pill_bottom: 0x152342,
+    primary_btn_bg: 0x2563EB,
+    primary_btn_top: 0x3B82F6,
+    primary_btn_bottom: 0x1D4ED8,
+    primary_btn_hover_bg: 0x3B82F6,
+    primary_btn_hover_top: 0x60A5FA,
+    primary_btn_hover_bottom: 0x2563EB,
+    primary_btn_text: 0xFFFFFF,
+    primary_shadow_rgba: 0x1D4ED866,
+    primary_specular_rgba: 0xBFDBFE44,
+    accent_soft_bg: 0x152340,
+    accent_soft_border: 0x2E4E8C,
+    accent_soft_text: 0x93C5FD,
+    link_text: 0x60A5FA,
+    link_hover_text: 0xBFDBFE,
+    input_focus_border: 0x3B82F6,
+    input_selection_rgba: 0x3B82F63D,
+    toggle_track_on: 0x3B82F6,
 });
 
 /// Linear Indigo (Light — "线性星靛"): Pure Apple Studio White & Cool Gray canvas paired with
@@ -1049,10 +1049,10 @@ pub mod layout {
     pub const HUD_WIDTH: f32 = 398.0;
     pub const HUD_HEIGHT: f32 = 472.0;
 
-    pub const CONSOLE_WIDTH: f32 = 1020.0;
-    pub const CONSOLE_HEIGHT: f32 = 720.0;
-    pub const CONSOLE_MIN_WIDTH: f32 = 900.0;
-    pub const CONSOLE_MIN_HEIGHT: f32 = 600.0;
+    pub const CONSOLE_WIDTH: f32 = 1160.0;
+    pub const CONSOLE_HEIGHT: f32 = 740.0;
+    pub const CONSOLE_MIN_WIDTH: f32 = 980.0;
+    pub const CONSOLE_MIN_HEIGHT: f32 = 620.0;
 
     pub const SIDEBAR_WIDTH: f32 = 192.0;
     pub const TOPBAR_HEIGHT: f32 = 44.0;
@@ -1123,33 +1123,33 @@ mod tests {
         assert_eq!(DARK_C3, CRYSTAL_GLASS_DARK);
 
         const { assert!(!CRYSTAL_GLASS_LIGHT.is_dark) };
-        assert_eq!(CRYSTAL_GLASS_LIGHT.frame_bg, 0xF3F5F8);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.frame_bg, 0xF2F5FA);
         assert_eq!(CRYSTAL_GLASS_LIGHT.card_bg, 0xFFFFFF);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.card_border, 0xE6E9F0);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_top, 0xEEF4FE);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_bg, 0xE5EEFC);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_bottom, 0xDAE6FA);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_text, 0x1E3D75);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.accent_soft_border, 0xB8CEEF);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.toggle_track_on, 0x4E78C2);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.card_border, 0xE2E8F2);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_top, 0x3B82F6);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_bg, 0x2563EB);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_bottom, 0x1D4ED8);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.primary_btn_text, 0xFFFFFF);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.accent_soft_border, 0xBFDBFE);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.toggle_track_on, 0x2563EB);
         assert_eq!(CRYSTAL_GLASS_LIGHT.hero_healthy.bg, 0xFFFFFFFF);
         assert_eq!(CRYSTAL_GLASS_LIGHT.hero_disarmed.bg, 0xFFFFFFFF);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.hero_disarmed.border, 0xE5E8F0FF);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_pass.dot, 0x2F946E);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_warn.dot, 0xBA8634);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_fail.dot, 0xC64956);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.pass, 0x56A382);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.warn, 0xCFA05A);
-        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.fail, 0xCC6872);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.hero_disarmed.border, 0xD9821E38);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_pass.dot, 0x16A36E);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_warn.dot, 0xD9821E);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.badge_fail.dot, 0xD9384D);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.pass, 0x22B57D);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.warn, 0xE09B3E);
+        assert_eq!(CRYSTAL_GLASS_LIGHT.timeline.fail, 0xE05264);
 
         const { assert!(CRYSTAL_GLASS_DARK.is_dark) };
-        assert_eq!(CRYSTAL_GLASS_DARK.frame_bg, 0x0E1015);
-        assert_eq!(CRYSTAL_GLASS_DARK.card_bg, 0x151820);
-        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_top, 0x2B4068);
-        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_bg, 0x233659);
-        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_bottom, 0x1D2D4C);
-        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_text, 0xECF3FF);
-        assert_eq!(CRYSTAL_GLASS_DARK.toggle_track_on, 0x5B88D4);
+        assert_eq!(CRYSTAL_GLASS_DARK.frame_bg, 0x090C14);
+        assert_eq!(CRYSTAL_GLASS_DARK.card_bg, 0x111726);
+        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_top, 0x3B82F6);
+        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_bg, 0x2563EB);
+        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_bottom, 0x1D4ED8);
+        assert_eq!(CRYSTAL_GLASS_DARK.primary_btn_text, 0xFFFFFF);
+        assert_eq!(CRYSTAL_GLASS_DARK.toggle_track_on, 0x3B82F6);
 
         assert_eq!(LINEAR_INDIGO_LIGHT.primary_btn_top, 0x6A78DE);
         assert_eq!(LINEAR_INDIGO_LIGHT.primary_btn_bg, 0x5B69D0);
@@ -1195,28 +1195,28 @@ mod tests {
             assert!(dark.is_dark);
             assert_ne!(light.name, dark.name);
 
-            // Unified crisp Studio White & Cool Gray neutral canvas across ALL 5 Light themes
-            assert_eq!(light.frame_bg, 0xF3F5F8);
-            assert_eq!(light.frame_border, 0xDFE3EC);
+            // Unified crisp Studio Porcelain canvas across ALL 5 Light themes
+            assert_eq!(light.frame_bg, 0xF2F5FA);
+            assert_eq!(light.frame_border, 0xDCE3EF);
             assert_eq!(light.card_bg, 0xFFFFFF);
-            assert_eq!(light.card_border, 0xE6E9F0);
-            assert_eq!(light.inset_bg, 0xF6F8FB);
-            assert_eq!(light.sidebar_bg, 0xF8F9FC);
-            assert_eq!(light.text_primary, 0x161B24);
+            assert_eq!(light.card_border, 0xE2E8F2);
+            assert_eq!(light.inset_bg, 0xF5F8FD);
+            assert_eq!(light.sidebar_bg, 0xFAFCFF);
+            assert_eq!(light.text_primary, 0x0F172A);
             assert_eq!(light.hero_healthy.bg, 0xFFFFFFFF);
             assert_eq!(light.hero_disarmed.bg, 0xFFFFFFFF);
-            assert_eq!(light.hero_disarmed.border, 0xE5E8F0FF);
+            assert_eq!(light.hero_disarmed.border, 0xD9821E38);
 
-            // Unified Apple Pro Studio Graphite neutral canvas across ALL 5 Dark themes
-            assert_eq!(dark.frame_bg, 0x0E1015);
-            assert_eq!(dark.frame_border, 0x212633);
-            assert_eq!(dark.card_bg, 0x151820);
-            assert_eq!(dark.card_border, 0x232836);
-            assert_eq!(dark.inset_bg, 0x1A1E28);
-            assert_eq!(dark.sidebar_bg, 0x13161E);
-            assert_eq!(dark.text_primary, 0xEEF2F9);
-            assert_eq!(dark.hero_healthy.bg, 0x151820FF);
-            assert_eq!(dark.hero_disarmed.bg, 0x151820FF);
+            // Unified NOVA Midnight Prism canvas across ALL 5 Dark themes
+            assert_eq!(dark.frame_bg, 0x090C14);
+            assert_eq!(dark.frame_border, 0x1C2538);
+            assert_eq!(dark.card_bg, 0x111726);
+            assert_eq!(dark.card_border, 0x1F2A42);
+            assert_eq!(dark.inset_bg, 0x0C101C);
+            assert_eq!(dark.sidebar_bg, 0x0D121F);
+            assert_eq!(dark.text_primary, 0xF1F5FD);
+            assert_eq!(dark.hero_healthy.bg, 0x101A28FF);
+            assert_eq!(dark.hero_disarmed.bg, 0x141826FF);
 
             assert_eq!(
                 resolve_styled_palette(style, ThemeMode::Light, false),

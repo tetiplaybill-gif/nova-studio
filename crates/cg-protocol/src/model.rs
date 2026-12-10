@@ -354,6 +354,15 @@ pub struct AccessEvidence {
 }
 
 impl AccessEvidence {
+    /// The timestamp and display note can change while the route remains the same.
+    pub fn same_route(&self, other: &Self) -> bool {
+        self.revision == other.revision
+            && self.level == other.level
+            && self.proxy_addr == other.proxy_addr
+            && self.tun_iface == other.tun_iface
+            && self.route_hint == other.route_hint
+    }
+
     /// Returns true when traffic is demonstrably uncovered (proxy disabled and no TUN).
     pub fn is_uncovered(&self) -> bool {
         self.level == AccessLevel::Uncovered

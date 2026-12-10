@@ -162,6 +162,10 @@ pub fn render_vaults_page(
             .unwrap_or_else(|| aid.to_string())
     });
 
+    let dirty_gate_on = snap
+        .as_ref()
+        .is_some_and(|s| ctrl_r.effective_toggle("vault-dirty-ip", s.config.block_datacenter_asn));
+    let ctrl_dirty = ctrl.clone();
     let ctrl_new = ctrl.clone();
     let header_card = bento_card_bloom(p, 17.0, 13.0, choreo.tile(0, 0))
         .flex_1()
@@ -190,6 +194,19 @@ pub fn render_vaults_page(
                                 .child("账号与固定出口"),
                         )
                         .child(tone_tag("按指定 IP 核验", BadgeTone::Muted, p))
+                        .child(tone_tag(
+                            if dirty_gate_on {
+                                "防脏 IP 硬门禁已开"
+                            } else {
+                                "防脏 IP 门禁未开"
+                            },
+                            if dirty_gate_on {
+                                BadgeTone::Pass
+                            } else {
+                                BadgeTone::Warn
+                            },
+                            p,
+                        ))
                         .when_some(active_claude_name, |row, name| {
                             row.child(tone_tag(
                                 format!("当前 Claude：{name}"),
@@ -199,7 +216,7 @@ pub fn render_vaults_page(
                         }),
                 )
                 .child(
-                    mono_tabular(format!("只按手动设置的公网 IP 放行，未知出口拒启 · 已创建 {total_vaults} 个空间 · 当前运行中 {active_vaults} 个"))
+                    mono_tabular(format!("一仓一固定 IP · 支持独立隔离浏览器登录防 Cookie/WebRTC 串号 · 已建 {total_vaults} 个空间 · 运行中 {active_vaults} 个"))
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(p.text_secondary)),
@@ -211,6 +228,44 @@ pub fn render_vaults_page(
                 .items_center()
                 .flex_shrink_0()
                 .gap(px(8.))
+                .child(
+                    action_button(
+                        "vault-dirty-gate-toggle",
+                        if dirty_gate_on {
+                            "防脏 IP：已开"
+                        } else {
+                            "开启防脏 IP 门禁"
+                        },
+                        if dirty_gate_on {
+                            ButtonKind::Secondary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        can_act,
+                        p,
+                    )
+                    .when(can_act, |b| {
+                        b.on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                let next = !dirty_gate_on;
+                                ctrl_dirty.update(cx, |c, cx| {
+                                    c.save_toggle_patch(
+                                        "vault-dirty-ip",
+                                        next,
+                                        move |x| x.block_datacenter_asn = next,
+                                        if next {
+                                            "防脏 IP 硬门禁已开启：机房/代理池/高滥用 IP 无法切号或启动"
+                                        } else {
+                                            "已关闭防脏 IP 硬门禁"
+                                        },
+                                        cx,
+                                    );
+                                });
+                            }),
+                        )
+                    }),
+                )
                 .child(
                     icon_action_button(
                         "vault-open-new",
@@ -1265,6 +1320,40 @@ pub fn render_vaults_page(
                 None
             };
 
+            let ctrl_browser = ctrl.clone();
+            let vid_browser = v.id.clone();
+            let vname_browser = v.name.clone();
+            let isolated_browser_btn = icon_action_button(
+                gpui::ElementId::Name(format!("vault-isolated-browser-{}", v.id).into()),
+                "icons/ui/globe.svg",
+                "隔离浏览器登录 (防串号)",
+                ButtonKind::Secondary,
+                can_launch_vault,
+                p,
+            )
+            .h(px(25.))
+            .px(px(9.))
+            .text_size(px(10.5))
+            .when(can_launch_vault, |b| {
+                b.on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        let id = vid_browser.clone();
+                        let name = vname_browser.clone();
+                        ctrl_browser.update(cx, |c, cx| {
+                            c.send_request_msg(
+                                PipeRequest::LaunchVaultBrowser {
+                                    vault_id: id,
+                                    url: Some("https://claude.ai/login".into()),
+                                },
+                                Some(format!("已为「{name}」启动独立隔离浏览器（独立 Cookie + 禁 QUIC/WebRTC）")),
+                                cx,
+                            );
+                        });
+                    }),
+                )
+            });
+
             let ctrl_lnk = ctrl.clone();
             let vid_lnk = v.id.clone();
             let ctrl_stop = ctrl.clone();
@@ -1453,7 +1542,14 @@ pub fn render_vaults_page(
                                 "Claude Code 首次需登录；会话有效时可再次使用。以下入口用于其他受管应用。"
                             }
                         ))
-                        .child(div().flex().flex_wrap().gap(px(5.5)).children(launch_btns)),
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(5.5))
+                                .child(isolated_browser_btn)
+                                .children(launch_btns),
+                        ),
                 )
                 // Footer operations
                 .child(

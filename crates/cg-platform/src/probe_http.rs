@@ -427,6 +427,47 @@ pub fn probe_url(
     timeout: Duration,
     max_body_bytes: usize,
 ) -> PlatformResult<HttpProbeResponse> {
+    probe_url_inner(route, url, timeout, max_body_bytes, None, true)
+}
+
+/// Official origins only, including a regional endpoint when the primary is unreachable.
+pub(crate) fn lookup_ipapi_at(
+    route: &ProbeRoute,
+    origin: &'static str,
+    ip: Option<&str>,
+    key: Option<&str>,
+    timeout: Duration,
+    limit: usize,
+) -> PlatformResult<HttpProbeResponse> {
+    if !matches!(
+        origin,
+        "https://api.ipapi.is/"
+            | "https://us.ipapi.is/"
+            | "https://de.ipapi.is/"
+            | "https://sg.ipapi.is/"
+    ) {
+        return Err(PlatformError::InvalidInput("不受支持的查询服务地址".into()));
+    }
+    let url = match ip {
+        Some(value) => {
+            let address = value
+                .parse::<std::net::IpAddr>()
+                .map_err(|_| PlatformError::InvalidInput("无效的查询地址".into()))?;
+            format!("{origin}?q={address}")
+        }
+        None => origin.to_owned(),
+    };
+    probe_url_inner(route, &url, timeout, limit, key, false)
+}
+
+fn probe_url_inner(
+    route: &ProbeRoute,
+    url: &str,
+    timeout: Duration,
+    max_body_bytes: usize,
+    lookup_key: Option<&str>,
+    follow_redirects: bool,
+) -> PlatformResult<HttpProbeResponse> {
     let connect_timeout = timeout.min(Duration::from_secs(5));
     let agent = match route {
         ProbeRoute::Skip(reason) => return Err(PlatformError::Network(reason.clone())),
@@ -461,7 +502,11 @@ pub fn probe_url(
     let mut hops: u32 = 0;
 
     let resp = loop {
-        let resp = match agent.get(&current_url).timeout(timeout).call() {
+        let mut request = agent.get(&current_url).timeout(timeout);
+        if let Some(key) = lookup_key {
+            request = request.set("Authorization", &format!("Bearer {key}"));
+        }
+        let resp = match request.call() {
             Ok(r) | Err(ureq::Error::Status(_, r)) => r,
             Err(err) => {
                 let detail = err.to_string();
@@ -474,6 +519,9 @@ pub fn probe_url(
 
         let status = resp.status();
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if !follow_redirects {
+                return Err(PlatformError::Network("查询服务返回了非预期重定向".into()));
+            }
             if hops >= MAX_PROBE_REDIRECTS {
                 return Err(PlatformError::Network(
                     "探测失败：重定向次数过多".to_string(),

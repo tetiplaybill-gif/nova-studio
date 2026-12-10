@@ -18,7 +18,7 @@ use crate::state::{
     safety_grade_tone,
 };
 use crate::theme::{BadgeTone, ThemePalette};
-use crate::views::shared::{ag_diag_tile, page_guide_card, switch_row_gated};
+use crate::views::shared::{ag_diag_tile, labeled_field, page_guide_card, switch_row_gated};
 use crate::widgets::controls::{
     ButtonKind, action_button, bento_card_bloom, icon_action_button, inset_box, mono_tabular,
     offset_pane, segmented_capsule_item, segmented_capsule_track, spinning_action_button,
@@ -307,6 +307,9 @@ pub fn render_environment_page(
                                         .flex()
                                         .items_center()
                                         .gap(px(6.))
+                                        .when(native_mac && mac_ready, |row| {
+                                            row.child(tone_tag("系统组件已安装", BadgeTone::Pass, p))
+                                        })
                                         .when(shield_unsynced, |row| {
                                             row.child(tone_tag("待同步", BadgeTone::Warn, p))
                                         })
@@ -442,7 +445,7 @@ pub fn render_environment_page(
                                         .flex_wrap()
                                         .gap(px(5.))
                                         .child(shield_pill("UDP:443 QUIC", quic_on))
-                                        .child(shield_pill(if native_mac { "DNS:53 & DoT" } else { "DNS:53 & DoH" }, dns_on))
+                                        .child(shield_pill(if native_mac { "DNS:53 / DoT / DoH 443" } else { "DNS:53 & DoH" }, dns_on))
                                         .child(shield_pill("公网 IPv6", ipv6_on))
                                         .child(shield_pill(
                                             "Antigravity 注入",
@@ -455,7 +458,7 @@ pub fn render_environment_page(
                                         .line_height(px(15.5))
                                         .text_color(rgb(p.text_secondary))
                                         .child(if native_mac {
-                                            "macOS 包过滤作用于系统出站流量，可能影响其他应用的 QUIC、DNS/DoT 和 IPv6；这些规则不能按应用区分。"
+                                            "macOS 包过滤作用于系统非代理出站流量（自动放行活跃代理 utun），覆盖 QUIC、DNS:53、DoT:853、主流公共 DoH:443 与 IPv6，并兼容第三方 pf 独立锚点 com.nova.guard。"
                                         } else {
                                             "规则仅绑定受管 AI 客户端，不影响日常联网；撤防或卸载自动清空。"
                                         }),
@@ -837,7 +840,7 @@ pub fn render_environment_page(
                     (
                         "1. 旁路协议封堵",
                         if native_mac {
-                            "按开关阻断系统非本地出站的 QUIC、DNS/DoT 或 IPv6；不是仅对 AI 应用过滤，也不阻断全部 DoH。"
+                            "按开关阻断系统非代理出站的 QUIC、DNS:53/DoT:853/公共 DoH:443 与 IPv6，自动放行代理 utun 隧道，熔断时仍严格全局阻断。"
                         } else {
                             "封锁受管应用的 QUIC、直连 DNS 与公网 IPv6 旁路，强制流量经代理转发。"
                         },
@@ -1309,7 +1312,7 @@ pub fn render_environment_page(
                                                 .text_size(px(13.5))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(p.text_primary))
-                                                .child("当前网络防封体检分"),
+                                                .child("本机网络体检分"),
                                         )
                                         .child(tone_tag(
                                             if risk.evaluated_at > 0 {
@@ -1508,8 +1511,32 @@ pub fn render_environment_page(
             let asn_disp = purity
                 .asn
                 .map(|n| format!("AS{n}"))
-                .unwrap_or_else(|| "未知 ASN".into());
-            let bps_pct = format!("{:.2}%", f64::from(purity.abuser_score_bps) / 100.0);
+                .unwrap_or_else(|| "ASN 待核验".into());
+            let asn_badge = match purity.classification {
+                crate::protocol::AsnClassification::Unknown if purity.asn.is_some() => {
+                    "网络类型待核验"
+                }
+                crate::protocol::AsnClassification::BusinessIsp => "商业 ISP · 按 ASN 归类",
+                kind => kind.label(),
+            };
+            let risk_index = purity.risk_index();
+            let rate_label = purity.network_rate_label();
+            let flag_text = |flag| match flag {
+                Some(true) => "命中",
+                Some(false) => "未命中",
+                None => "无样本",
+            };
+            let flags_detail = format!(
+                "名单：代理 {} · VPN {} · Tor {}",
+                flag_text(purity.reputation.ipquery_proxy),
+                flag_text(purity.reputation.ipquery_vpn),
+                flag_text(purity.reputation.ipquery_tor)
+            );
+            let intel_open = ctrl_r.intel_source_open;
+            let intel_input = ctrl_r.inputs.intel_key.clone();
+            let toggle_source = ctrl.clone();
+            let save_source = ctrl.clone();
+            let clear_source = ctrl.clone();
 
             let asn_card = bento_card_bloom(p, 16.0, 14.0, choreo.tile(1, 0))
                 .flex_1()
@@ -1524,12 +1551,14 @@ pub fn render_environment_page(
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text_primary))
-                                .child("当前节点宽带纯净度 & 运营商类型"),
+                                .child("当前出口归属与风险"),
                         )
                         .child(tone_tag(
-                            purity.classification.label(),
+                            asn_badge,
                             if purity.is_tor || purity.is_datacenter || purity.is_proxy_or_vpn {
                                 BadgeTone::Fail
+                            } else if purity.classification == crate::protocol::AsnClassification::Unknown {
+                                BadgeTone::Warn
                             } else {
                                 BadgeTone::Pass
                             },
@@ -1554,24 +1583,47 @@ pub fn render_environment_page(
                             p,
                         ))
                         .child(ag_diag_tile(
-                            "欺诈指数 / 邻段污染",
-                            format!("{}% · /24 {bps_pct}", purity.abuse_risk_score),
-                            format!(
-                                "{} · {}",
-                                purity.country.as_deref().unwrap_or("--"),
-                                ip_disp
-                            ),
-                            if purity.abuse_risk_score >= 50 {
-                                p.badge_fail.text
-                            } else if purity.abuse_risk_score >= 20 {
-                                p.badge_warn.text
-                            } else {
-                                p.badge_pass.text
+                            "出口 IP 信誉指数",
+                            match risk_index {
+                                Some(index) => format!("{index}/100 · {}", purity.risk_index_source()),
+                                None => purity.reputation.ipquery_status.reason().into(),
+                            },
+                            rate_label,
+                            match risk_index {
+                                Some(50..) => p.badge_fail.text,
+                                Some(20..) => p.badge_warn.text,
+                                Some(_) => p.text_primary,
+                                None => p.text_muted,
                             },
                             true,
                             p,
                         )),
                 )
+                .child(div().flex().items_center().justify_between().gap(px(6.))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_muted))
+                        .child(format!("{} · {}", purity.country.as_deref().unwrap_or("未知地区"), ip_disp)))
+                    .child(action_button("reputation-source", if intel_open { "收起数据源" } else { "配置数据源" },
+                        ButtonKind::Ghost, true, p).on_click(cx.listener(move |_, _, _, cx| {
+                            toggle_source.update(cx, |c, cx| { c.intel_source_open = !c.intel_source_open; cx.notify(); });
+                        }))))
+                .when(intel_open, |card| card.child(inset_box(p).p(px(8.)).gap(px(5.))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary))
+                        .child("IP 信誉由 IPQuery 提供，无需密钥。ASN 和注册网段的滥用率由 ipapi.is 按各自范围统计。"))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_secondary)).child(flags_detail))
+                    .when_some(purity.reputation.company_abuse_bps, |row, bps| row.child(
+                        div().text_size(px(11.)).child(format!("注册网段滥用率：{:.2}%", f64::from(bps) / 100.0))))
+                    .child(div().text_size(px(11.)).text_color(rgb(p.text_muted)).child(format!(
+                        "本次查询：IP 信誉 {}；网络数据 {}", purity.reputation.ipquery_status.reason(), purity.reputation.network_status.reason())))
+                    .child(labeled_field("ipapi.is 查询密钥（仅保存在本机）", intel_input, p))
+                    .child(div().flex().gap(px(5.))
+                        .child(action_button("reputation-key-save", "保存并复查", ButtonKind::Secondary, can_act, p)
+                            .when(can_act, |b| b.on_click(cx.listener(move |_, _, _, cx| save_source.update(cx, |c, cx| c.save_ip_intel_key(cx))))))
+                        .child(action_button("reputation-key-official", "获取查询密钥", ButtonKind::Ghost, true, p)
+                            .on_click(cx.listener(|_, _, _, cx| cx.open_url("https://ipapi.is/app/"))))
+                        .when(purity.reputation.network_lookup_authenticated || purity.reputation.network_status == cg_protocol::IntelLookupStatus::CredentialUnavailable, |row| row.child(
+                            action_button("reputation-key-clear", "移除密钥", ButtonKind::Ghost, can_act, p)
+                                .when(can_act, |b| b.on_click(cx.listener(move |_, _, _, cx| clear_source.update(cx, |c, cx|
+                                    c.send_request(PipeRequest::SaveIpIntelKey { key: None }, Some("已移除本机查询密钥"), cx))))))))))
                 .child(
                     div()
                         .flex()
@@ -1625,8 +1677,14 @@ pub fn render_environment_page(
             let stun = &risk.stun_leak;
             let dns = &risk.dns_coherence;
             let hyg = &risk.electron_hygiene;
-            let dual_split = purity.dual_stack_split_detected;
-            let has_proto_leak = stun.leaked || dns.domestic_resolver_detected || dual_split;
+            use cg_protocol::ProbeComparison;
+            let dual_result = purity.dual_stack_comparison();
+            let stun_result = stun.comparison();
+            let dns_result = dns.comparison(purity.country.as_deref());
+            let dual_split = dual_result == ProbeComparison::Mismatch;
+            let comparisons = [dual_result, stun_result, dns_result];
+            let mismatch = comparisons.contains(&ProbeComparison::Mismatch);
+            let incomplete = comparisons.contains(&ProbeComparison::Unverified);
             let ctrl_fix_ipv6 = ctrl.clone();
             let stun_card = bento_card_bloom(p, 16.0, 14.0, choreo.tile(1, 1))
                 .flex_1()
@@ -1644,18 +1702,8 @@ pub fn render_environment_page(
                                 .child("客户端启动防泄露加固 & DNS/UDP 检测"),
                         )
                         .child(tone_tag(
-                            if dual_split {
-                                "双栈分叉风险"
-                            } else if has_proto_leak {
-                                "发现泄露项"
-                            } else {
-                                "协议零泄露"
-                            },
-                            if has_proto_leak {
-                                BadgeTone::Fail
-                            } else {
-                                BadgeTone::Pass
-                            },
+                            if mismatch { "检测结果不一致" } else if incomplete { "部分待核验" } else { "已测出口一致" },
+                            if mismatch { BadgeTone::Fail } else if incomplete { BadgeTone::Warn } else { BadgeTone::Pass },
                             p,
                         )),
                 )
@@ -1720,45 +1768,33 @@ pub fn render_environment_page(
                         .flex_row()
                         .gap(px(7.))
                         .child(ag_diag_tile(
-                            "RFC 5389 WebRTC STUN",
-                            if stun.leaked {
-                                "存在 UDP 穿透泄露".into()
-                            } else {
-                                "0 泄露".into()
-                            },
+                            "UDP 出口探测（STUN）",
+                            stun.observation_label().into(),
                             if mask {
                                 mask_ips_in_text(&stun.summary)
                             } else {
                                 stun.summary.clone()
                             },
-                            if stun.leaked {
-                                p.badge_fail.text
-                            } else {
-                                p.badge_pass.text
+                            match stun_result {
+                                ProbeComparison::Mismatch => p.badge_fail.text,
+                                ProbeComparison::Consistent => p.badge_pass.text,
+                                ProbeComparison::Unverified => p.text_muted,
                             },
                             false,
                             p,
                         ))
                         .child(ag_diag_tile(
                             "DNS 解析地理一致性",
-                            if dns.domestic_resolver_detected {
-                                "国内递归泄露".into()
-                            } else if dns.coherent {
-                                if dns.resolver_countries.is_empty() {
-                                    "一致".into()
-                                } else {
-                                    format!("一致 ({})", dns.resolver_countries.join("/"))
-                                }
+                            if dns.resolver_countries.is_empty() {
+                                dns_result.label().into()
                             } else {
-                                "待核验".into()
+                                format!("{} ({})", dns_result.label(), dns.resolver_countries.join("/"))
                             },
                             dns.summary.clone(),
-                            if dns.domestic_resolver_detected {
-                                p.badge_fail.text
-                            } else if dns.coherent {
-                                p.badge_pass.text
-                            } else {
-                                p.text_muted
+                            match dns_result {
+                                ProbeComparison::Mismatch => p.badge_fail.text,
+                                ProbeComparison::Consistent => p.badge_pass.text,
+                                ProbeComparison::Unverified => p.text_muted,
                             },
                             false,
                             p,
@@ -1832,24 +1868,16 @@ pub fn render_environment_page(
                         d.detail.clone()
                     };
                     let dim_id = d.id.clone();
-                    let needs_fix = d.score < d.max_score || !d.healthy;
-                    let fix_label: Option<&'static str> = if !needs_fix {
+                    let coverage = risk.coverage.get(dim_id.as_str()).copied().unwrap_or_default();
+                    let unverified = coverage == cg_protocol::DimensionCoverage::Unavailable;
+                    let fix_label = if !can_act || is_deep_auditing {
                         None
+                    } else if dim_id == "geo_velocity" && risk.geo_velocity_alert.is_some() {
+                        Some("确认换线·放行")
+                    } else if coverage != cg_protocol::DimensionCoverage::Observed {
+                        Some("复查")
                     } else {
-                        match dim_id.as_str() {
-                            "wfp_shield" | "dual_stack" | "webrtc_stun" | "dns_coherence" => {
-                                Some("一键开启四重防漏")
-                            }
-                            "electron_hygiene" => Some("一键开启启动防漏"),
-                            "tz_locale" => Some("一键对齐时区"),
-                            "geo_velocity" => Some("确认换线·放行"),
-                            "burst_guard" | "cli_wsl_coverage" | "cli_hooks" => {
-                                Some("一键保护终端")
-                            }
-                            "clean_room_hygiene" | "cleanroom" => Some("立即扫描残留"),
-                            "asn_purity" | "abuse_score" => Some("配专属空间 →"),
-                            _ => None,
-                        }
+                        None
                     };
                     let ctrl_dim_fix = ctrl.clone();
                     let hov_fix = p.sidebar_hover_bg;
@@ -1874,7 +1902,9 @@ pub fn render_environment_page(
                                         .min_w(px(0.))
                                         .gap(px(5.5))
                                         .child(status_dot(
-                                            if d.healthy {
+                                            if unverified {
+                                                p.badge_warn.dot
+                                            } else if d.healthy {
                                                 p.badge_pass.dot
                                             } else {
                                                 p.badge_fail.dot
@@ -1896,147 +1926,39 @@ pub fn render_environment_page(
                                         .items_center()
                                         .flex_shrink_0()
                                         .gap(px(6.))
-                                        .when_some(fix_label, |row, lbl| {
-                                            let id_for_click = dim_id.clone();
-                                            row.child(
-                                                div()
-                                                    .id(gpui::ElementId::Name(
-                                                        format!("dim-fix-{}", dim_id).into(),
-                                                    ))
-                                                    .px(px(6.5))
-                                                    .py(px(1.5))
-                                                    .rounded(px(6.))
-                                                    .bg(rgb(p.accent_soft_bg))
-                                                    .border_1()
-                                                    .border_color(rgb(p.accent_soft_border))
-                                                    .text_size(px(10.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(p.accent_soft_text))
-                                                    .when(can_act, |pill| {
-                                                        pill.cursor_pointer()
-                                                            .hover(move |s| s.bg(rgb(hov_fix)))
-                                                            .on_mouse_up(
-                                                                MouseButton::Left,
-                                                                cx.listener(
-                                                                    move |_, _, _, cx| {
-                                                                        let did =
-                                                                            id_for_click.clone();
-                                                                        ctrl_dim_fix.update(
-                                                                            cx,
-                                                                            |c, cx| match did
-                                                                                .as_str()
-                                                                            {
-                                                                                "wfp_shield"
-                                                                                | "dual_stack"
-                                                                                | "webrtc_stun"
-                                                                                | "dns_coherence" => {
-                                                                                    let is_stun =
-                                                                                        did == "webrtc_stun";
-                                                                                    c.save_config_patch(
-                                                                                        move |cfg| {
-                                                                                            cfg.leak_shield_quic =
-                                                                                                true;
-                                                                                            cfg.leak_shield_dns_doh =
-                                                                                                true;
-                                                                                            cfg.leak_shield_ipv6 =
-                                                                                                true;
-                                                                                            if is_stun {
-                                                                                                cfg.enforce_electron_hygiene_flags =
-                                                                                                    true;
-                                                                                                cfg.enable_stun_dns_audit =
-                                                                                                    true;
-                                                                                            }
-                                                                                        },
-                                                                                        if is_stun {
-                                                                                            "已开启四重防漏与 WebRTC/STUN 防护加固"
-                                                                                        } else {
-                                                                                            "已开启四重防漏保护并同步防火墙规则"
-                                                                                        },
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                "electron_hygiene" => {
-                                                                                    c.save_config_patch(
-                                                                                        |cfg| {
-                                                                                            cfg.enforce_electron_hygiene_flags =
-                                                                                                true;
-                                                                                        },
-                                                                                        "已开启客户端启动防漏加固",
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                "tz_locale" => {
-                                                                                    c.send_request(
-                                                                                        PipeRequest::ApplyEnvAlignment {
-                                                                                            align_tz:
-                                                                                                true,
-                                                                                            align_location:
-                                                                                                false,
-                                                                                        },
-                                                                                        Some(
-                                                                                            "已一键对齐本机时区与节点地区",
-                                                                                        ),
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                "geo_velocity" => {
-                                                                                    c.send_request(
-                                                                                        PipeRequest::ClearGeoVelocityCooldown,
-                                                                                        Some(
-                                                                                            "已确认本人换线并解除冷却",
-                                                                                        ),
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                "burst_guard"
-                                                                                | "cli_wsl_coverage"
-                                                                                | "cli_hooks" => {
-                                                                                    c.send_request(
-                                                                                        PipeRequest::ConfigureCliHooks {
-                                                                                            install_claude_code:
-                                                                                                true,
-                                                                                            install_pwsh_profile:
-                                                                                                true,
-                                                                                            sync_all_vaults:
-                                                                                                true,
-                                                                                        },
-                                                                                        Some(
-                                                                                            "已完成终端防封保护一键接入",
-                                                                                        ),
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                "clean_room_hygiene"
-                                                                                | "cleanroom" => {
-                                                                                    c.set_nav(
-                                                                                        NavSection::CleanRoom,
-                                                                                        cx,
-                                                                                    );
-                                                                                    c.run_cleanroom_scan(
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                                _ => {
-                                                                                    c.set_nav(
-                                                                                        NavSection::Vaults,
-                                                                                        cx,
-                                                                                    );
-                                                                                }
-                                                                            },
-                                                                        );
-                                                                    },
-                                                                ),
-                                                            )
-                                                    })
-                                                    .when(!can_act, |pill| pill.opacity(0.5))
-                                                    .child(lbl),
-                                            )
+                                        .when_some(fix_label, |row, label| {
+                                            let id = gpui::ElementId::Name(format!("dim-fix-{dim_id}").into());
+                                            row.child(div().id(id).cursor_pointer().px(px(6.)).py(px(3.)).rounded(px(5.))
+                                                .text_size(px(11.)).text_color(rgb(p.accent_soft_text))
+                                                .hover(move |s| s.bg(rgb(hov_fix)))
+                                                .on_click(cx.listener(move |_, _, _, cx| {
+                                                    ctrl_dim_fix.update(cx, |c, cx| {
+                                                        if label == "确认换线·放行" {
+                                                            c.send_request(PipeRequest::ClearGeoVelocityCooldown, Some("已确认换线"), cx);
+                                                        } else {
+                                                            c.send_request(PipeRequest::RunDeepRiskAudit, Some("网络体检已更新"), cx);
+                                                        }
+                                                    });
+                                                }))
+                                                .child(label))
                                         })
                                         .child(
-                                            mono_tabular(format!("{}/{}", d.score, d.max_score))
+                                            mono_tabular(if unverified {
+                                                match dim_id.as_str() {
+                                                    "webrtc_stun_exposure" => risk.stun_leak.observation_label(),
+                                                    "dual_stack_coherence" => risk.ip_purity.dual_stack_label(),
+                                                    _ => "无可比样本",
+                                                }.into()
+                                            } else if coverage == cg_protocol::DimensionCoverage::Partial {
+                                                format!("部分实测 · {}/{}", d.score, d.max_score)
+                                            } else {
+                                                format!("{}/{}", d.score, d.max_score)
+                                            })
                                                 .text_size(px(11.))
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(if d.healthy {
+                                                .text_color(rgb(if unverified {
+                                                    p.badge_warn.text
+                                                } else if d.healthy {
                                                     p.badge_pass.text
                                                 } else {
                                                     p.badge_fail.text
@@ -2046,7 +1968,6 @@ pub fn render_environment_page(
                         )
                         .child(
                             div()
-                                .truncate()
                                 .text_size(px(10.5))
                                 .text_color(rgb(p.text_secondary))
                                 .child(detail),
@@ -2083,9 +2004,7 @@ pub fn render_environment_page(
                             div()
                                 .text_size(px(11.))
                                 .text_color(rgb(p.text_muted))
-                                .child(
-                                    "高危项（Tor / STUN / 超音速瞬移 / 国内 DNS）具备封顶否决权",
-                                ),
+                                .child("分数反映本地网络规则，不代表服务商的账号风控结果"),
                         ),
                 )
                 .child(div().flex().flex_col().gap(px(7.)).children(dim_grid));
@@ -3464,22 +3383,33 @@ pub(crate) fn mac_component_card(
             "未安装",
             BadgeTone::Warn,
             "时区自动同步、断网保护（熔断时全局断网）、开机断网和 QUIC / DNS / IPv6 防漏都由它执行。安装时 macOS 会请你输入一次管理员密码，不需要 Apple 开发者账号。",
-            "安装系统组件",
+            Some(("安装系统组件", true)),
         ),
         ComponentState::Outdated => (
             "需要更新",
             BadgeTone::Warn,
             "已安装的系统组件来自旧版本。更新后才能使用本版的规则和时区同步，需要再输入一次管理员密码。",
-            "更新系统组件",
+            Some(("更新系统组件", true)),
         ),
         ComponentState::Ready => (
             "已就绪",
             BadgeTone::Pass,
-            "系统组件正在运行：它只加载 NOVA 自己的 pf 规则（锚点 com.apple/250.NovaGuard）并按出口设置系统时区。移除后这些规则会一并清除。",
-            "移除系统组件",
+            "系统组件正在运行：默认通过 com.apple/250.NovaGuard（或第三方规则下的独立锚点 com.nova.guard）加载 pf 规则（含 DoH 443 阻断与代理 utun 放行）并同步系统时区。移除后规则会一并清除。",
+            Some(("移除系统组件", false)),
+        ),
+        ComponentState::Isolated { installed: true } => (
+            "已安装 · 验收隔离",
+            BadgeTone::Pass,
+            cg_protocol::mac_system::ISOLATION_NOTICE,
+            None,
+        ),
+        ComponentState::Isolated { installed: false } => (
+            "验收隔离",
+            BadgeTone::Muted,
+            "本机还未安装系统组件。验收隔离模式下仅可查看状态。",
+            None,
         ),
     };
-    let install = state != ComponentState::Ready;
     let ready = !busy;
     bento_card_bloom(p, 16., 14., pose)
         .flex_1()
@@ -3504,36 +3434,38 @@ pub(crate) fn mac_component_card(
                 .text_color(rgb(p.text_secondary))
                 .child(body),
         )
-        .child(
-            div().flex().justify_end().child(
-                spinning_action_button(
-                    "mac-system-component",
-                    "icons/ui/shield.svg",
-                    if busy {
-                        "等待管理员确认…"
-                    } else {
-                        action
-                    },
-                    if install {
-                        ButtonKind::Primary
-                    } else {
-                        ButtonKind::Ghost
-                    },
-                    ready,
-                    busy,
-                    p,
-                )
-                .h(px(28.))
-                .when(ready, |b| {
-                    b.on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |_, _, _, cx| {
-                            ctrl.update(cx, |c, cx| c.mac_system_component(install, cx));
-                        }),
+        .when_some(action, |card, (label, install)| {
+            card.child(
+                div().flex().justify_end().child(
+                    spinning_action_button(
+                        "mac-system-component",
+                        "icons/ui/shield.svg",
+                        if busy {
+                            "等待管理员确认…"
+                        } else {
+                            label
+                        },
+                        if install {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Ghost
+                        },
+                        ready,
+                        busy,
+                        p,
                     )
-                }),
-            ),
-        )
+                    .h(px(28.))
+                    .when(ready, |b| {
+                        b.on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                ctrl.update(cx, |c, cx| c.mac_system_component(install, cx));
+                            }),
+                        )
+                    }),
+                ),
+            )
+        })
 }
 
 #[cfg(test)]

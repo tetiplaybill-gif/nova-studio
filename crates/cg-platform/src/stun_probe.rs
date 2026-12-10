@@ -5,9 +5,9 @@
 //! configured proxy egress (WebRTC / STUN leak).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs, UdpSocket};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use cg_protocol::StunLeakReport;
+use cg_protocol::{ProbeComparison, StunLeakReport, StunProbeCounts};
 
 const STUN_MAGIC_COOKIE: u32 = 0x2112_A442;
 const STUN_BINDING_REQUEST: u16 = 0x0001;
@@ -15,11 +15,12 @@ const STUN_BINDING_SUCCESS: u16 = 0x0101;
 const ATTR_MAPPED_ADDRESS: u16 = 0x0001;
 const ATTR_XOR_MAPPED_ADDRESS: u16 = 0x0020;
 
-const DEFAULT_STUN_TIMEOUT_MS: u64 = 1200;
+const DEFAULT_STUN_TIMEOUT_MS: u64 = 3000;
+const FIRST_RETRY: Duration = Duration::from_millis(500);
 const MIN_STUN_TIMEOUT_MS: u64 = 200;
 const MAX_STUN_TIMEOUT_MS: u64 = 5000;
 
-/// Public RFC 5389 STUN servers probed sequentially within the bounded timeout budget.
+/// Public RFC 5389 STUN servers probed concurrently within the bounded timeout budget.
 pub const STUN_ENDPOINTS: &[&str] = &["stun.cloudflare.com:3478", "stun.l.google.com:19302"];
 
 /// Outcome of a single direct UDP STUN Binding Request probe.
@@ -54,62 +55,64 @@ pub fn decode_binding_response(buf: &[u8], expected_tx_id: &[u8; 12]) -> Option<
     if msg_type != STUN_BINDING_SUCCESS
         || cookie != STUN_MAGIC_COOKIE
         || &buf[8..20] != expected_tx_id
-        || buf.len() < end
+        || !msg_len.is_multiple_of(4)
+        || buf.len() != end
     {
         return None;
     }
 
-    let mut fallback_mapped: Option<IpAddr> = None;
-    let mut offset = 20usize;
-
-    while offset + 4 <= end {
-        let attr_type = u16::from_be_bytes([buf[offset], buf[offset + 1]]);
-        let attr_len = u16::from_be_bytes([buf[offset + 2], buf[offset + 3]]) as usize;
+    let mut mapped = None;
+    let mut xor_mapped = None;
+    let mut offset = 20;
+    while offset < end {
+        let header = buf.get(offset..offset + 4)?;
+        let typ = u16::from_be_bytes([header[0], header[1]]);
+        let len = u16::from_be_bytes([header[2], header[3]]) as usize;
         offset += 4;
-        let val_end = offset.checked_add(attr_len)?;
-        if val_end > end {
-            break;
+        let value = buf.get(offset..offset + len)?;
+        offset += (len + 3) & !3;
+        if offset > end {
+            return None;
         }
-        let val = &buf[offset..val_end];
-
-        if attr_type == ATTR_XOR_MAPPED_ADDRESS && val.len() >= 8 {
-            let family = val[1];
-            if family == 0x01 {
-                let x_addr = u32::from_be_bytes([val[4], val[5], val[6], val[7]]);
-                return Some(IpAddr::V4(Ipv4Addr::from(x_addr ^ STUN_MAGIC_COOKIE)));
-            } else if family == 0x02 && val.len() >= 20 {
-                let mut mask = [0u8; 16];
-                mask[0..4].copy_from_slice(&STUN_MAGIC_COOKIE.to_be_bytes());
-                mask[4..16].copy_from_slice(expected_tx_id);
-                let mut raw_v6 = [0u8; 16];
-                for i in 0..16 {
-                    raw_v6[i] = val[4 + i] ^ mask[i];
+        if !matches!(typ, ATTR_MAPPED_ADDRESS | ATTR_XOR_MAPPED_ADDRESS) {
+            continue;
+        }
+        let xor = typ == ATTR_XOR_MAPPED_ADDRESS;
+        let address = match (value.get(1), value.len()) {
+            (Some(1), 8) => {
+                let addr = u32::from_be_bytes(value[4..8].try_into().ok()?);
+                IpAddr::V4(Ipv4Addr::from(if xor {
+                    addr ^ STUN_MAGIC_COOKIE
+                } else {
+                    addr
+                }))
+            }
+            (Some(2), 20) => {
+                let mut addr: [u8; 16] = value[4..20].try_into().ok()?;
+                if xor {
+                    let mask = STUN_MAGIC_COOKIE
+                        .to_be_bytes()
+                        .into_iter()
+                        .chain(expected_tx_id.iter().copied());
+                    for (octet, key) in addr.iter_mut().zip(mask) {
+                        *octet ^= key;
+                    }
                 }
-                return Some(IpAddr::V6(Ipv6Addr::from(raw_v6)));
+                IpAddr::V6(Ipv6Addr::from(addr))
             }
-        } else if attr_type == ATTR_MAPPED_ADDRESS && val.len() >= 8 {
-            let family = val[1];
-            if family == 0x01 {
-                fallback_mapped = Some(IpAddr::V4(Ipv4Addr::new(val[4], val[5], val[6], val[7])));
-            } else if family == 0x02 && val.len() >= 20 {
-                let mut raw_v6 = [0u8; 16];
-                raw_v6.copy_from_slice(&val[4..20]);
-                fallback_mapped = Some(IpAddr::V6(Ipv6Addr::from(raw_v6)));
-            }
-        }
-
-        // RFC 5389 attributes are padded to 4-byte boundaries.
-        let padded = (attr_len.checked_add(3)?) & !3usize;
-        offset = match offset.checked_add(padded) {
-            Some(next) => next,
-            None => break,
+            (Some(1 | 2), _) => return None,
+            _ => continue,
         };
+        if xor {
+            xor_mapped.get_or_insert(address);
+        } else {
+            mapped.get_or_insert(address);
+        }
     }
-
-    fallback_mapped
+    xor_mapped.or(mapped)
 }
 
-fn resolve_endpoint_dual_stack_bounded(
+pub(crate) fn resolve_endpoint_dual_stack_bounded(
     endpoint: &str,
     timeout: Duration,
 ) -> (Option<std::net::SocketAddr>, Option<std::net::SocketAddr>) {
@@ -145,92 +148,158 @@ fn resolve_endpoint_dual_stack_bounded(
     rx.recv_timeout(timeout).ok().unwrap_or((None, None))
 }
 
+#[derive(Default)]
+struct SocketSample {
+    ip: Option<IpAddr>,
+    sends: u8,
+    rejected: u16,
+    route_suppressed: bool,
+}
+
 fn probe_single_stun_socket(
     sock: &UdpSocket,
     target: std::net::SocketAddr,
-    req: &[u8; 20],
-    tx_id: &[u8; 12],
-    io_budget: Duration,
-) -> Option<IpAddr> {
-    let _ = sock.set_read_timeout(Some(io_budget));
-    let _ = sock.set_write_timeout(Some(io_budget));
-    sock.send_to(req, target).ok()?;
-    let mut resp = [0u8; 512];
-    let (n, _) = sock.recv_from(&mut resp).ok()?;
-    decode_binding_response(&resp[..n], tx_id)
+    deadline: Instant,
+    authorize: &(impl Fn(&UdpSocket, std::net::SocketAddr) -> bool + Sync),
+) -> SocketSample {
+    let mut sample = SocketSample::default();
+    let mut id = [0; 12];
+    if crate::crypto_win::random_bytes(&mut id).is_err() {
+        return sample;
+    }
+    let packet = encode_binding_request(id);
+    let mut buf = [0u8; 4096];
+    // One retransmission of the *same* transaction, with a single hard deadline.
+    for round in 0..2 {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        if !authorize(sock, target) {
+            sample.route_suppressed = true;
+            break;
+        }
+        if sock.set_write_timeout(Some(deadline - now)).is_err()
+            || sock.send_to(&packet, target).is_err()
+        {
+            break;
+        }
+        sample.sends += 1;
+        let read_until = if round == 0 {
+            deadline.min(now + FIRST_RETRY)
+        } else {
+            deadline
+        };
+        loop {
+            let remaining = read_until.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || sock.set_read_timeout(Some(remaining)).is_err() {
+                break;
+            }
+            match sock.recv_from(&mut buf) {
+                Ok((len, peer)) => {
+                    if peer == target {
+                        if let Some(ip) = decode_binding_response(&buf[..len], &id) {
+                            sample.ip = Some(ip.to_canonical());
+                            return sample;
+                        }
+                    }
+                    sample.rejected = sample.rejected.saturating_add(1);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+    }
+    sample
 }
 
-/// Probes both IPv4 (`0.0.0.0:0`) and IPv6 (`[::]:0`) STUN endpoints within a single bounded
-/// `timeout` budget so domestic dual-stack IPv6 WebRTC leaks are caught even when IPv4 is clean.
-pub fn probe_stun_dual_stack_with_timeout(
-    tx_seed: u64,
+#[derive(Default)]
+struct StunObservations {
+    counts: StunProbeCounts,
+    ips: Vec<IpAddr>,
+}
+
+fn collect_stun_observations(
+    endpoints: &[&str],
     timeout: Duration,
-) -> (Option<IpAddr>, Option<IpAddr>) {
-    let bounded_total = timeout.clamp(
+    authorize: &(impl Fn(&UdpSocket, std::net::SocketAddr) -> bool + Sync),
+) -> StunObservations {
+    let bounded = timeout.clamp(
         Duration::from_millis(MIN_STUN_TIMEOUT_MS),
         Duration::from_millis(MAX_STUN_TIMEOUT_MS),
     );
-    let deadline = std::time::Instant::now() + bounded_total;
-
-    let mut tx_v4 = [0u8; 12];
-    tx_v4[0..8].copy_from_slice(&tx_seed.to_le_bytes());
-    tx_v4[8..12].copy_from_slice(&0xC6_05_53_89u32.to_be_bytes());
-    let req_v4 = encode_binding_request(tx_v4);
-
-    let mut tx_v6 = tx_v4;
-    tx_v6[11] ^= 0x66;
-    let req_v6 = encode_binding_request(tx_v6);
-
-    let sock_v4 = UdpSocket::bind("0.0.0.0:0").ok();
-    let sock_v6 = UdpSocket::bind("[::]:0").ok();
-    if sock_v4.is_none() && sock_v6.is_none() {
-        return (None, None);
-    }
-
-    let mut found_v4: Option<IpAddr> = None;
-    let mut found_v6: Option<IpAddr> = None;
-
-    let total_eps = STUN_ENDPOINTS.len().max(1);
-    for (idx, endpoint) in STUN_ENDPOINTS.iter().enumerate() {
-        if found_v4.is_some() && (found_v6.is_some() || sock_v6.is_none()) {
-            break;
-        }
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
-        let eps_left = (total_eps - idx).max(1) as u32;
-        let step_budget = (remaining / eps_left)
-            .max(Duration::from_millis(100))
-            .min(remaining);
-
-        let (target_v4, target_v6) = resolve_endpoint_dual_stack_bounded(endpoint, step_budget);
-
-        let after_dns = deadline.saturating_duration_since(std::time::Instant::now());
-        if after_dns.is_zero() {
-            break;
-        }
-        let io_budget = (after_dns / (eps_left * 2).max(1))
-            .max(Duration::from_millis(80))
-            .min(after_dns);
-
-        if found_v4.is_none() {
-            if let (Some(ref s4), Some(t4)) = (&sock_v4, target_v4) {
-                found_v4 = probe_single_stun_socket(s4, t4, &req_v4, &tx_v4, io_budget);
+    let deadline = Instant::now() + bounded;
+    let mut out = StunObservations::default();
+    // At most two pinned endpoints x two families. One slow route never consumes the
+    // other family's or another provider's receive budget.
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = endpoints
+            .iter()
+            .map(|endpoint| {
+                scope.spawn(move || {
+                    let (v4, v6) = resolve_endpoint_dual_stack_bounded(
+                        endpoint,
+                        bounded.min(Duration::from_secs(1)),
+                    );
+                    std::thread::scope(|io| {
+                        let jobs: Vec<_> = [v4, v6]
+                            .into_iter()
+                            .flatten()
+                            .map(|target| {
+                                io.spawn(move || {
+                                    let bind = if target.is_ipv4() {
+                                        "0.0.0.0:0"
+                                    } else {
+                                        "[::]:0"
+                                    };
+                                    let result = UdpSocket::bind(bind).ok().map(|sock| {
+                                        probe_single_stun_socket(&sock, target, deadline, authorize)
+                                    });
+                                    (target.is_ipv4(), result.unwrap_or_default())
+                                })
+                            })
+                            .collect();
+                        jobs.into_iter()
+                            .filter_map(|job| job.join().ok())
+                            .collect::<Vec<_>>()
+                    })
+                })
+            })
+            .collect();
+        for (ipv4, sample) in jobs.into_iter().filter_map(|job| job.join().ok()).flatten() {
+            if ipv4 {
+                out.counts.ipv4_targets += 1;
+            } else {
+                out.counts.ipv6_targets += 1;
             }
-        }
-        if found_v6.is_none() {
-            let rem6 = deadline.saturating_duration_since(std::time::Instant::now());
-            if !rem6.is_zero() {
-                let io6 = io_budget.min(rem6);
-                if let (Some(ref s6), Some(t6)) = (&sock_v6, target_v6) {
-                    found_v6 = probe_single_stun_socket(s6, t6, &req_v6, &tx_v6, io6);
+            out.counts.packets_sent += sample.sends;
+            out.counts.route_suppressed += u8::from(sample.route_suppressed);
+            out.counts.rejected_datagrams = out
+                .counts
+                .rejected_datagrams
+                .saturating_add(sample.rejected);
+            if let Some(ip) = sample.ip {
+                if ip.is_ipv4() {
+                    out.counts.ipv4_replies += 1;
+                } else {
+                    out.counts.ipv6_replies += 1;
                 }
+                out.ips.push(ip);
             }
         }
-    }
+    });
+    out
+}
 
-    (found_v4, found_v6)
+pub fn probe_stun_dual_stack_with_timeout(
+    _tx_seed: u64,
+    timeout: Duration,
+) -> (Option<IpAddr>, Option<IpAddr>) {
+    let observations = collect_stun_observations(STUN_ENDPOINTS, timeout, &|_, _| true);
+    (
+        observations.ips.iter().copied().find(IpAddr::is_ipv4),
+        observations.ips.iter().copied().find(IpAddr::is_ipv6),
+    )
 }
 
 /// Execute a single non-intrusive UDP STUN reflection probe within a strict overall `timeout`
@@ -243,139 +312,203 @@ pub fn probe_stun_reflexive_ip_with_timeout(tx_seed: u64, timeout: Duration) -> 
     }
 }
 
-/// Execute a single non-intrusive UDP STUN reflection probe (1.2s per-endpoint timeout).
+/// Execute a single non-intrusive UDP STUN reflection probe (bounded shared timeout).
 pub fn probe_stun_reflexive_ip(tx_seed: u64) -> StunProbeOutcome {
     probe_stun_reflexive_ip_with_timeout(tx_seed, Duration::from_millis(DEFAULT_STUN_TIMEOUT_MS))
 }
 
-fn ip_matches_expected(observed: IpAddr, expected_raw: &str) -> bool {
-    let trimmed = expected_raw.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let canon_obs = crate::netwatch_win::canonical_ip(observed);
-    if let Ok(exp_ip) = trimmed.parse::<IpAddr>() {
-        return canon_obs == crate::netwatch_win::canonical_ip(exp_ip);
-    }
-    canon_obs.to_string().eq_ignore_ascii_case(trimmed)
-}
-
-/// Pure classifier translating a raw `StunProbeOutcome` and optional expected proxy egress IP
-/// into a protocol `StunLeakReport`.
+/// Only compare public observations with a same-family reference. A timeout, a
+/// local-only reply or lack of an HTTP baseline is not a firewall verdict.
 pub fn evaluate_stun_outcome(
     outcome: StunProbeOutcome,
     expected_proxy_ip: Option<&str>,
     now_secs: u64,
 ) -> StunLeakReport {
-    match outcome {
-        StunProbeOutcome::BlockedOrUnreachable => StunLeakReport {
-            checked_at: now_secs,
-            stun_reachable_direct: false,
-            leaked: false,
-            reflexive_ip: None,
-            reflexive_country: None,
-            summary: "直连 UDP STUN 已被阻断或不可达，未检测到 WebRTC 真实 IP 暴露".to_string(),
-        },
-        StunProbeOutcome::ReflexiveIp(raw_ip) => {
-            let ip = crate::netwatch_win::canonical_ip(raw_ip);
-            if crate::netwatch_win::is_local_addr(ip) {
-                return StunLeakReport {
-                    checked_at: now_secs,
-                    stun_reachable_direct: true,
-                    leaked: false,
-                    reflexive_ip: Some(ip.to_string()),
-                    reflexive_country: None,
-                    summary: "STUN 仅返回本地/内网保留地址，未暴露公网宽带出口".to_string(),
-                };
-            }
-
-            let expected = expected_proxy_ip.map(str::trim).filter(|s| !s.is_empty());
-            match expected {
-                Some(exp) if ip_matches_expected(ip, exp) => StunLeakReport {
-                    checked_at: now_secs,
-                    stun_reachable_direct: true,
-                    leaked: false,
-                    reflexive_ip: Some(ip.to_string()),
-                    reflexive_country: None,
-                    summary: "UDP STUN 反射出口与当前代理出口一致（TUN 全隧道覆盖），无真实 IP 泄漏"
-                        .to_string(),
-                },
-                Some(_) => StunLeakReport {
-                    checked_at: now_secs,
-                    stun_reachable_direct: true,
-                    leaked: true,
-                    reflexive_ip: Some(ip.to_string()),
-                    reflexive_country: None,
-                    summary:
-                        "检测到直连 UDP STUN 反射公网 IP 与当前代理出口不一致，存在 WebRTC 真实宽带暴露风险"
-                            .to_string(),
-                },
-                None => StunLeakReport {
-                    checked_at: now_secs,
-                    stun_reachable_direct: true,
-                    leaked: true,
-                    reflexive_ip: Some(ip.to_string()),
-                    reflexive_country: None,
-                    summary:
-                        "直连 UDP STUN 可达并暴露公网反射地址，建议开启 WFP 防护或 Chromium WebRTC 策略锁"
-                            .to_string(),
-                },
-            }
+    let mut report = StunLeakReport {
+        checked_at: now_secs,
+        ..Default::default()
+    };
+    let StunProbeOutcome::ReflexiveIp(raw) = outcome else {
+        report.summary = "UDP 探测未收到有效回复；无法区分超时、不可达或被防火墙阻断".into();
+        return report;
+    };
+    // IPv4-mapped addresses denote IPv4; native IPv6 (including NAT64) is a separate path.
+    let ip = raw.to_canonical();
+    report.stun_reachable_direct = true;
+    report.reflexive_ip = Some(ip.to_string());
+    let reference = expected_proxy_ip
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        .map(|ip| ip.to_canonical())
+        .filter(|addr| {
+            addr.is_ipv4() == ip.is_ipv4() && !crate::netwatch_win::is_local_addr(*addr)
+        });
+    report.summary = if crate::netwatch_win::is_local_addr(ip) {
+        "UDP 探测仅返回本地地址，无法核对公网出口"
+    } else if let Some(reference) = reference {
+        report.leaked = reference != ip;
+        report.matched_egress = !report.leaked;
+        if report.leaked {
+            "UDP 探针与同地址族 HTTP 探针的出口不同；不等同于已观察到应用直连"
+        } else {
+            "已测 UDP 与同地址族 HTTP 出口一致；仅代表本次探测"
         }
+    } else {
+        "已收到 UDP 公网反射地址，但缺少同地址族 HTTP 参照，无法判断路径"
+    }
+    .into();
+    report
+}
+
+fn compare_stun_observations(
+    samples: impl IntoIterator<Item = IpAddr>,
+    primary: Option<&str>,
+    ipv6: Option<&str>,
+    now: u64,
+) -> StunLeakReport {
+    let results = samples.into_iter().map(|ip| {
+        let expected = if ip.to_canonical().is_ipv6() {
+            ipv6.or(primary)
+        } else {
+            primary
+        };
+        evaluate_stun_outcome(StunProbeOutcome::ReflexiveIp(ip), expected, now)
+    });
+    results
+        .max_by_key(|r| match r.comparison() {
+            ProbeComparison::Mismatch => 2,
+            ProbeComparison::Unverified => 1,
+            ProbeComparison::Consistent => 0,
+        })
+        .unwrap_or_else(|| evaluate_stun_outcome(StunProbeOutcome::BlockedOrUnreachable, None, now))
+}
+
+fn report_stun_observations(
+    observed: StunObservations,
+    v4: Option<&str>,
+    v6: Option<&str>,
+    now: u64,
+) -> StunLeakReport {
+    let mut report = compare_stun_observations(observed.ips, v4, v6, now);
+    let c = observed.counts;
+    if !report.stun_reachable_direct {
+        let outcome = if c.ipv4_targets == 0 && c.ipv6_targets == 0 {
+            "未解析到探测目标"
+        } else if c.packets_sent == 0 && c.route_suppressed > 0 {
+            "目标不在已核验的隧道路由上或无法绑定；未发送 UDP"
+        } else if c.packets_sent == 0 {
+            "未能发出 UDP 请求"
+        } else if c.rejected_datagrams != 0 {
+            "已收到数据，但不是有效的 STUN 回包"
+        } else {
+            "限时内未收到回包，原因未确定"
+        };
+        report.summary = format!(
+            "IPv4 {} 个目标、IPv6 {} 个；发包 {} 次。{outcome}",
+            c.ipv4_targets, c.ipv6_targets, c.packets_sent
+        );
+    } else {
+        report.summary = format!(
+            "IPv4 回包 {}、IPv6 回包 {}。{}",
+            c.ipv4_replies, c.ipv6_replies, report.summary
+        );
+    }
+    if c.route_suppressed > 0 && c.packets_sent > 0 {
+        report.summary.push_str(&format!(
+            "；{} 个目标因路由未核实未发送或未重试",
+            c.route_suppressed
+        ));
+    }
+    report.counts = Some(c);
+    report
+}
+
+pub fn probe_webrtc_stun_leak_dual_stack(
+    primary: Option<&str>,
+    ipv6: Option<&str>,
+    timeout_ms: u64,
+    now: u64,
+) -> StunLeakReport {
+    let observed = collect_stun_observations(
+        STUN_ENDPOINTS,
+        Duration::from_millis(timeout_ms),
+        &|_, _| true,
+    );
+    report_stun_observations(observed, primary, ipv6, now)
+}
+
+/// Daemon entry point. On Windows a sampled IPv4 default route is not sufficient
+/// evidence for an arbitrary IPv4 or IPv6 destination, especially after VPN changes.
+pub fn probe_webrtc_stun_on_tunnel(
+    alias: Option<&str>,
+    primary: Option<&str>,
+    ipv6: Option<&str>,
+    timeout_ms: u64,
+    now: u64,
+) -> StunLeakReport {
+    #[cfg(windows)]
+    {
+        let tunnel = alias.and_then(crate::windows_probe_route::Tunnel::for_alias);
+        let observations = collect_stun_observations(
+            STUN_ENDPOINTS,
+            Duration::from_millis(timeout_ms),
+            &|socket, target| tunnel.is_some_and(|t| t.pin_udp(socket, target)),
+        );
+        report_stun_observations(observations, primary, ipv6, now)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = alias;
+        probe_webrtc_stun_leak_dual_stack(primary, ipv6, timeout_ms, now)
     }
 }
 
-/// Probe direct dual-stack (IPv4 + IPv6) UDP STUN reachability and evaluate whether WebRTC can
-/// expose a real ISP IPv4 or native carrier IPv6 diverging from `expected_proxy_ip`.
+/// Compatible single-reference entry point.
 pub fn probe_webrtc_stun_leak(
     expected_proxy_ip: Option<&str>,
     timeout_ms: u64,
     now_secs: u64,
 ) -> StunLeakReport {
-    let clamped = timeout_ms.clamp(MIN_STUN_TIMEOUT_MS, MAX_STUN_TIMEOUT_MS);
-    let seed = now_secs ^ 0x5389_A442_0000_0001;
-    let (v4_opt, v6_opt) = probe_stun_dual_stack_with_timeout(seed, Duration::from_millis(clamped));
-
-    if let Some(v4) = v4_opt {
-        let rep4 = evaluate_stun_outcome(
-            StunProbeOutcome::ReflexiveIp(v4),
-            expected_proxy_ip,
-            now_secs,
-        );
-        if rep4.leaked {
-            return rep4;
-        }
-        // IPv4 was clean/TUN-covered — check whether native IPv6 bypassed the IPv4 tunnel!
-        if let Some(v6) = v6_opt {
-            let rep6 = evaluate_stun_outcome(
-                StunProbeOutcome::ReflexiveIp(v6),
-                expected_proxy_ip,
-                now_secs,
-            );
-            if rep6.leaked {
-                return rep6;
-            }
-        }
-        return rep4;
-    }
-
-    match v6_opt {
-        Some(v6) => evaluate_stun_outcome(
-            StunProbeOutcome::ReflexiveIp(v6),
-            expected_proxy_ip,
-            now_secs,
-        ),
-        None => evaluate_stun_outcome(
-            StunProbeOutcome::BlockedOrUnreachable,
-            expected_proxy_ip,
-            now_secs,
-        ),
-    }
+    probe_webrtc_stun_leak_dual_stack(expected_proxy_ip, None, timeout_ms, now_secs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn route_denied_or_changed_does_not_send_or_retransmit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        let denied = collect_stun_observations(&[&target], Duration::from_secs(1), &|_, _| false);
+        assert_eq!(denied.counts.packets_sent, 0);
+        assert_eq!(denied.counts.route_suppressed, 1);
+        let report = report_stun_observations(denied, None, None, 1);
+        assert_eq!(report.observation_label(), "隧道路由未核实，未发包");
+        assert_eq!(report.comparison(), ProbeComparison::Unverified);
+        let calls = AtomicUsize::new(0);
+        let changed = collect_stun_observations(&[&target], Duration::from_millis(900), &|_, _| {
+            calls.fetch_add(1, Ordering::SeqCst) == 0
+        });
+        assert_eq!(changed.counts.packets_sent, 1);
+        assert_eq!(changed.counts.route_suppressed, 1);
+        server.set_nonblocking(true).unwrap();
+        let mut packet = [0u8; 64];
+        assert_eq!(server.recv_from(&mut packet).unwrap().0, 20);
+        assert_eq!(
+            server.recv_from(&mut packet).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    fn compare_stun_paths(
+        samples: (Option<IpAddr>, Option<IpAddr>),
+        v4: Option<&str>,
+        v6: Option<&str>,
+        now: u64,
+    ) -> StunLeakReport {
+        compare_stun_observations([samples.0, samples.1].into_iter().flatten(), v4, v6, now)
+    }
 
     fn build_stun_response(tx_id: [u8; 12], attrs: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(20 + attrs.len());
@@ -489,12 +622,175 @@ mod tests {
     }
 
     #[test]
+    fn loopback_binding_uses_a_new_transaction_for_each_request() {
+        let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let target = peer.local_addr().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let public: Ipv4Addr = "73.120.45.10".parse().unwrap();
+        let responder = std::thread::spawn(move || {
+            let mut ids = Vec::new();
+            for _ in 0..2 {
+                let mut data = [0; 20];
+                let (len, from) = peer.recv_from(&mut data).unwrap();
+                assert_eq!(len, 20);
+                let id: [u8; 12] = data[8..20].try_into().unwrap();
+                let response = build_stun_response(id, &build_xor_mapped_v4_attr(public, 3000));
+                peer.send_to(&response, from).unwrap();
+                ids.push(id);
+            }
+            assert_ne!(ids[0], ids[1]);
+        });
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                probe_single_stun_socket(
+                    &client,
+                    target,
+                    Instant::now() + Duration::from_secs(1),
+                    &|_, _| true
+                )
+                .ip,
+                Some(IpAddr::V4(public))
+            );
+        }
+        responder.join().unwrap();
+    }
+
+    #[test]
+    fn compares_each_family_against_its_own_verified_reference() {
+        use ProbeComparison::*;
+        let a = "73.120.45.10";
+        let b = "2606:4700::1111";
+        let samples = (Some(a.parse().unwrap()), Some(b.parse().unwrap()));
+        assert_eq!(
+            compare_stun_paths(samples, Some(a), Some(b), 100).comparison(),
+            Consistent
+        );
+        assert_eq!(
+            compare_stun_paths(samples, Some(a), None, 100).comparison(),
+            Unverified
+        );
+        assert_eq!(
+            compare_stun_paths(samples, Some(a), Some("2606:4700::2222"), 100).comparison(),
+            Mismatch
+        );
+        assert_eq!(
+            compare_stun_paths(samples, Some("73.120.45.11"), None, 100).comparison(),
+            Mismatch
+        );
+        assert_eq!(
+            compare_stun_paths((None, None), Some(a), Some(b), 100).comparison(),
+            Unverified
+        );
+        assert_eq!(
+            compare_stun_paths((Some(a.parse().unwrap()), None), Some("invalid"), None, 100)
+                .comparison(),
+            Unverified
+        );
+    }
+
+    #[test]
+    fn retries_lost_udp_packet_with_same_transaction_and_counts_real_replies() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        let public = Ipv4Addr::new(1, 1, 1, 1);
+        let job = std::thread::spawn(move || {
+            server
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut packet = [0; 64];
+            let (_, first) = server.recv_from(&mut packet).unwrap();
+            let id: [u8; 12] = packet[8..20].try_into().unwrap();
+            let (_, second) = server.recv_from(&mut packet).unwrap();
+            assert_eq!(first, second);
+            assert_eq!(&packet[8..20], &id);
+            server
+                .send_to(
+                    &build_stun_response(id, &build_xor_mapped_v4_attr(public, 443)),
+                    second,
+                )
+                .unwrap();
+        });
+        let measured =
+            collect_stun_observations(&[&target], Duration::from_millis(1750), &|_, _| true);
+        job.join().unwrap();
+        let report = report_stun_observations(measured, Some("1.1.1.1"), None, 100);
+        assert_eq!(report.comparison(), ProbeComparison::Consistent);
+        let counts = report.counts.unwrap();
+        assert_eq!(
+            (
+                counts.ipv4_targets,
+                counts.ipv6_targets,
+                counts.packets_sent
+            ),
+            (1, 0, 2)
+        );
+        assert_eq!((counts.ipv4_replies, counts.ipv6_replies), (1, 0));
+    }
+
+    #[test]
+    fn no_reply_differs_from_no_target_and_invalid_reply_even_with_positive_send_count() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        let report = report_stun_observations(
+            collect_stun_observations(&[&target], Duration::from_millis(230), &|_, _| true),
+            Some("1.1.1.1"),
+            None,
+            100,
+        );
+        assert_eq!(report.comparison(), ProbeComparison::Unverified);
+        assert_eq!(report.observation_label(), "未收到回包");
+        assert_eq!(report.counts.unwrap().packets_sent, 1);
+        let make = |counts| {
+            report_stun_observations(
+                StunObservations {
+                    counts,
+                    ips: vec![],
+                },
+                None,
+                None,
+                100,
+            )
+        };
+        assert_eq!(make(Default::default()).observation_label(), "未解析到目标");
+        assert_eq!(
+            make(StunProbeCounts {
+                ipv4_targets: 1,
+                ..Default::default()
+            })
+            .observation_label(),
+            "未能发包"
+        );
+        assert_eq!(
+            make(StunProbeCounts {
+                ipv4_targets: 1,
+                packets_sent: 1,
+                rejected_datagrams: 1,
+                ..Default::default()
+            })
+            .observation_label(),
+            "无有效回包"
+        );
+        let mixed = report_stun_observations(
+            StunObservations {
+                ips: vec!["1.1.1.1".parse().unwrap(), "8.8.8.8".parse().unwrap()],
+                ..Default::default()
+            },
+            Some("1.1.1.1"),
+            None,
+            100,
+        );
+        assert_eq!(mixed.comparison(), ProbeComparison::Mismatch);
+    }
+
+    #[test]
     fn evaluates_stun_leak_outcomes_accurately() {
         let blocked = evaluate_stun_outcome(
             StunProbeOutcome::BlockedOrUnreachable,
             Some("68.105.28.44"),
             1000,
         );
+        assert_eq!(blocked.comparison(), ProbeComparison::Unverified);
         assert!(!blocked.stun_reachable_direct);
         assert!(!blocked.leaked);
         assert!(blocked.reflexive_ip.is_none());
@@ -534,6 +830,7 @@ mod tests {
             Some("68.105.28.44"),
             1004,
         );
+        assert_eq!(local.comparison(), ProbeComparison::Unverified);
         assert!(!local.leaked);
     }
 }

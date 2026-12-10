@@ -34,6 +34,17 @@ pub enum ErrorCode {
     Internal,
 }
 
+/// Never include this credential in debug output, receipts or snapshots.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct IpIntelKey(pub String);
+
+impl std::fmt::Debug for IpIntelKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IpIntelKey([redacted])")
+    }
+}
+
 /// Requests sent from GUI/CLI clients to the daemon over the Named Pipe.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -99,6 +110,9 @@ pub enum PipeRequest {
         #[serde(default = "crate::model::default_true")]
         include_cli: bool,
     },
+    SaveIpIntelKey {
+        key: Option<IpIntelKey>,
+    },
     SaveFeishuConfig {
         enabled: bool,
         #[serde(default)]
@@ -157,6 +171,14 @@ pub enum PipeRequest {
         app: VaultAppTarget,
         #[serde(default)]
         extra_args: Vec<String>,
+    },
+    /// M4: Safe-launch an isolated Chromium-family browser profile dedicated to this vault
+    /// (`--user-data-dir`, `--disable-quic`, WebRTC non-proxied UDP disabled) to prevent
+    /// OAuth / web billing cookie cross-contamination between accounts.
+    LaunchVaultBrowser {
+        vault_id: String,
+        #[serde(default)]
+        url: Option<String>,
     },
     /// Explicit user-selected Claude account switch. Stops only the chosen Claude product;
     /// its isolated login is never copied into or out of another account's profile.

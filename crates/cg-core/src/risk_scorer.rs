@@ -10,7 +10,8 @@ use crate::asn_db;
 use crate::geo;
 use cg_protocol::{
     AsnClassification, DnsCoherenceReport, ElectronHygieneReport, EnvCheck, GeoVelocityAlert,
-    IpPurityReport, RiskAssessment, RiskDimensionItem, SafetyGrade, StunLeakReport, region_name,
+    IpPurityReport, ProbeComparison, RiskAssessment, RiskDimensionItem, SafetyGrade,
+    StunLeakReport, region_name,
 };
 use serde::{Deserialize, Serialize};
 
@@ -99,7 +100,7 @@ pub struct RiskScoringInput {
     /// Active TUN or primary adapter MTU (`< 1280` indicates nested-VPN fragmentation).
     pub active_mtu: Option<u32>,
     /// Observed multi-probe RTT spread / jitter in milliseconds (`> 450ms` warns).
-    pub rtt_jitter_ms: u64,
+    pub rtt_jitter_ms: Option<u64>,
     /// Recent 7-day sanitized egress history (oldest-to-newest or unsorted; filtered by timestamp).
     pub history_7d: Vec<EgressObservation>,
     /// Current egress observation for geo-velocity evaluation.
@@ -123,7 +124,7 @@ impl Default for RiskScoringInput {
             edge_challenged: false,
             tls_or_http_downgraded: false,
             active_mtu: None,
-            rtt_jitter_ms: 0,
+            rtt_jitter_ms: None,
             history_7d: Vec::new(),
             current_observation: None,
             teleport_cooldown_mins: DEFAULT_TELEPORT_COOLDOWN_MINS,
@@ -430,12 +431,16 @@ pub fn evaluate_geo_velocity(
     }
 }
 
-fn enrich_purity_offline(raw: &IpPurityReport) -> IpPurityReport {
+/// Prefer known ASN ownership over a generic ISP/name hint, without clearing observed risks.
+pub fn enrich_purity_offline(raw: &IpPurityReport) -> IpPurityReport {
     let mut out = raw.clone();
     if let Some(asn) = out.asn
         && let Some((class, org)) = asn_db::lookup_asn(asn)
     {
-        if out.classification == AsnClassification::Unknown {
+        if matches!(
+            out.classification,
+            AsnClassification::Unknown | AsnClassification::IspResidential
+        ) {
             out.classification = class;
         }
         if out.asn_org.trim().is_empty() {
@@ -590,7 +595,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         AsnClassification::BusinessIsp if !purity.is_datacenter => (
             6,
             format!(
-                "商业企业专线 ISP（{}）",
+                "商业 ISP（{}，按 ASN 归类）",
                 if purity.asn_org.is_empty() {
                     "Business ISP"
                 } else {
@@ -621,8 +626,11 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         ),
         AsnClassification::Unknown => (
             8,
-            "ASN 归属暂未识别（离线兜底）".to_string(),
-            Some("可点击「立即深度体检」获取完整 ASN 归属信息".to_string()),
+            match purity.asn {
+                Some(asn) => format!("已识别 AS{asn}，实际接入类型待核验"),
+                None => "未取得出口 ASN 归属信息".to_string(),
+            },
+            None,
         ),
     };
     if let Some(ref r) = d1_rem {
@@ -638,32 +646,27 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         remediation_action: d1_rem,
     });
 
-    // ---- D2: IP & /24 Subnet Abuse Density (20 pts) ----
+    // ---- D2: IP and ASN/network abuse indicators (20 pts) ----
     let d2_penalty = abuse_penalty_from_bps(purity.abuser_score_bps)
-        .max(abuse_penalty_from_risk_index(purity.abuse_risk_score))
+        .max(abuse_penalty_from_risk_index(
+            purity
+                .abuse_risk_score
+                .max(purity.reputation.ipquery_score.unwrap_or(0)),
+        ))
         .min(20);
-    let d2_rem = (d2_penalty >= 6)
-        .then(|| "当前 /24 子网邻居滥用密度较高，建议更换低噪独享节点避免连坐封号".to_string());
+    let d2_rem = (d2_penalty >= 6).then(|| "当前出口滥用风险偏高，建议核对所用节点".to_string());
     if let Some(ref r) = d2_rem {
         push_unique_rec(&mut recommendations, r.clone());
     }
-    let d2_detail = if d2_penalty == 0 {
-        format!(
-            "子网滥用密度极低（{} bps / 风险指数 {}）",
-            purity.abuser_score_bps, purity.abuse_risk_score
-        )
-    } else {
-        format!(
-            "检测到子网滥用噪音（{} bps / 风险指数 {}，扣 {} 分）",
-            purity.abuser_score_bps, purity.abuse_risk_score, d2_penalty
-        )
-    };
+    let network_rate = purity.network_abuse_rate_bps();
+    let d2_detail = purity.reputation_summary();
     dimensions.push(RiskDimensionItem {
         id: "abuse_density".into(),
-        name: "IP 与 /24 子网滥用密度".into(),
+        name: "IP 与网络滥用风险".into(),
         max_score: 20,
         score: 20u8.saturating_sub(d2_penalty),
-        healthy: d2_penalty <= 5,
+        healthy: (network_rate.is_some() || purity.reputation.ipquery_score.is_some())
+            && d2_penalty <= 5,
         detail: d2_detail,
         remediation_action: d2_rem,
     });
@@ -694,12 +697,10 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
             "命中共享中继（WARP / iCloud Relay）或保留段异常标记".to_string(),
             Some("共享中继稳定性较差，建议改用固定独享出口".to_string()),
         )
+    } else if purity.proxy_flags_reported {
+        (0, "已核验的名单未标记 VPN、代理或 Tor".to_string(), None)
     } else {
-        (
-            0,
-            "未命中任何公开 VPN / 代理 / Tor 黑名单".to_string(),
-            None,
-        )
+        (0, "未取得完整的 VPN、代理和 Tor 名单结果".to_string(), None)
     };
     if let Some(ref r) = d3_rem {
         push_unique_rec(&mut recommendations, r.clone());
@@ -709,7 +710,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         name: "代理 / VPN / Tor 黑名单标记".into(),
         max_score: 15,
         score: 15u8.saturating_sub(d3_penalty),
-        healthy: d3_penalty == 0,
+        healthy: d3_penalty == 0 && purity.proxy_flags_reported,
         detail: d3_detail,
         remediation_action: d3_rem,
     });
@@ -754,6 +755,14 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     if geo_eval.alert.is_some() {
         active_vetoes.push(("跨国瞬移风控红线", VETO_CAP_IMPOSSIBLE_TRAVEL));
     }
+    let trajectory_observed = current_obs.as_ref().is_some_and(|current| {
+        input.history_7d.iter().any(|older| {
+            older.vault_id == current.vault_id
+                && !older.country.is_empty()
+                && older.observed_at < current.observed_at
+                && current.observed_at - older.observed_at <= 7 * 86400
+        })
+    });
     let d4_rem = if geo_eval.alert.is_some() {
         Some("切回原地区节点或等待瞬移冷却窗口结束再启动客户端".to_string())
     } else if geo_eval.penalty > 0 {
@@ -769,8 +778,12 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         name: "地域稳定性与跨国瞬移检测".into(),
         max_score: 15,
         score: 15u8.saturating_sub(geo_eval.penalty),
-        healthy: geo_eval.penalty == 0,
-        detail: geo_eval.summary.clone(),
+        healthy: trajectory_observed && geo_eval.penalty == 0,
+        detail: if trajectory_observed || geo_eval.alert.is_some() {
+            geo_eval.summary.clone()
+        } else {
+            "等待同一范围内的第二次独立出口记录".into()
+        },
         remediation_action: d4_rem,
     });
 
@@ -778,10 +791,10 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     let v4_ip_present = purity
         .ip
         .as_deref()
-        .map(str::trim)
-        .is_some_and(|s| !s.is_empty());
+        .and_then(|s| s.trim().parse::<std::net::IpAddr>().ok())
+        .is_some();
     let v4_country = purity.country.as_deref().map(str::trim).unwrap_or("");
-    if !v4_ip_present && v4_country.is_empty() {
+    if !v4_ip_present || v4_country.is_empty() {
         active_vetoes.push(("出口尚未核验", VETO_CAP_UNVERIFIED_EGRESS));
         push_unique_rec(
             &mut recommendations,
@@ -794,18 +807,21 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         (
             8u8,
             format!(
-                "出口地区 {} ({}) 属于 Anthropic/OpenAI 受限封锁区（安全分清零）",
+                "出口地区 {} ({}) 触发本地地区限制；这不是账号资格判定",
                 v4_country.to_ascii_uppercase(),
                 region_name(v4_country)
             ),
-            Some("立即切换至美国/日本/新加坡等合规白名单地区节点".to_string()),
+            Some(
+                "请核对服务商的支持地区及账号资格；若实际所在地不受支持，请勿使用该服务"
+                    .to_string(),
+            ),
         )
     } else if input.edge_challenged {
         active_vetoes.push(("Cloudflare WAF 质询拦截", VETO_CAP_CF_WAF_CHALLENGE));
         (
             8,
-            "目标边缘返回 Cloudflare 403 / 质询拦截，当前出口信誉受损".to_string(),
-            Some("当前节点已被目标 WAF 标记，请立即更换出口节点".to_string()),
+            "目标服务返回拒绝或要求验证，不能据此判断账号或出口信誉".to_string(),
+            Some("请在 Claude 官方客户端完成安全验证；若持续被拒，请联系官方支持".to_string()),
         )
     } else if input.tls_or_http_downgraded {
         (
@@ -823,7 +839,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         (
             0,
             format!(
-                "边缘出口 {} ({}) 合规且协议栈正常",
+                "本次 HTTP 出口归属 {} ({})，不代表账号状态或已核验 TLS 版本",
                 v4_country.to_ascii_uppercase(),
                 region_name(v4_country)
             ),
@@ -835,7 +851,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     }
     dimensions.push(RiskDimensionItem {
         id: "edge_trace_status".into(),
-        name: "边缘合规与 WAF 指纹状态".into(),
+        name: "出口地区与服务响应".into(),
         max_score: 8,
         score: 8u8.saturating_sub(d5_penalty),
         healthy: d5_penalty == 0,
@@ -844,55 +860,55 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     });
 
     // ---- D6: IPv4 / IPv6 Dual-Stack Coherence (5 pts) ----
+    let dual_v4_country = purity.observed_ipv4_country().unwrap_or("");
     let v6_country = purity
         .ipv6_egress_country
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let v6_split_critical = !unsupported_v4 && v6_country.is_some_and(is_unsupported_region);
-    let v6_country_mismatch = !v6_split_critical
-        && (purity.dual_stack_split_detected
-            || (!v4_country.is_empty()
-                && v6_country.is_some_and(|v6c| !v6c.eq_ignore_ascii_case(v4_country))));
+    let v6_split_critical =
+        !is_unsupported_region(dual_v4_country) && v6_country.is_some_and(is_unsupported_region);
+    let dual_result = purity.dual_stack_comparison();
+    let v6_country_mismatch = !v6_split_critical && dual_result == ProbeComparison::Mismatch;
 
     let (d6_penalty, d6_detail, d6_rem) = if v6_split_critical {
-        active_vetoes.push(("IPv6 双栈直连脑裂", VETO_CAP_IPV6_DUAL_STACK_SPLIT));
-        (
-            5u8,
-            format!(
-                "检测到 IPv4/IPv6 双栈脑裂（IPv4={}，IPv6={}，触发红线封顶 <= 30）",
-                if v4_country.is_empty() {
-                    "未知/未核验"
-                } else {
-                    v4_country
-                },
-                v6_country.unwrap_or("国内直连")
-            ),
-            Some("在「防漏护盾」中一键开启 WFP IPv6 护盾阻断直连泄露".to_string()),
-        )
+        let compared = dual_result == ProbeComparison::Mismatch;
+        let label = if compared {
+            "IPv4 / IPv6 出口地区不一致"
+        } else {
+            "IPv6 出口地区规则"
+        };
+        active_vetoes.push((label, VETO_CAP_IPV6_DUAL_STACK_SPLIT));
+        let v6 = v6_country.unwrap_or("未知");
+        let detail = if compared {
+            format!("IPv4（{dual_v4_country}）与 IPv6（{v6}）地区不同，触发已配置的地区规则")
+        } else {
+            format!("IPv6（{v6}）触发地区规则；没有 IPv4 地区样本，不能判定双栈是否一致")
+        };
+        (5u8, detail, Some("检查已配置的 IPv6 线路与地区规则".into()))
     } else if v6_country_mismatch {
         (
             3,
             format!(
                 "IPv4 ({}) 与 IPv6 ({}) 出口国家不一致",
-                if v4_country.is_empty() {
+                if dual_v4_country.is_empty() {
                     "未知"
                 } else {
-                    v4_country
+                    dual_v4_country
                 },
                 v6_country.unwrap_or("未知")
             ),
             Some("建议开启 IPv6 护盾或统一代理节点的双栈出口国家".to_string()),
         )
+    } else if let Some(v6c) = v6_country.filter(|_| dual_result == ProbeComparison::Consistent) {
+        (0, format!("已测双栈出口地区一致（IPv6={v6c}）"), None)
     } else {
-        (
-            0,
-            match v6_country {
-                Some(v6c) => format!("双栈出口国家一致（IPv6={v6c}）"),
-                None => "IPv6 不可达或已被护盾隔离（纯单栈受控）".to_string(),
-            },
-            None,
-        )
+        let detail = if purity.dual_stack_probe_note.is_empty() {
+            "缺少可比较的双栈出口地区；不能据此确认 IPv6 已阻断".into()
+        } else {
+            purity.dual_stack_probe_note.clone()
+        };
+        (1, detail, None)
     };
     if let Some(ref r) = d6_rem {
         push_unique_rec(&mut recommendations, r.clone());
@@ -908,41 +924,22 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     });
 
     // ---- D7: DNS Recursive Resolver Geo Coherence (4 pts) ----
+    let dns_result = input.dns_coherence.comparison(Some(v4_country));
     let (d7_penalty, d7_detail, d7_rem) = if input.dns_coherence.domestic_resolver_detected {
-        active_vetoes.push(("DNS 国内递归泄露", VETO_CAP_DOMESTIC_DNS_LEAK));
-        (
-            4u8,
-            "检测到国内 DNS 递归出口泄露（触发红线封顶 <= 45）".to_string(),
-            Some("开启代理客户端 Fake-IP / 远端 DoH，并启用 WFP DNS 53 端口护盾".to_string()),
-        )
-    } else if input.dns_coherence.checked_at > 0
-        && !input.dns_coherence.coherent
-        && !input.dns_coherence.fake_ip_active
-    {
-        (
-            2,
-            format!(
-                "DNS 解析器所在地区与 HTTP 出口不一致（{}）",
-                if input.dns_coherence.resolver_countries.is_empty() {
-                    "第三国解析".to_string()
-                } else {
-                    input.dns_coherence.resolver_countries.join("/")
-                }
-            ),
-            Some("建议开启 Clash/Mihomo Fake-IP 或使用与出口同区的远端 DNS".to_string()),
-        )
+        active_vetoes.push(("DNS 探针递归地区偏离", VETO_CAP_DOMESTIC_DNS_LEAK));
+        (4u8, "探测域名使用中国大陆递归出口，与 HTTP 出口不同；受本机规则限分，不代表观察到 Claude 的 DNS 流量".to_string(),
+         Some("检查受管网络的 DNS 配置，然后重新体检".to_string()))
     } else {
-        (
-            0,
-            if input.dns_coherence.fake_ip_active {
-                "Fake-IP 远端代理解析已生效，无本地 DNS 泄露".to_string()
-            } else if !input.dns_coherence.summary.is_empty() {
-                input.dns_coherence.summary.clone()
-            } else {
-                "DNS 递归出口与代理地理一致".to_string()
-            },
-            None,
-        )
+        let detail = if input.dns_coherence.summary.is_empty() {
+            format!("DNS 探测地区：{}", dns_result.label())
+        } else {
+            input.dns_coherence.summary.clone()
+        };
+        match dns_result {
+            ProbeComparison::Consistent => (0, detail, None),
+            ProbeComparison::Mismatch => (2, detail, Some("检查受管网络的 DNS 分流配置".into())),
+            ProbeComparison::Unverified => (2, detail, None),
+        }
     };
     if let Some(ref r) = d7_rem {
         push_unique_rec(&mut recommendations, r.clone());
@@ -952,7 +949,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         name: "DNS 地理一致性与防泄露".into(),
         max_score: 4,
         score: 4u8.saturating_sub(d7_penalty),
-        healthy: d7_penalty == 0,
+        healthy: dns_result == ProbeComparison::Consistent,
         detail: d7_detail,
         remediation_action: d7_rem,
     });
@@ -994,8 +991,20 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     if let Some(ref r) = d8_rem {
         push_unique_rec(&mut recommendations, r.clone());
     }
-    let d8_detail = if d8_notes.is_empty() {
-        "操作系统时区、区域与语言指纹自洽".to_string()
+    let env_sampled = input
+        .env_check
+        .as_ref()
+        .is_some_and(|e| e.tz_match.is_some() || e.locale_match.is_some())
+        || geo_mismatch
+        || lang_cn_mismatch;
+    let env_complete = input
+        .env_check
+        .as_ref()
+        .is_some_and(|e| e.tz_match.is_some() && e.locale_match.is_some());
+    let d8_detail = if !env_sampled {
+        "未取得可比较的系统时区或地区样本".to_string()
+    } else if d8_notes.is_empty() {
+        "已测的本机环境项目未见差异；不代表账号状态".to_string()
     } else {
         d8_notes.join("；")
     };
@@ -1004,12 +1013,13 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         name: "系统时区与区域指纹自洽".into(),
         max_score: 4,
         score: 4u8.saturating_sub(d8_penalty),
-        healthy: d8_penalty == 0,
+        healthy: env_sampled && d8_penalty == 0,
         detail: d8_detail,
         remediation_action: d8_rem,
     });
 
     // ---- D9: WebRTC ICE STUN UDP Exposure (2 pts) ----
+    let stun_result = input.stun_leak.comparison();
     let stun_foreign_mismatch = !input.stun_leak.leaked
         && input.stun_leak.stun_reachable_direct
         && !v4_country.is_empty()
@@ -1022,11 +1032,11 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
             .is_some_and(|rc| !rc.eq_ignore_ascii_case(v4_country));
 
     let (d9_penalty, d9_detail, d9_rem) = if input.stun_leak.leaked {
-        active_vetoes.push(("WebRTC STUN 真实 IP 泄露", VETO_CAP_STUN_LEAK));
+        active_vetoes.push(("UDP 与 HTTP 出口不一致", VETO_CAP_STUN_LEAK));
         (
             2u8,
-            "STUN UDP 探测反射出真实直连公网 IP（触发红线封顶 <= 20）".to_string(),
-            Some("立即开启 Electron WebRTC 防漏参数并启用 WFP 仅隧道放行策略".to_string()),
+            "同地址族 UDP 与 HTTP 出口不一致（本机上限 20 分）；未直接观测应用流量".to_string(),
+            Some("检查 UDP 与 HTTP 的网络路径是否符合预期".to_string()),
         )
     } else if stun_foreign_mismatch {
         (
@@ -1036,11 +1046,11 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         )
     } else {
         (
-            0,
+            u8::from(stun_result == ProbeComparison::Unverified),
             if !input.stun_leak.summary.is_empty() {
                 input.stun_leak.summary.clone()
             } else {
-                "WebRTC STUN UDP 已隔离或与代理出口一致".to_string()
+                format!("UDP 与 HTTP 出口：{}", stun_result.label())
             },
             None,
         )
@@ -1053,7 +1063,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         name: "WebRTC STUN UDP 防漏探针".into(),
         max_score: 2,
         score: 2u8.saturating_sub(d9_penalty),
-        healthy: d9_penalty == 0,
+        healthy: d9_penalty == 0 && stun_result == ProbeComparison::Consistent,
         detail: d9_detail,
         remediation_action: d9_rem,
     });
@@ -1077,7 +1087,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         }
     }
     let mtu_low = input.active_mtu.is_some_and(|mtu| mtu > 0 && mtu < 1280);
-    let high_jitter = input.rtt_jitter_ms > 450;
+    let high_jitter = input.rtt_jitter_ms.is_some_and(|ms| ms > 450);
     if mtu_low || high_jitter {
         d10_penalty = d10_penalty.saturating_add(1);
         if mtu_low {
@@ -1089,7 +1099,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         if high_jitter {
             d10_notes.push(format!(
                 "探测延迟抖动偏高（{} ms > 450 ms）",
-                input.rtt_jitter_ms
+                input.rtt_jitter_ms.unwrap_or_default()
             ));
         }
     }
@@ -1104,17 +1114,31 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
     if let Some(ref r) = d10_rem {
         push_unique_rec(&mut recommendations, r.clone());
     }
-    let d10_detail = if d10_notes.is_empty() {
-        "Electron 防漏卫生参数与隧道稳定性正常".to_string()
-    } else {
-        d10_notes.join("；")
-    };
+    let process_sample = input.electron_hygiene.readable_processes.unwrap_or(0) > 0;
+    if !hygiene_issue {
+        d10_notes.push(
+            if process_sample {
+                "客户端启动参数已核验"
+            } else {
+                "暂无可核验的运行中客户端"
+            }
+            .into(),
+        );
+    }
+    if let Some(mtu) = input.active_mtu {
+        d10_notes.push(format!("网卡 MTU {mtu}"));
+    }
+    if let Some(delta) = input.rtt_jitter_ms {
+        d10_notes.push(format!("同目标延迟变化 {delta} ms"));
+    }
+    let d10_detail = d10_notes.join("；");
     dimensions.push(RiskDimensionItem {
         id: "electron_hygiene_tunnel".into(),
         name: "客户端卫生舱与隧道稳定性".into(),
         max_score: 2,
         score: 2u8.saturating_sub(d10_penalty),
-        healthy: d10_penalty == 0,
+        healthy: (process_sample || input.active_mtu.is_some() || input.rtt_jitter_ms.is_some())
+            && d10_penalty == 0,
         detail: d10_detail,
         remediation_action: d10_rem,
     });
@@ -1141,13 +1165,23 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
             final_score,
             labels.join("、")
         )
+    } else if network_rate.is_none()
+        || !purity.proxy_flags_reported
+        || stun_result == ProbeComparison::Unverified
+        || dns_result == ProbeComparison::Unverified
+        || dual_result == ProbeComparison::Unverified
+    {
+        format!(
+            "{} 级（{final_score}/100）· 部分风控数据未核验",
+            grade.code()
+        )
     } else {
         match grade {
             SafetyGrade::S => format!("S 级（{final_score}/100）· 原生住宅级高纯净稳态"),
             SafetyGrade::A => format!("A 级（{final_score}/100）· 优质合规稳定出口"),
             SafetyGrade::B => format!("B 级（{final_score}/100）· 常规云机房/固定出口可用"),
             SafetyGrade::C => format!("C 级（{final_score}/100）· 风险偏高，建议优化节点或环境"),
-            SafetyGrade::F => format!("F 级（{final_score}/100）· 高危封号风险，建议暂停启动"),
+            SafetyGrade::F => format!("F 级（{final_score}/100）· 本机网络检查未通过，请核对报告"),
         }
     };
 
@@ -1157,7 +1191,99 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         .max(input.stun_leak.checked_at)
         .max(input.dns_coherence.checked_at);
 
+    use cg_protocol::DimensionCoverage::{Observed, Partial, Unavailable};
+    let measured = |v| if v { Observed } else { Unavailable };
+    let comparison = |v| measured(v != ProbeComparison::Unverified);
+    let coverage = [
+        (
+            "asn_ownership",
+            if purity.asn.is_some() && !purity.asn_org.is_empty() {
+                Observed
+            } else if purity.asn.is_some() {
+                Partial
+            } else {
+                Unavailable
+            },
+        ),
+        (
+            "abuse_density",
+            match (
+                purity.reputation.ipquery_score.is_some(),
+                network_rate.is_some(),
+            ) {
+                (true, true) => Observed,
+                (false, false) => Unavailable,
+                _ => Partial,
+            },
+        ),
+        (
+            "blacklist_flags",
+            if purity.proxy_flags_reported {
+                Observed
+            } else if purity.is_proxy_or_vpn || purity.is_tor || purity.is_bogon_or_relay {
+                Partial
+            } else {
+                Unavailable
+            },
+        ),
+        (
+            "geo_velocity",
+            measured(trajectory_observed || geo_eval.alert.is_some()),
+        ),
+        (
+            "edge_trace_status",
+            measured(
+                v4_ip_present && !v4_country.is_empty()
+                    || input.edge_challenged
+                    || input.tls_or_http_downgraded,
+            ),
+        ),
+        ("dual_stack_coherence", comparison(dual_result)),
+        ("dns_coherence", comparison(dns_result)),
+        (
+            "os_env_coherence",
+            if env_complete {
+                Observed
+            } else if env_sampled {
+                Partial
+            } else {
+                Unavailable
+            },
+        ),
+        (
+            "webrtc_stun_exposure",
+            if stun_result == ProbeComparison::Consistent
+                && input
+                    .stun_leak
+                    .counts
+                    .as_ref()
+                    .is_some_and(|c| c.ipv4_replies == 0 || c.ipv6_replies == 0)
+            {
+                Partial
+            } else {
+                comparison(stun_result)
+            },
+        ),
+        (
+            "electron_hygiene_tunnel",
+            if process_sample && input.active_mtu.is_some() && input.rtt_jitter_ms.is_some() {
+                Observed
+            } else if process_sample || input.active_mtu.is_some() || input.rtt_jitter_ms.is_some()
+            {
+                Partial
+            } else {
+                Unavailable
+            },
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
     RiskAssessment {
+        coverage,
+        active_mtu: input.active_mtu,
+        latency_delta_ms: input.rtt_jitter_ms,
+        latency_sample: None,
         score: final_score,
         grade,
         headline,
@@ -1171,6 +1297,7 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
         dns_coherence: input.dns_coherence.clone(),
         electron_hygiene: input.electron_hygiene.clone(),
         evaluated_at,
+        scope: None,
     }
 }
 
@@ -1178,9 +1305,98 @@ pub fn score_egress_risk(input: &RiskScoringInput) -> RiskAssessment {
 mod tests {
     use super::*;
 
+    #[test]
+    fn missing_reputation_is_not_reported_as_a_clean_exit() {
+        let mut input = pristine_input(1000);
+        input.ip_purity.abuser_score_bps = 0;
+        input.ip_purity.abuse_rate_reported = false;
+        input.ip_purity.proxy_flags_reported = false;
+        let result = score_egress_risk(&input);
+        assert!(result.headline.contains("未核验"));
+        for id in ["abuse_density", "blacklist_flags"] {
+            let item = result.dimensions.iter().find(|item| item.id == id).unwrap();
+            assert!(!item.healthy);
+        }
+    }
+
+    #[test]
+    fn all_ten_rows_have_coverage_independent_of_points_and_zero_is_a_sample() {
+        let empty = score_egress_risk(&RiskScoringInput::new(1000));
+        assert_eq!(empty.coverage.len(), 10);
+        for row in &empty.dimensions {
+            assert!(
+                empty.coverage.contains_key(&row.id),
+                "missing coverage for {}",
+                row.id
+            );
+        }
+        for id in [
+            "geo_velocity",
+            "os_env_coherence",
+            "electron_hygiene_tunnel",
+            "abuse_density",
+            "blacklist_flags",
+        ] {
+            assert_eq!(
+                empty.coverage[id],
+                cg_protocol::DimensionCoverage::Unavailable
+            );
+        }
+        let mut input = pristine_input(1000);
+        input.ip_purity.reputation.ipquery_score = Some(0);
+        input.ip_purity.abuse_rate_reported = false;
+        input.ip_purity.abuser_score_bps = 0;
+        let assessed = score_egress_risk(&input);
+        assert_eq!(
+            assessed.coverage["abuse_density"],
+            cg_protocol::DimensionCoverage::Partial
+        );
+        assert_eq!(
+            assessed.coverage["blacklist_flags"],
+            cg_protocol::DimensionCoverage::Observed
+        );
+        let detail = &assessed
+            .dimensions
+            .iter()
+            .find(|d| d.id == "abuse_density")
+            .unwrap()
+            .detail;
+        assert!(detail.contains("IPQuery 0/100") && !detail.contains("0.00%"));
+        input.ip_purity.abuse_rate_reported = true;
+        input.ip_purity.reputation.asn_abuse_bps = Some(0);
+        assert_eq!(
+            score_egress_risk(&input).coverage["abuse_density"],
+            cg_protocol::DimensionCoverage::Observed
+        );
+    }
+
+    #[test]
+    fn known_backbone_asn_is_not_mistaken_for_a_home_connection() {
+        let mut input = pristine_input(1000);
+        input.ip_purity.asn = Some(2914);
+        input.ip_purity.asn_org = "NTT America, Inc.".into();
+        input.ip_purity.classification = AsnClassification::IspResidential;
+
+        let commercial = score_egress_risk(&input);
+        assert_eq!(
+            commercial.ip_purity.classification,
+            AsnClassification::BusinessIsp
+        );
+
+        input.ip_purity.classification = AsnClassification::PublicProxyVpnTor;
+        input.ip_purity.is_proxy_or_vpn = true;
+        let risky = score_egress_risk(&input);
+        assert_eq!(
+            risky.ip_purity.classification,
+            AsnClassification::PublicProxyVpnTor
+        );
+        assert!(risky.ip_purity.is_proxy_or_vpn);
+    }
+
     fn pristine_input(now_secs: u64) -> RiskScoringInput {
         RiskScoringInput {
             ip_purity: IpPurityReport {
+                reputation: Default::default(),
                 ip: Some("73.120.45.10".into()),
                 country: Some("US".into()),
                 city: Some("Los Angeles".into()),
@@ -1191,22 +1407,28 @@ mod tests {
                 classification: AsnClassification::IspResidential,
                 abuse_risk_score: 0,
                 abuser_score_bps: 2,
+                abuse_rate_reported: true,
+                proxy_flags_reported: true,
                 is_datacenter: false,
                 is_proxy_or_vpn: false,
                 is_tor: false,
                 is_bogon_or_relay: false,
                 dual_stack_split_detected: false,
-                ipv6_egress_country: None,
+                ipv6_egress_country: Some("US".into()),
+                ipv4_egress_country: None,
+                dual_stack_probe_note: String::new(),
                 source_tag: "ipapi_is".into(),
                 checked_at: now_secs,
             },
             stun_leak: StunLeakReport {
                 checked_at: now_secs,
-                stun_reachable_direct: false,
+                stun_reachable_direct: true,
+                matched_egress: true,
                 leaked: false,
-                reflexive_ip: None,
+                reflexive_ip: Some("73.120.45.10".into()),
                 reflexive_country: None,
-                summary: "STUN blocked".into(),
+                counts: None,
+                summary: "UDP/HTTP agree".into(),
             },
             dns_coherence: DnsCoherenceReport {
                 checked_at: now_secs,
@@ -1217,6 +1439,8 @@ mod tests {
                 summary: "Fake-IP active".into(),
             },
             electron_hygiene: ElectronHygieneReport {
+                observed_processes: Some(1),
+                readable_processes: Some(1),
                 checked_at: now_secs,
                 webrtc_flag_enforced: true,
                 quic_disabled_flag: true,
@@ -1225,10 +1449,44 @@ mod tests {
                 summary: "OK".into(),
             },
             active_mtu: Some(1500),
-            rtt_jitter_ms: 25,
+            rtt_jitter_ms: Some(25),
             now_secs,
             ..RiskScoringInput::new(now_secs)
         }
+    }
+
+    #[test]
+    fn single_family_udp_success_is_partial_and_missing_ipv6_has_an_actionable_diagnosis() {
+        let mut input = pristine_input(10_000);
+        input.stun_leak.counts = Some(cg_protocol::StunProbeCounts {
+            ipv4_targets: 2,
+            ipv4_replies: 1,
+            packets_sent: 3,
+            ..Default::default()
+        });
+        input.ip_purity.ipv6_egress_country = None;
+        input.ip_purity.dual_stack_probe_note =
+            "IPv4：US；IPv6：Cloudflare 超时、ipify 域名解析失败".into();
+        let audit = score_egress_risk(&input);
+        assert_eq!(
+            audit.coverage["webrtc_stun_exposure"],
+            cg_protocol::DimensionCoverage::Partial
+        );
+        assert_eq!(
+            audit.coverage["dual_stack_coherence"],
+            cg_protocol::DimensionCoverage::Unavailable
+        );
+        let row = audit
+            .dimensions
+            .iter()
+            .find(|d| d.id == "dual_stack_coherence")
+            .unwrap();
+        assert_eq!(row.detail, input.ip_purity.dual_stack_probe_note);
+        input.stun_leak.counts.as_mut().unwrap().ipv6_replies = 1;
+        assert_eq!(
+            score_egress_risk(&input).coverage["webrtc_stun_exposure"],
+            cg_protocol::DimensionCoverage::Observed
+        );
     }
 
     #[test]
@@ -1241,6 +1499,33 @@ mod tests {
         assert_eq!(res.grade, SafetyGrade::S);
         assert!(res.geo_velocity_alert.is_none());
         assert_eq!(res.evaluated_at, 10_000);
+    }
+
+    #[test]
+    fn unmeasured_protocols_are_pending_not_evidence_of_firewall_isolation() {
+        let mut input = pristine_input(10_000);
+        input.stun_leak = StunLeakReport {
+            checked_at: 10_000,
+            ..Default::default()
+        };
+        input.dns_coherence = DnsCoherenceReport {
+            fake_ip_active: true,
+            coherent: true,
+            checked_at: 10_000,
+            ..Default::default()
+        };
+        input.ip_purity.ipv6_egress_country = None;
+        let result = score_egress_risk(&input);
+        for id in [
+            "webrtc_stun_exposure",
+            "dns_coherence",
+            "dual_stack_coherence",
+        ] {
+            let d = result.dimensions.iter().find(|d| d.id == id).unwrap();
+            assert!(!d.healthy && d.score < d.max_score, "{id}");
+        }
+        assert!(result.headline.contains("未核验"));
+        assert!(!result.headline.contains("红线"));
     }
 
     #[test]

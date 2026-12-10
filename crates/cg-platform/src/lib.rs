@@ -37,6 +37,8 @@ pub mod traits;
 pub mod update_check;
 pub mod vault_win;
 pub mod wfp_win;
+#[cfg(windows)]
+mod windows_probe_route;
 pub mod zip_util;
 
 pub use cg_protocol;
