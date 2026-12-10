@@ -13,7 +13,40 @@ permissions:
   actions: read
 
 jobs:
+  network:
+    name: Native network evidence
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target-ws
+      - name: Measure live IPv4, IPv6 and UDP without treating timeouts as passes
+        shell: pwsh
+        run: cargo test --release --locked -p cg-platform --target-dir target-ws --lib windows_probe_route::tests::windows_live_radar_evidence -- --ignored --exact --nocapture
+      - name: Verify scoped WFP blocking and recovery with live sockets
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:NOVA_TEST_FIXTURE_DIR = Join-Path $env:RUNNER_TEMP ('nova-egress-' + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $env:NOVA_TEST_FIXTURE_DIR | Out-Null
+          $fixture = Join-Path $env:NOVA_TEST_FIXTURE_DIR 'ProtectedEgressFixture.exe'
+          $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $source = (Get-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scripts/fixtures/WindowsEgressClient.cs')).FullName
+          & $compiler /nologo /target:exe "/out:$fixture" $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath $fixture -Destination (Join-Path $env:NOVA_TEST_FIXTURE_DIR 'ControlEgressFixture.exe')
+          cargo test --release --locked -p cg-platform --target-dir target-ws --test windows_egress -- --ignored --exact existing_flow_new_connections_recovery_and_unrelated_application
   verify:
+    needs: network
     runs-on: windows-2025
     timeout-minutes: 65
     env:
@@ -50,19 +83,6 @@ jobs:
       - name: Test 5.0.3 to 5.0.4 upgrade, retained data and uninstall
         shell: pwsh
         run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.4-setup.exe' -BaselineInstaller (Get-Content 'windows-upgrade-baseline/installer-path.txt' -Raw).Trim()
-      - name: Verify scoped WFP blocking and recovery with live sockets
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:NOVA_TEST_FIXTURE_DIR = Join-Path $env:RUNNER_TEMP ('nova-egress-' + [guid]::NewGuid())
-          New-Item -ItemType Directory -Path $env:NOVA_TEST_FIXTURE_DIR | Out-Null
-          $fixture = Join-Path $env:NOVA_TEST_FIXTURE_DIR 'ProtectedEgressFixture.exe'
-          $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-          & $compiler /nologo /target:exe "/out:$fixture" 'scripts/fixtures/WindowsEgressClient.cs'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -LiteralPath $fixture -Destination (Join-Path $env:NOVA_TEST_FIXTURE_DIR 'ControlEgressFixture.exe')
-          cargo test --release --locked -p cg-platform --target-dir target-ws --test windows_egress -- --ignored --exact existing_flow_new_connections_recovery_and_unrelated_application
       - name: Test service, CLI and platform layer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh

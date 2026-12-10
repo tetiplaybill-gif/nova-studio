@@ -39,7 +39,7 @@ class WindowsEgressClient
         {
             tls = new SslStream(channel, false);
             tls.ReadTimeout = tls.WriteTimeout = 3500;
-            tls.AuthenticateAsClient(Host);
+            tls.AuthenticateAsClient(Host, null, System.Security.Authentication.SslProtocols.Tls12, true);
             channel = tls;
         }
         reader = new StreamReader(channel, Encoding.ASCII);

@@ -133,7 +133,8 @@ pub(crate) fn family_https(
         .and_then(|s| s.split_once('/'))
         .ok_or_else(|| PlatformError::InvalidInput("无效的检测地址".into()))?;
     match (host, tail) {
-        ("[2606:4700:4700::1111]", "cdn-cgi/trace") | ("api6.ipify.org" | "api.ipify.org", "") => {}
+        ("[2606:4700:4700::1111]" | "1.1.1.1", "cdn-cgi/trace")
+        | ("api6.ipify.org" | "api.ipify.org", "") => {}
         ("api.ipquery.io", address) if address.parse::<IpAddr>().is_ok() => {}
         _ => return Err(PlatformError::InvalidInput("非预期的检测地址".into())),
     }
@@ -247,6 +248,54 @@ pub(crate) fn family_https(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Record what the hosted runner can actually see. This does not pretend
+    /// that a hosted NIC is a consumer VPN, or that a timeout is a block.
+    #[test]
+    #[ignore = "explicit hosted-runner public diagnostic, never run on the customer's PC"]
+    fn windows_live_radar_evidence() {
+        use crate::{
+            ip_intel::measure_dual_stack_on_access,
+            probe_http::{AuditTunnel, ProbeRoute},
+            stun_probe::probe_webrtc_stun_on_tunnel,
+        };
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        let (_, path) = interface_for("1.1.1.1:443".parse().unwrap()).expect("runner IPv4 route");
+        let tunnel = AuditTunnel {
+            identity: Some(path),
+        };
+        let mut report = cg_protocol::IpPurityReport::default();
+        let refs = measure_dual_stack_on_access(
+            &mut report,
+            &ProbeRoute::Direct,
+            Duration::from_secs(8),
+            Some(&tunnel),
+        );
+        let udp =
+            probe_webrtc_stun_on_tunnel(&tunnel, refs.v4.as_deref(), refs.v6.as_deref(), 3000, 1);
+        let counts = udp.counts.as_ref().unwrap();
+        println!("NOVA_RADAR_EVIDENCE http_v4={} http_v6={} dual={} v4_udp_targets={} v6_udp_targets={} sent={} v4_udp_replies={} v6_udp_replies={} route_suppressed={} udp={}",
+            refs.v4.is_some(),refs.v6.is_some(),report.dual_stack_label(),counts.ipv4_targets,counts.ipv6_targets,counts.packets_sent,
+            counts.ipv4_replies,counts.ipv6_replies,counts.route_suppressed,udp.observation_label());
+        assert!(
+            refs.v4.is_some(),
+            "no actual IPv4 HTTPS sample: {}",
+            report.dual_stack_probe_note
+        );
+        if refs.v6.is_none() {
+            assert_eq!(
+                report.dual_stack_comparison(),
+                cg_protocol::ProbeComparison::Unverified
+            );
+        }
+        if counts.ipv4_replies == 0 && counts.ipv6_replies == 0 {
+            assert!(!udp.leaked && !udp.matched_egress);
+            assert_eq!(udp.comparison(), cg_protocol::ProbeComparison::Unverified);
+        }
+    }
 
     #[test]
     fn windows_kernel_selects_the_destination_luid_and_pins_both_socket_families() {

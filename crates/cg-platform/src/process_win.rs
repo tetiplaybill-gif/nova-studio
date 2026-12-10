@@ -5731,6 +5731,21 @@ fn try_launch_via_shell_token(
     }
 }
 
+/// Override only the managed Claude Code child. Do not change the caller's
+/// environment, the desktop application, or an organization's trusted CA list.
+#[cfg(any(windows, test))]
+fn managed_launch_env(target: &LaunchTarget, program: &Path) -> BTreeMap<String, String> {
+    let mut env = target.extra_env().cloned().unwrap_or_default();
+    if matches!(target, LaunchTarget::Executable { .. })
+        && is_claude_cli_path_l(&program.to_string_lossy().to_ascii_lowercase())
+    {
+        const VERIFY: &str = "NODE_TLS_REJECT_UNAUTHORIZED";
+        env.retain(|name, _| !name.eq_ignore_ascii_case(VERIFY));
+        env.insert(VERIFY.into(), "1".into());
+    }
+    env
+}
+
 /// Launch a desktop or CLI app under the normal-privilege interactive user token:
 /// - Wraps CLI tools / `.cmd` / `.bat` / `.ps1` shims in an interactive PowerShell / `cmd.exe`
 ///   window with `CREATE_NEW_CONSOLE`.
@@ -5745,8 +5760,8 @@ pub fn launch_normal_privilege(target: &LaunchTarget) -> PlatformResult<()> {
     const CREATE_NEW_CONSOLE_FLAG: u32 = 0x0000_0010;
 
     let (raw_program, raw_args) = build_launch_command(target)?;
-    let empty_env = BTreeMap::new();
-    let extra_env = target.extra_env().unwrap_or(&empty_env);
+    let managed_env = managed_launch_env(target, &raw_program);
+    let extra_env = &managed_env;
     let fallback_user_home = user_home_dirs().into_iter().find(|d| d.is_dir());
     let cwd_owned: Option<PathBuf> = match target {
         LaunchTarget::Executable {
@@ -5845,6 +5860,26 @@ pub fn spawn_normal_user(target: &LaunchTarget) -> PlatformResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn managed_claude_code_preserves_enterprise_ca_and_enforces_tls_in_child_only() {
+        let vars = BTreeMap::from([
+            ("node_tls_reject_unauthorized".into(), "0".into()),
+            ("NODE_EXTRA_CA_CERTS".into(), "company-ca.pem".into()),
+        ]);
+        let path = PathBuf::from("C:/Users/fixture/.local/bin/claude.exe");
+        let target =
+            LaunchTarget::executable_with_env(path.clone(), Vec::new(), vars.clone(), None);
+        let got = managed_launch_env(&target, &path);
+        assert_eq!(got["NODE_TLS_REJECT_UNAUTHORIZED"], "1");
+        assert_eq!(got["NODE_EXTRA_CA_CERTS"], "company-ca.pem");
+        assert_eq!(got.len(), 2);
+        assert_eq!(target.extra_env(), Some(&vars));
+        let desktop = PathBuf::from("C:/Program Files/Claude/Claude.exe");
+        let target =
+            LaunchTarget::executable_with_env(desktop.clone(), Vec::new(), vars.clone(), None);
+        assert_eq!(managed_launch_env(&target, &desktop), vars);
+    }
+
     #[test]
     fn squirrel_launch_prefers_newest_real_binary_over_root_redirector() {
         let base = std::env::temp_dir().join(format!(

@@ -1560,6 +1560,7 @@ pub fn attach_dual_stack_ipv6_check(report: &mut IpPurityReport, ipv6_country: O
     report.ipv6_egress_country = norm_v6;
 }
 
+const V4_TRACE: &str = "https://1.1.1.1/cdn-cgi/trace";
 const V6_TRACE: &str = "https://[2606:4700:4700::1111]/cdn-cgi/trace";
 const V6_REFLECTOR: &str = "https://api6.ipify.org/";
 const V4_REFLECTOR: &str = "https://api.ipify.org/";
@@ -1612,7 +1613,7 @@ fn observe_other_family(
     let endpoints: &[(&str, &str)] = if ipv6 {
         &[("Cloudflare", V6_TRACE), ("ipify", V6_REFLECTOR)]
     } else {
-        &[("ipify", V4_REFLECTOR)]
+        &[("Cloudflare", V4_TRACE), ("ipify", V4_REFLECTOR)]
     };
     for (index, &(name, url)) in endpoints.iter().enumerate() {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -1621,10 +1622,11 @@ fn observe_other_family(
             break;
         }
         // Leave time for the independent reflector and for an exact-address geography lookup.
-        let budget = remaining / (endpoints.len() - index + usize::from(url != V6_TRACE)) as u32;
+        let trace = matches!(url, V4_TRACE | V6_TRACE);
+        let budget = remaining / (endpoints.len() - index + usize::from(!trace)) as u32;
         match fetch(url, budget) {
             Ok(resp) if resp.status == 200 => {
-                if url == V6_TRACE {
+                if trace {
                     if let Ok(trace) = parse_cdn_cgi_trace(&resp.body, None, None, 0) {
                         ip = trace
                             .ip
@@ -1704,7 +1706,7 @@ pub fn measure_dual_stack_on_access(
             observe_other_family(v6, timeout, |url, budget| {
                 let family = match url {
                     V6_TRACE | V6_REFLECTOR => Some(true),
-                    V4_REFLECTOR => Some(false),
+                    V4_TRACE | V4_REFLECTOR => Some(false),
                     _ => None,
                 };
                 crate::windows_probe_route::family_https(path, url, budget, family)
