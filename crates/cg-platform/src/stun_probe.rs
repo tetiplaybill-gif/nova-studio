@@ -439,7 +439,7 @@ pub fn probe_webrtc_stun_leak_dual_stack(
 /// Daemon entry point. On Windows a sampled IPv4 default route is not sufficient
 /// evidence for an arbitrary IPv4 or IPv6 destination, especially after VPN changes.
 pub fn probe_webrtc_stun_on_tunnel(
-    alias: Option<&str>,
+    tunnel: &crate::probe_http::AuditTunnel,
     primary: Option<&str>,
     ipv6: Option<&str>,
     timeout_ms: u64,
@@ -447,17 +447,27 @@ pub fn probe_webrtc_stun_on_tunnel(
 ) -> StunLeakReport {
     #[cfg(windows)]
     {
-        let tunnel = alias.and_then(crate::windows_probe_route::Tunnel::for_alias);
+        let Some(tunnel) = tunnel.identity else {
+            return StunLeakReport {
+                checked_at: now,
+                counts: Some(StunProbeCounts {
+                    tunnel_unavailable: true,
+                    ..Default::default()
+                }),
+                summary: "未核验本次隧道；没有解析 UDP 目标或发送数据包".into(),
+                ..Default::default()
+            };
+        };
         let observations = collect_stun_observations(
             STUN_ENDPOINTS,
             Duration::from_millis(timeout_ms),
-            &|socket, target| tunnel.is_some_and(|t| t.pin_udp(socket, target)),
+            &|socket, target| tunnel.pin_udp(socket, target),
         );
         report_stun_observations(observations, primary, ipv6, now)
     }
     #[cfg(not(windows))]
     {
-        let _ = alias;
+        let _ = tunnel;
         probe_webrtc_stun_leak_dual_stack(primary, ipv6, timeout_ms, now)
     }
 }

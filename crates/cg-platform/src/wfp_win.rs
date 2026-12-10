@@ -1439,7 +1439,15 @@ pub mod win_impl {
         Ok(created)
     }
 
-    /// Add Weight 14 Per-App Quarantine / Lockdown / Boot-Time Guard filters (`!IS_LOOPBACK`).
+    #[derive(Clone, Copy)]
+    enum OutboundBlock {
+        None,
+        NonLoopback,
+        All,
+    }
+
+    /// A strict egress hold also blocks the selected application's local TCP/UDP
+    /// proxy connections. Other apps, named pipes and the proxy itself stay up.
     #[allow(clippy::too_many_arguments)]
     fn add_app_block_filters(
         engine: HANDLE,
@@ -1448,16 +1456,21 @@ pub mod win_impl {
         app_blob: &WfpAppIdBlob,
         agent_id: &str,
         reason: &str,
-        include_outbound: bool,
+        outbound: OutboundBlock,
         include_inbound: bool,
         flags: FWPM_FILTER_FLAGS,
         display_name: &str,
         attributions: &mut HashMap<u64, WfpFilterAttribution>,
     ) -> PlatformResult<Vec<u64>> {
         let mut created = Vec::with_capacity(4);
-        if include_outbound {
+        if !matches!(outbound, OutboundBlock::None) {
             for (layer, layer_name) in ALE_CONNECT_LAYERS {
-                let mut conds = [cond_app_id(app_blob, FWP_MATCH_EQUAL), cond_loopback(false)];
+                let mut conditions = [cond_app_id(app_blob, FWP_MATCH_EQUAL), cond_loopback(false)];
+                let count = if matches!(outbound, OutboundBlock::All) {
+                    1
+                } else {
+                    2
+                };
                 let fid = add_filter_raw(
                     engine,
                     provider_guid,
@@ -1467,7 +1480,7 @@ pub mod win_impl {
                     FWP_ACTION_BLOCK,
                     flags,
                     display_name,
-                    &mut conds,
+                    &mut conditions[..count],
                 )?;
                 attributions.insert(
                     fid,
@@ -2174,7 +2187,7 @@ pub mod win_impl {
                     &blob,
                     &agent_id,
                     "boot_time_guard",
-                    true,
+                    OutboundBlock::NonLoopback,
                     false,
                     FWPM_FILTER_FLAG_BOOTTIME,
                     "NovaGuard Boot-Time App Guard",
@@ -2460,7 +2473,11 @@ pub mod win_impl {
                             &blob,
                             agent_id,
                             "app_quarantine",
-                            true,
+                            if spec.strict_tunnel_only {
+                                OutboundBlock::All
+                            } else {
+                                OutboundBlock::NonLoopback
+                            },
                             true,
                             FWPM_FILTER_FLAG_NONE,
                             &format!("NovaGuard Quarantine/Lockdown ({agent_id})"),
@@ -2997,7 +3014,11 @@ pub mod win_impl {
                                 &blob,
                                 &agent_id,
                                 reason,
-                                spec.direction == RuleDirection::Outbound,
+                                if spec.direction == RuleDirection::Outbound {
+                                    OutboundBlock::NonLoopback
+                                } else {
+                                    OutboundBlock::None
+                                },
                                 spec.direction == RuleDirection::Inbound,
                                 filter_flags,
                                 &spec.name,

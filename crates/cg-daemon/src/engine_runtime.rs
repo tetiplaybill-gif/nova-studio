@@ -7865,6 +7865,7 @@ fn compute_deep_risk_assessment_with_key(
         )
     };
 
+    let audit_tunnel = probe_http::AuditTunnel::capture(probed_access.tun_iface.as_deref());
     let mut ip_purity = ip_intel::fetch_ip_purity_with_key(
         &route,
         obs_ip.as_deref(),
@@ -7885,7 +7886,7 @@ fn compute_deep_risk_assessment_with_key(
         &mut ip_purity,
         &route,
         Duration::from_secs(5),
-        &probed_access,
+        (probed_access.level == AccessLevel::Tun).then_some(&audit_tunnel),
     );
 
     // Gate raw daemon UDP STUN probing strictly on `AccessLevel::Tun && !Skip` (`#42 [CRIT-1]`).
@@ -7898,7 +7899,7 @@ fn compute_deep_risk_assessment_with_key(
         && !matches!(route, ProbeRoute::Skip(_))
     {
         stun_probe::probe_webrtc_stun_on_tunnel(
-            probed_access.tun_iface.as_deref(),
+            &audit_tunnel,
             references.v4.as_deref(),
             references.v6.as_deref(),
             3000,

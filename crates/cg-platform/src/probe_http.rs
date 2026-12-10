@@ -144,6 +144,22 @@ pub enum ProbeRoute {
     Skip(String),
 }
 
+/// Capture a single native tunnel identity for both address families and UDP.
+pub struct AuditTunnel {
+    #[cfg(windows)]
+    pub(crate) identity: Option<crate::windows_probe_route::Tunnel>,
+}
+impl AuditTunnel {
+    pub fn capture(alias: Option<&str>) -> Self {
+        #[cfg(not(windows))]
+        let _ = alias;
+        Self {
+            #[cfg(windows)]
+            identity: alias.and_then(crate::windows_probe_route::Tunnel::for_alias),
+        }
+    }
+}
+
 /// Determine probe route purely from `AccessPath` (never probes directly on `Uncovered`/`Unknown`).
 pub fn plan_probe_route(access: &AccessPath) -> ProbeRoute {
     match access {

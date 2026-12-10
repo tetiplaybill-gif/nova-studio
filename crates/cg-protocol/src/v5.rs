@@ -291,6 +291,11 @@ pub struct IpPurityReport {
 impl IpPurityReport {
     pub fn observed_ipv4_country(&self) -> Option<&str> {
         self.ipv4_egress_country.as_deref().or_else(|| {
+            // A fresh two-family audit records what it actually measured. Never
+            // fill a missing result with an unrelated or cached primary location.
+            if !self.dual_stack_probe_note.is_empty() {
+                return None;
+            }
             let primary = self.ip.as_deref()?.parse::<std::net::IpAddr>().ok()?;
             if primary.to_canonical().is_ipv4() {
                 self.country.as_deref()
@@ -433,6 +438,7 @@ pub struct StunProbeCounts {
     pub rejected_datagrams: u16,
     /// Targets not sent (or not retried) because their route could not be verified.
     pub route_suppressed: u8,
+    pub tunnel_unavailable: bool,
 }
 
 /// Native UDP STUN probe; it measures Guard's socket, not a running application's traffic.
@@ -466,6 +472,9 @@ impl StunLeakReport {
                 return "已回包，缺少参照";
             }
             if let Some(c) = &self.counts {
+                if c.tunnel_unavailable {
+                    return "隧道未核实，未发包";
+                }
                 if c.ipv4_targets == 0 && c.ipv6_targets == 0 {
                     return "未解析到目标";
                 }

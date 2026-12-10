@@ -1684,31 +1684,77 @@ pub fn measure_dual_stack(
     })
 }
 
-/// The supplementary family must be measured through the same verified network path.
+/// On Windows use two fresh samples bound to the same captured tunnel. An old
+/// primary address from a different network is not a reference for this audit.
 pub fn measure_dual_stack_on_access(
     report: &mut IpPurityReport,
     route: &ProbeRoute,
     timeout: Duration,
-    access: &cg_protocol::AccessEvidence,
+    tunnel: Option<&crate::probe_http::AuditTunnel>,
 ) -> DualStackReferences {
     #[cfg(windows)]
-    if access.level == cg_protocol::AccessLevel::Tun && matches!(route, ProbeRoute::Direct) {
-        let tunnel = access
-            .tun_iface
-            .as_deref()
-            .and_then(crate::windows_probe_route::Tunnel::for_alias);
-        return measure_dual_stack_via(report, route, timeout, |url, budget| {
-            let path = tunnel.ok_or_else(|| PlatformError::Network("未取得可用隧道路由".into()))?;
-            let family = match url {
-                V6_TRACE | V6_REFLECTOR => Some(true),
-                V4_REFLECTOR => Some(false),
-                _ => None,
-            };
-            crate::windows_probe_route::family_https(path, url, budget, family)
+    if let (Some(tunnel), ProbeRoute::Direct) = (tunnel, route) {
+        let Some(path) = tunnel.identity else {
+            report.dual_stack_probe_note = "本次未核验隧道接口；未发送双栈请求".into();
+            report.ipv4_egress_country = None;
+            attach_dual_stack_ipv6_check(report, None);
+            return DualStackReferences::default();
+        };
+        let measure = |v6| {
+            observe_other_family(v6, timeout, |url, budget| {
+                let family = match url {
+                    V6_TRACE | V6_REFLECTOR => Some(true),
+                    V4_REFLECTOR => Some(false),
+                    _ => None,
+                };
+                crate::windows_probe_route::family_https(path, url, budget, family)
+            })
+        };
+        let (v4, v6) = std::thread::scope(|scope| {
+            let other = scope.spawn(|| measure(true));
+            (
+                measure(false),
+                other.join().unwrap_or(FamilyObservation {
+                    ip: None,
+                    country: None,
+                    detail: "探针中断".into(),
+                }),
+            )
         });
+        return apply_tunnel_families(report, v4, v6);
     }
-    let _ = access;
+    let _ = tunnel;
     measure_dual_stack(report, route, timeout)
+}
+
+#[cfg(any(windows, test))]
+fn apply_tunnel_families(
+    report: &mut IpPurityReport,
+    mut v4: FamilyObservation,
+    mut v6: FamilyObservation,
+) -> DualStackReferences {
+    // A primary geo lookup can contribute a country only for the very same
+    // address that the pinned reflector independently observed this time.
+    let primary = report
+        .ip
+        .as_deref()
+        .and_then(|s| s.parse::<IpAddr>().ok())
+        .map(|a| a.to_canonical());
+    for sample in [&mut v4, &mut v6] {
+        if sample.ip.is_some() && sample.ip == primary && sample.country.is_none() {
+            if let Some(cc) = normalize_country_code(report.country.as_deref()) {
+                sample.detail.clone_from(&cc);
+                sample.country = Some(cc);
+            }
+        }
+    }
+    report.dual_stack_probe_note = format!("IPv4：{}；IPv6：{}", v4.detail, v6.detail);
+    report.ipv4_egress_country = v4.country;
+    attach_dual_stack_ipv6_check(report, v6.country);
+    DualStackReferences {
+        v4: v4.ip.map(|a| a.to_string()),
+        v6: v6.ip.map(|a| a.to_string()),
+    }
 }
 
 fn measure_dual_stack_via(
@@ -2018,6 +2064,39 @@ mod tests {
             body: body.into(),
             latency_ms: 1,
         })
+    }
+
+    #[test]
+    fn independent_tunnel_samples_do_not_borrow_stale_primary_region() {
+        let mut report = IpPurityReport {
+            ip: Some("1.1.1.1".into()),
+            country: Some("US".into()),
+            ..Default::default()
+        };
+        let sample = |ip: &str, country: Option<&str>| FamilyObservation {
+            ip: ip.parse().ok(),
+            country: country.map(str::to_owned),
+            detail: "fixture".into(),
+        };
+        let refs = apply_tunnel_families(
+            &mut report,
+            sample("", None),
+            sample("2606:4700::1111", Some("US")),
+        );
+        assert!(refs.v4.is_none());
+        assert_eq!(report.dual_stack_label(), "缺 IPv4 地区");
+        apply_tunnel_families(
+            &mut report,
+            sample("8.8.8.8", None),
+            sample("2606:4700::1111", Some("US")),
+        );
+        assert_eq!(report.observed_ipv4_country(), None);
+        apply_tunnel_families(
+            &mut report,
+            sample("1.1.1.1", None),
+            sample("2606:4700::1111", Some("GB")),
+        );
+        assert!(report.dual_stack_split_detected);
     }
 
     #[test]

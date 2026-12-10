@@ -13,31 +13,46 @@ class WindowsEgressClient
     static TcpClient client;
     static SslStream tls;
     static StreamReader reader;
+    static Stream channel;
+    static int localEchoPort;
     static void Close()
     {
         if (client != null) client.Close();
         client = null;
         reader = null;
+        channel = null;
         tls = null;
     }
     static void Connect(IPAddress ip)
     {
         Close();
         client = new TcpClient(ip.AddressFamily);
-        var pending = client.BeginConnect(ip, 443, null, null);
+        var pending = client.BeginConnect(ip, localEchoPort == 0 ? 443 : localEchoPort, null, null);
         using (var wait = pending.AsyncWaitHandle)
         {
             if (!wait.WaitOne(3500)) throw new IOException("connect timeout");
             client.EndConnect(pending);
         }
         client.ReceiveTimeout = client.SendTimeout = 3500;
-        tls = new SslStream(client.GetStream(), false);
-        tls.ReadTimeout = tls.WriteTimeout = 3500;
-        tls.AuthenticateAsClient(Host);
-        reader = new StreamReader(tls, Encoding.ASCII);
+        channel = client.GetStream();
+        if (localEchoPort == 0)
+        {
+            tls = new SslStream(channel, false);
+            tls.ReadTimeout = tls.WriteTimeout = 3500;
+            tls.AuthenticateAsClient(Host);
+            channel = tls;
+        }
+        reader = new StreamReader(channel, Encoding.ASCII);
     }
     static void Ping()
     {
+        if (localEchoPort != 0)
+        {
+            byte[] ping = Encoding.ASCII.GetBytes("PING\n");
+            channel.Write(ping, 0, ping.Length);
+            if (reader.ReadLine() != "OK") throw new IOException("no echo");
+            return;
+        }
         byte[] req = Encoding.ASCII.GetBytes("HEAD /zen HTTP/1.1\r\nHost: " + Host +
             "\r\nUser-Agent: NOVA-Guard-CI\r\nConnection: keep-alive\r\n\r\n");
         tls.Write(req, 0, req.Length);
@@ -54,6 +69,11 @@ class WindowsEgressClient
     static void Main(string[] args)
     {
         IPAddress ip = IPAddress.Parse(args[0]);
+        if (args.Length == 2)
+        {
+            if (!IPAddress.IsLoopback(ip)) throw new ArgumentException("local echo requires loopback");
+            localEchoPort = int.Parse(args[1]);
+        }
         string cmd;
         while ((cmd = Console.ReadLine()) != null)
         {

@@ -17,9 +17,13 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn start(exe: &Path, ip: IpAddr) -> Self {
-        let mut child = Command::new(exe)
-            .arg(ip.to_string())
+    fn start(exe: &Path, ip: IpAddr, local_port: Option<u16>) -> Self {
+        let mut command = Command::new(exe);
+        command.arg(ip.to_string());
+        if let Some(port) = local_port {
+            command.arg(port.to_string());
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -55,6 +59,72 @@ impl Drop for Fixture {
     }
 }
 
+/// A local proxy remains online while Guard holds only its protected caller.
+fn check_local_proxy_hold(
+    fw: &WfpFirewallEngine,
+    dir: &Path,
+    ready: &WfpRuntimePostureSpec,
+    addr: &str,
+) {
+    use std::net::{TcpListener, TcpStream};
+    let listener = TcpListener::bind(addr).unwrap();
+    let local = listener.local_addr().unwrap();
+    let (stop, done) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if done.try_recv().is_ok() {
+                break;
+            }
+            std::thread::spawn(move || {
+                let writer = stream.try_clone().unwrap();
+                let mut out = std::io::BufWriter::new(writer);
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if line != "PING" || writeln!(out, "OK").and_then(|_| out.flush()).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let mut protected = Fixture::start(
+        &dir.join("ProtectedEgressFixture.exe"),
+        local.ip(),
+        Some(local.port()),
+    );
+    let mut control = Fixture::start(
+        &dir.join("ControlEgressFixture.exe"),
+        local.ip(),
+        Some(local.port()),
+    );
+    protected.check("OPEN", "OK", "baseline local proxy socket");
+    control.check("OPEN", "OK", "baseline unrelated local socket");
+    let mut hold = ready.clone();
+    hold.locked_or_quarantined_apps = hold.guarded_apps.clone();
+    fw.sync_tunnel_only_filters(&hold)
+        .expect("commit per-app egress hold");
+    protected.check(
+        "PING",
+        "FAILED",
+        "existing local proxy socket while exit is not verified",
+    );
+    protected.check(
+        "OPEN",
+        "FAILED",
+        "new local proxy socket while exit is not verified",
+    );
+    control.check("PING", "OK", "existing unrelated loopback socket");
+    control.check("OPEN", "OK", "new unrelated loopback socket");
+    fw.sync_tunnel_only_filters(ready).expect("commit recovery");
+    protected.check(
+        "OPEN",
+        "OK",
+        "local proxy works for the same process after recovery",
+    );
+    stop.send(()).unwrap();
+    let _wake = TcpStream::connect(local).unwrap();
+    server.join().unwrap();
+}
+
 #[test]
 #[ignore = "only on a disposable Windows runner; explicitly executed by Windows CI"]
 fn existing_flow_new_connections_recovery_and_unrelated_application() {
@@ -72,8 +142,8 @@ fn existing_flow_new_connections_recovery_and_unrelated_application() {
         .find(|sa| sa.is_ipv4())
         .expect("public CI test endpoint")
         .ip();
-    let mut guarded = Fixture::start(&exe, ip);
-    let mut control = Fixture::start(&dir.join("ControlEgressFixture.exe"), ip);
+    let mut guarded = Fixture::start(&exe, ip, None);
+    let mut control = Fixture::start(&dir.join("ControlEgressFixture.exe"), ip, None);
     guarded.check("OPEN", "OK", "baseline protected socket");
     control.check("OPEN", "OK", "baseline control socket");
     let fw = WfpFirewallEngine::open().expect("real Windows filtering platform");
@@ -117,6 +187,9 @@ fn existing_flow_new_connections_recovery_and_unrelated_application() {
             "OK",
             "same live process can reconnect after verified recovery",
         );
+    }
+    for addr in ["127.0.0.1:0", "[::1]:0"] {
+        check_local_proxy_hold(&fw, &dir, &spec, addr);
     }
     fw.sync_tunnel_only_filters(&WfpRuntimePostureSpec::default())
         .expect("remove test posture");
