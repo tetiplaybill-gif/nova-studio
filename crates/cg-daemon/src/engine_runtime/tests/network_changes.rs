@@ -249,7 +249,13 @@ fn topology_notifications_do_not_override_pause_or_monitor_only() {
     let _ = coord.dispatch(PipeRequest::Pause {
         duration_secs: None,
     });
+    // This isolated actor has no periodic timer. Saving a config while
+    // paused does not itself start a round; use the normal explicit recheck.
+    let request = coord.clone();
+    let check =
+        std::thread::spawn(move || request.dispatch(PipeRequest::RecheckNow { target_id: None }));
     complete(&coord, &calls, ALLOWED_IP, TargetState::Pass);
+    assert!(matches!(check.join().unwrap(), PipeResponse::Ack { .. }));
     let generation = coord.snapshot().network_generation;
     coord.notify_network(NetworkNotice::Subscription(false));
     coord.notify_network(NetworkNotice::Topology);

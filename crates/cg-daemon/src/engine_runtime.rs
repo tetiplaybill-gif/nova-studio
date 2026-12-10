@@ -1990,7 +1990,9 @@ impl RealEngineActor {
             return None;
         }
         if self.network_subscription_failed {
-            return Some("Windows 网络变化监听不可用，保持受管出口限制，等待监听恢复");
+            return Some(
+                "Windows 网络变化监听不可用，保持受管出口限制；若持续未恢复，请重启守护服务",
+            );
         }
         (self.network_recheck_pending
             || self.system_suspended
@@ -2024,16 +2026,23 @@ impl RealEngineActor {
         }
         let strict = self.strict_network_guard(now);
         if strict {
+            if !self.network_recheck_pending {
+                self.engine.push_log(
+                    now,
+                    LogLevel::Info,
+                    "network",
+                    "Windows 网络发生变化，旧出口结果已作废，正在重新核验",
+                );
+            }
             self.network_recheck_pending = true;
             for target in &mut self.engine.target_statuses {
                 target.checked_at = None;
-                if target.state != TargetState::Pending
-                    && self
-                        .engine
-                        .config
-                        .targets
-                        .iter()
-                        .any(|t| t.enabled && t.id == target.id)
+                if self
+                    .engine
+                    .config
+                    .targets
+                    .iter()
+                    .any(|t| t.enabled && t.id == target.id)
                 {
                     target.state = TargetState::Pending;
                     target.reason = "网络发生变化，等待新出口核验".into();
